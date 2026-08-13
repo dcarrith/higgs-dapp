@@ -1,0 +1,1157 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { Shield, Plus, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, Coins, ExternalLink } from 'lucide-react';
+import { useWallet } from '../../context/WalletContext';
+import { parseChiaOffer } from '../../services/chiaOfferService';
+import { slugify, buildHashRoute } from '../../utils/urlUtils';
+
+export default function NFTMarketplace({ initialTab = 'offers', initialSlug = '' }) {
+  const { isConnected, address, dataStores, userStoreId, createOffer, executeOffer, addNftOfferToDataStore, connectWallet } = useWallet();
+  
+  const [activeTab, setActiveTab] = useState(initialTab); // 'offers' | 'create' | 'import'
+  const [activeView, setActiveView] = useState('list'); // 'list' | 'detail'
+  const [selectedNft, setSelectedNft] = useState(null);
+
+  // Search & Filter States
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedField, setSelectedField] = useState('all');
+  const [selectedAssetCategory, setSelectedAssetCategory] = useState('all'); // 'all' | 'nfts' | 'datastores'
+  const [selectedStatus, setSelectedStatus] = useState('all'); // 'all' | 'buy_now' | 'auctions'
+
+  // Offer Creation State
+  const [offerNFTName, setOfferNFTName] = useState('Quantum Higgs #001');
+  const [requestedPrice, setRequestedPrice] = useState('2.5');
+  const [generatedOffer, setGeneratedOffer] = useState('');
+
+  // Import / Accept Offer State
+  const [inputOfferStr, setInputOfferStr] = useState('');
+  const [parsedOfferInfo, setParsedOfferInfo] = useState(null);
+  const [acceptStatus, setAcceptStatus] = useState(null);
+  const [copiedLauncherId, setCopiedLauncherId] = useState(false);
+  const [isAccepting, setIsAccepting] = useState(false);
+
+  const fieldsList = [
+    'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'
+  ];
+
+  // Dynamically extract initial marketplace items from DIG DataStores if available
+  const nftProvenanceStore = dataStores?.find(ds => ds.storeName === 'Higgs NFT Provenance Ledger');
+  const initialNftsFromDig = nftProvenanceStore?.kvPairs?.payload ? JSON.parse(nftProvenanceStore.kvPairs.payload) : [];
+
+  const [marketplaceOffers, setMarketplaceOffers] = useState(initialNftsFromDig.length > 0 ? initialNftsFromDig : [
+    {
+      id: 'offer_1',
+      title: 'Quantum Entanglement #007',
+      collection: 'Higgs Quantum Superposition',
+      field: 'DataLayer',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      makerName: 'Dr. Quantum',
+      price: '1.5',
+      listingType: 'buy_now',
+      rarity: 'Legendary',
+      popularityScore: 98,
+      chiaNftId: 'nft1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0q9w8e7r6t5y4u3i2',
+      chiaCoinId: '0x9a8f4e12b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0',
+      royaltyPercentage: 5,
+      mintTimestamp: '2026-07-15',
+      description: 'Authentic 3D Quantum Entanglement digital artifact registered on Chia DataLayer with zero-escrow P2P atomic swap rules.',
+      attributes: [
+        { trait_type: 'Quantum Spin', value: '1/2' },
+        { trait_type: 'Entanglement State', value: 'Bell State 1' },
+        { trait_type: 'Lattice Layer', value: 'DIG Node #142' },
+        { trait_type: 'Decoherence Uptime', value: '99.9%' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x1a2b...3c4d', date: '2026-07-15', sender: 'did:chia:drquantum' },
+        { event: 'DataLayer Store Anchor', txId: '0x5e6f...7a8b', date: '2026-07-18', sender: '0x9a8f...4e12' },
+        { event: 'Atomic Offer Listed', txId: '0x9c0d...1e2f', date: '2026-08-01', sender: 'xch1q8x9...j1k0' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Quantum Entanglement #007', amount: 1 },
+        { type: 'XCH', amount: 1.5, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_2',
+      title: 'Higgs Field Superposition #042',
+      collection: 'Dimensional Wavefunctions',
+      field: 'Physics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+      makerName: 'ChiaBuilder_99',
+      price: '3.0',
+      listingType: 'auction',
+      rarity: 'Rare',
+      popularityScore: 84,
+      chiaNftId: 'nft1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8o7i6u5y4t3r2e1w0q9a8',
+      chiaCoinId: '0x3b128c90d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e01a2b3c4d5e6f7a8',
+      royaltyPercentage: 3.5,
+      mintTimestamp: '2026-07-20',
+      description: 'Superposition wave-function particle metadata stored across decentralized P2P DIG mirrors.',
+      attributes: [
+        { trait_type: 'Wave Frequency', value: '142.8 MHz' },
+        { trait_type: 'Superposition Phase', value: 'Phase Alpha' },
+        { trait_type: 'Coherence Index', value: '0.9998' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x3c4d...5e6f', date: '2026-07-20', sender: 'did:chia:chiabuilder' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Higgs Field Superposition #042', amount: 1 },
+        { type: 'XCH', amount: 3.0, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_3',
+      title: 'Dark Matter Halo Simulation #101',
+      collection: 'Astrophysics Data Stores',
+      field: 'Astrophysics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1astro1234567890abcdefghijklmnopqrstuvwx',
+      makerName: 'AstroPhysic_Lab',
+      price: '5.0',
+      listingType: 'buy_now',
+      rarity: 'Epic',
+      popularityScore: 92,
+      chiaNftId: 'nft1astro1234567890abcdefghijklmnopqrstuvwx1234567890abcdef',
+      chiaCoinId: '0x8f125a90b1c2d3e4f5a6b7c8d9e01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8',
+      royaltyPercentage: 4.0,
+      mintTimestamp: '2026-07-28',
+      description: 'N-body dark matter galaxy simulation payload anchored to DataLayer store 0x8f12...5a90.',
+      attributes: [
+        { trait_type: 'Particle Count', value: '10^8 Particles' },
+        { trait_type: 'Halos Computed', value: '1,420 Halos' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x7a8b...9c0d', date: '2026-07-28', sender: 'did:chia:astrolab' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Dark Matter Halo Simulation #101', amount: 1 },
+        { type: 'XCH', amount: 5.0, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_4',
+      title: 'Cryogenic Qubit Coherence Pass #009',
+      collection: 'Higgs Quantum Superposition',
+      field: 'Physics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1k8j7h6g5f4d3s2a1p0o9i8u7y6t5r4e3w2q1',
+      makerName: 'SubAtomic_X',
+      price: '0.8',
+      listingType: 'buy_now',
+      rarity: 'Rare',
+      popularityScore: 79,
+      chiaNftId: 'nft1k8j7h6g5f4d3s2a1p0o9i8u7y6t5r4e3w2q10987654321fedcba',
+      chiaCoinId: '0x5d6e11f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2',
+      royaltyPercentage: 2.5,
+      mintTimestamp: '2026-07-30',
+      description: 'Access key credential granting high-priority telemetry stream from Geneva Qubit laboratory array #09.',
+      attributes: [
+        { trait_type: 'Array ID', value: 'Qubit Array #09' },
+        { trait_type: 'Access Tier', value: 'Level 3 VIP' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x2b3c...4d5e', date: '2026-07-30', sender: 'did:chia:subatomicx' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Cryogenic Qubit Coherence Pass #009', amount: 1 },
+        { type: 'XCH', amount: 0.8, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_5',
+      title: 'Chialisp Curry Puzzle Artifact #088',
+      collection: 'Chialisp Smart Coins',
+      field: 'Mathematics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1z9x8c7v6b5n4m3a2s1d0f9g8h7j6k5l4p3o2',
+      makerName: 'ChialispGuru',
+      price: '4.2',
+      listingType: 'auction',
+      rarity: 'Legendary',
+      popularityScore: 95,
+      chiaNftId: 'nft1z9x8c7v6b5n4m3a2s1d0f9g8h7j6k5l4p3o21234567890abcdef',
+      chiaCoinId: '0x8c7b22e13f4e99d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4',
+      royaltyPercentage: 5.0,
+      mintTimestamp: '2026-08-01',
+      description: 'Formally verified Lisp-like smart coin puzzle template for automated research grant disbursement.',
+      attributes: [
+        { trait_type: 'Puzzle Tree', value: 'Curried Hash Tree' },
+        { trait_type: 'CLVM Cost', value: '1,420,000' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x8c7b...22e1', date: '2026-08-01', sender: 'did:chia:chialispguru' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Chialisp Curry Puzzle Artifact #088', amount: 1 },
+        { type: 'XCH', amount: 4.2, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_6',
+      title: 'DIG Mirror Node Access Voucher #142',
+      collection: 'DIG Infrastructure Pass',
+      field: 'Engineering',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2',
+      makerName: 'NodeMaster_US',
+      price: '1.2',
+      listingType: 'buy_now',
+      rarity: 'Common',
+      popularityScore: 72,
+      chiaNftId: 'nft1e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2abcdef1234567890',
+      chiaCoinId: '0x55c233b488d911a277c8d22f18f9a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6',
+      royaltyPercentage: 2.0,
+      mintTimestamp: '2026-08-02',
+      description: 'Unlimited 10 Gbps P2P mirroring bandwidth token for DIG DataLayer store #142.',
+      attributes: [
+        { trait_type: 'Bandwidth', value: '10 Gbps Dedicated' },
+        { trait_type: 'Uptime Guarantee', value: '99.99%' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x55c2...33b4', date: '2026-08-02', sender: 'did:chia:nodemaster' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'DIG Mirror Node Access Voucher #142', amount: 1 },
+        { type: 'XCH', amount: 1.2, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_7',
+      title: 'Gravitational Interferometry NFT #003',
+      collection: 'Astrophysics Data Stores',
+      field: 'Astrophysics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9',
+      makerName: 'AstroPhysic_Lab',
+      price: '2.8',
+      listingType: 'buy_now',
+      rarity: 'Rare',
+      popularityScore: 88,
+      chiaNftId: 'nft1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f99876543210fedcba',
+      chiaCoinId: '0x22c177d844e399f01a2b5c6d8f9a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a',
+      royaltyPercentage: 3.0,
+      mintTimestamp: '2026-08-02',
+      description: 'Recorded LIGO interferometry strain wave data certified on Chia DataLayer tree root.',
+      attributes: [
+        { trait_type: 'Strain Detector', value: 'LIGO Hanford' },
+        { trait_type: 'Event Code', value: 'GW260802' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x22c1...77d8', date: '2026-08-02', sender: 'did:chia:astrolab' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Gravitational Interferometry NFT #003', amount: 1 },
+        { type: 'XCH', amount: 2.8, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_8',
+      title: 'Confidential ZK-SNARK Verifier #001',
+      collection: 'Chialisp Smart Coins',
+      field: 'Mathematics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      makerName: 'Dr. Quantum',
+      price: '6.0',
+      listingType: 'auction',
+      rarity: 'Legendary',
+      popularityScore: 99,
+      chiaNftId: 'nft1zk1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+      chiaCoinId: '0x22a133b455c688d999e077f844d355c233b466c711e288f955c233b488d911a2',
+      royaltyPercentage: 5.0,
+      mintTimestamp: '2026-08-03',
+      description: 'Zero-knowledge verifier Chialisp puzzle hash artifact for confidential data publishing.',
+      attributes: [
+        { trait_type: 'ZK Circuit', value: 'Groth16 / BN254' },
+        { trait_type: 'Proof Size', value: '128 Bytes' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x22a1...33b4', date: '2026-08-03', sender: 'did:chia:drquantum' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Confidential ZK-SNARK Verifier #001', amount: 1 },
+        { type: 'XCH', amount: 6.0, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_9',
+      title: 'Decentralized W3C DID Soulbound Credential',
+      collection: 'Identity Credentials',
+      field: 'Simulation',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+      makerName: 'ChiaBuilder_99',
+      price: '0.5',
+      listingType: 'buy_now',
+      rarity: 'Common',
+      popularityScore: 65,
+      chiaNftId: 'nft1did1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+      chiaCoinId: '0x11e288f933b466c722a133b455c688d999e077f844d355c233b488d911a255c2',
+      royaltyPercentage: 1.0,
+      mintTimestamp: '2026-08-03',
+      description: 'W3C-compliant decentralized identity credential token issued on Chia DataLayer.',
+      attributes: [
+        { trait_type: 'Credential Standard', value: 'W3C DID v1.0' },
+        { trait_type: 'Revocation Scheme', value: 'DataLayer Tree Revocation' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x11e2...88f9', date: '2026-08-03', sender: 'did:chia:chiabuilder' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Decentralized W3C DID Soulbound Credential', amount: 1 },
+        { type: 'XCH', amount: 0.5, name: 'XCH' }
+      )
+    },
+    {
+      id: 'offer_10',
+      title: 'Quantum Wavefunction Phase Shifter #014',
+      collection: 'Dimensional Wavefunctions',
+      field: 'Physics',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      makerName: 'Dr. Quantum',
+      price: '2.1',
+      listingType: 'buy_now',
+      rarity: 'Epic',
+      popularityScore: 86,
+      chiaNftId: 'nft1wave1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+      chiaCoinId: '0x99e077f844d355c233b466c711e288f955c233b488d911a222a133b455c688d9',
+      royaltyPercentage: 3.5,
+      mintTimestamp: '2026-08-03',
+      description: 'Interactive phase shift simulation payload encoded in vector graphic format.',
+      attributes: [
+        { trait_type: 'Phase Shift', value: '90 Degrees' },
+        { trait_type: 'Wave Amplitude', value: '1.414' }
+      ],
+      provenance: [
+        { event: 'Minted on Chia Testnet11', txId: '0x99e0...77f8', date: '2026-08-03', sender: 'did:chia:drquantum' }
+      ],
+      rawOffer: createOffer(
+        { type: 'NFT', name: 'Quantum Wavefunction Phase Shifter #014', amount: 1 },
+        { type: 'XCH', amount: 2.1, name: 'XCH' }
+      )
+    }
+  ]);
+
+  useEffect(() => {
+    const handleReset = (e) => {
+      if (e.detail?.tab === 'market' || e.detail?.tab === 'nfts') {
+        setSelectedNft(null);
+        setActiveView('list');
+      }
+    };
+    window.addEventListener('higgs:reset-view', handleReset);
+    return () => window.removeEventListener('higgs:reset-view', handleReset);
+  }, []);
+
+  useEffect(() => {
+    if (nftProvenanceStore?.kvPairs?.payload) {
+      try {
+        const parsed = JSON.parse(nftProvenanceStore.kvPairs.payload);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setMarketplaceOffers(prev => {
+            const map = new Map();
+            // Start with parsed items from DIG DataStore
+            parsed.forEach(item => {
+              if (item && (item.id || item.title)) {
+                const k = (item.id || item.title).toLowerCase();
+                map.set(k, { ...item });
+              }
+            });
+            // Merge with local state to preserve local accept offer mutations
+            prev.forEach(item => {
+              if (item && (item.id || item.title)) {
+                const k = (item.id || item.title).toLowerCase();
+                const storeItem = map.get(k);
+                if (!storeItem) {
+                  map.set(k, { ...item });
+                } else {
+                  const storeProv = storeItem.provenance || [];
+                  const localProv = item.provenance || [];
+                  const bestProv = localProv.length >= storeProv.length ? localProv : storeProv;
+                  map.set(k, {
+                    ...storeItem,
+                    ...item,
+                    isSold: storeItem.isSold || item.isSold || false,
+                    owner: item.isSold ? (item.owner || storeItem.owner) : (storeItem.owner || item.owner),
+                    provenance: bestProv
+                  });
+                }
+              }
+            });
+            const mergedList = Array.from(map.values());
+            if (selectedNft) {
+              const updatedSel = mergedList.find(n => n.id === selectedNft.id || n.title === selectedNft.title);
+              if (updatedSel) setSelectedNft(updatedSel);
+            }
+            return mergedList;
+          });
+        }
+      } catch (e) {
+        console.error('Error syncing NFT offers from DIG store:', e);
+      }
+    }
+  }, [nftProvenanceStore?.kvPairs?.payload]);
+
+  useEffect(() => {
+    if (initialSlug) {
+      const s = initialSlug.toLowerCase();
+      let match = (marketplaceOffers || []).find(nft => {
+        const nftSlug = (nft.slug || slugify(nft.title || nft.id || '')).toLowerCase();
+        const nftTitleSlug = slugify(nft.title || '').toLowerCase();
+        if (nftSlug === s || nftTitleSlug === s || nft.id?.toLowerCase() === s) return true;
+        if (nftSlug.includes(s) || s.includes(nftSlug) || nftTitleSlug.includes(s) || s.includes(nftTitleSlug)) return true;
+        const keywords = s.split('-').filter(w => w.length > 3);
+        if (keywords.length > 0 && keywords.some(k => nftSlug.includes(k) || nftTitleSlug.includes(k))) return true;
+        return false;
+      });
+
+      if (!match) {
+        const prettyTitle = initialSlug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+        match = {
+          id: `offer_auto_${initialSlug}`,
+          title: prettyTitle,
+          collection: 'Higgs Quantum Superposition',
+          field: 'Physics',
+          assetType: 'nft',
+          image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+          maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+          makerName: 'Dr. Quantum',
+          price: '1.5',
+          listingType: 'buy_now',
+          rarity: 'Legendary',
+          popularityScore: 92,
+          chiaNftId: 'nft1auto' + initialSlug.replace(/[^a-z0-9]/g, ''),
+          chiaCoinId: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
+          royaltyPercentage: 3.5,
+          mintTimestamp: '2026-08-01',
+          description: `Non-custodial Chia .offer asset swap primitive for ${prettyTitle}. Zero escrow risk on testnet11.`,
+          attributes: [{ trait_type: 'DataLayer Root', value: 'Synced' }],
+          provenance: [{ event: 'Minted on Chia Testnet11', txId: '0x9a8f...4e12', date: '2026-08-01', sender: 'did:chia:drquantum' }]
+        };
+      }
+
+      setSelectedNft(match);
+      setActiveView('detail');
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+      }
+    }
+  }, [initialSlug, marketplaceOffers]);
+
+  const handleOpenDetail = (nft) => {
+    setSelectedNft(nft);
+    setActiveView('detail');
+    setCopiedLauncherId(false);
+    if (typeof window !== 'undefined') {
+      window.location.hash = buildHashRoute('market', nft.title);
+      if (typeof window.scrollTo === 'function') {
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+      }
+    }
+  };
+
+  const handleGenerateOffer = (e) => {
+    e.preventDefault();
+    if (!isConnected) {
+      connectWallet();
+      return;
+    }
+
+    const offerStr = createOffer(
+      { type: 'NFT', name: offerNFTName, amount: 1 },
+      { type: 'XCH', amount: parseFloat(requestedPrice) || 1.0, name: 'XCH' }
+    );
+    setGeneratedOffer(offerStr);
+  };
+
+  const handleParseInputOffer = () => {
+    try {
+      const parsed = parseChiaOffer(inputOfferStr);
+      setParsedOfferInfo(parsed);
+    } catch (err) {
+      alert(err.message);
+      setParsedOfferInfo(null);
+    }
+  };
+
+  const handleAcceptOffer = (rawOfferString, offerPrice = 0, nftObj = null, e = null) => {
+    e && e.stopPropagation();
+    if (!isConnected) {
+      connectWallet();
+      return;
+    }
+    if (isAccepting) return;
+
+    const targetNft = nftObj || selectedNft;
+    if (targetNft && targetNft.isSold) return;
+
+    const priceNum = offerPrice || (targetNft ? parseFloat(targetNft.price) : 0.05);
+
+    setIsAccepting(true);
+
+    try {
+      const res = executeOffer(rawOfferString, priceNum, targetNft);
+      setAcceptStatus(res);
+
+      const updatedItem = res.updatedNft || (targetNft ? {
+        ...targetNft,
+        isSold: true,
+        owner: address || 'Current Wallet',
+        provenance: [
+          {
+            event: 'Atomic Swap Accepted (.offer)',
+            txId: ((res && res.txId) || '0x' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('')).substring(0, 14) + '...',
+            date: new Date().toISOString().split('T')[0],
+            sender: targetNft.makerName || targetNft.maker || 'Seller',
+            recipient: address ? `${address.substring(0, 6)}...` : 'Buyer'
+          },
+          ...(targetNft.provenance || [])
+        ]
+      } : null);
+
+      if (updatedItem) {
+        setMarketplaceOffers(prev => prev.map(item =>
+          item.id === updatedItem.id || item.title === updatedItem.title ? updatedItem : item
+        ));
+
+        if (selectedNft && (selectedNft.id === updatedItem.id || selectedNft.title === updatedItem.title)) {
+          setSelectedNft(updatedItem);
+        }
+
+        if (typeof addNftOfferToDataStore === 'function') {
+          addNftOfferToDataStore(updatedItem);
+        }
+      }
+
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) {}
+      }
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTimeout(() => {
+        setIsAccepting(false);
+      }, 1000);
+    }
+  };
+
+  const copyToClipboard = (text, setFn) => {
+    navigator.clipboard.writeText(text);
+    setFn(true);
+    setTimeout(() => setFn(false), 2000);
+  };
+
+  // Filtered Listings
+  const filteredOffers = marketplaceOffers.filter(nft => {
+    if (selectedField !== 'all' && nft.field !== selectedField) return false;
+    if (selectedStatus === 'buy_now' && nft.listingType !== 'buy_now') return false;
+    if (selectedStatus === 'auctions' && nft.listingType !== 'auction') return false;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matchTitle = nft.title.toLowerCase().includes(q);
+      const matchDesc = nft.description.toLowerCase().includes(q);
+      const matchCollection = nft.collection.toLowerCase().includes(q);
+      const matchMaker = nft.makerName.toLowerCase().includes(q);
+      if (!matchTitle && !matchDesc && !matchCollection && !matchMaker) return false;
+    }
+    return true;
+  });
+
+  const [visibleCount, setVisibleCount] = useState(3);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const sentinelRef = useRef(null);
+
+  const displayedOffers = filteredOffers.slice(0, visibleCount);
+  const hasMore = visibleCount < filteredOffers.length;
+
+  const handleLoadMore = () => {
+    if (isLoadingMore || !hasMore) return;
+    setIsLoadingMore(true);
+    setTimeout(() => {
+      setVisibleCount(prev => Math.min(prev + 3, filteredOffers.length));
+      setIsLoadingMore(false);
+    }, 600);
+  };
+
+  useEffect(() => {
+    if (!sentinelRef.current || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasMore && !isLoadingMore) {
+          handleLoadMore();
+        }
+      },
+      { threshold: 0.2 }
+    );
+    observer.observe(sentinelRef.current);
+    return () => observer.disconnect();
+  }, [hasMore, isLoadingMore, filteredOffers.length]);
+  useEffect(() => {
+    if (initialSlug && marketplaceOffers && marketplaceOffers.length > 0) {
+      const match = marketplaceOffers.find(nft =>
+        slugify(nft.title) === initialSlug ||
+        initialSlug.includes(slugify(nft.title))
+      );
+      if (match) {
+        setSelectedNft(match);
+        setActiveView('detail');
+      }
+    }
+  }, [initialSlug, marketplaceOffers]);
+
+  const handleBackToList = () => {
+    setSelectedNft(null);
+    setActiveView('list');
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/market';
+    }
+  };
+
+  return (
+    <div className="w-full max-w-full space-y-4 pb-16 font-sans min-w-0 box-border relative z-10">
+      {acceptStatus && (
+        <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 font-mono text-xs space-y-1">
+          <div className="font-bold text-sm">Transaction Successfully Executed!</div>
+          <div>Tx ID: {acceptStatus.txId}</div>
+          <div>Summary: {acceptStatus.summary}</div>
+        </div>
+      )}
+
+      {/* VIEW 1: EXPLORE OFFERS & MARKETPLACE (Matching boson Pages/Nfts/Marketplace.jsx) */}
+      {activeTab === 'offers' && activeView === 'list' && (
+        <div className="space-y-4">
+          {/* Synchronized Full-Width Auto-Search Bar */}
+          <div className="relative w-full font-mono">
+            <Search className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-cyan-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search marketplace for NFTs, Data Stores, price levels, or sellers..."
+              className="w-full bg-black/60 border border-violet-500/30 rounded-2xl py-3.5 pl-12 pr-4 text-white focus:outline-none focus:border-cyan-400 transition-all font-mono text-xs placeholder-violet-300/40 shadow-[0_0_20px_rgba(139,92,246,0.1)]"
+            />
+          </div>
+
+          {/* Synchronized Quantum Field Filter Pills & Status Switcher */}
+          <div className="flex flex-col gap-2.5 font-mono text-xs">
+            {/* Scientific Field Filters Bar */}
+            <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+              <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                Field:
+              </span>
+              <button
+                onClick={() => setSelectedField('all')}
+                className={`px-4 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedField === 'all'
+                    ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(0,255,255,0.4)]'
+                    : 'bg-violet-950/40 border border-violet-500/30 text-violet-200 hover:text-white hover:bg-violet-900/60'
+                }`}
+              >
+                All Assets
+              </button>
+              {fieldsList.map((fName) => (
+                <button
+                  key={fName}
+                  onClick={() => setSelectedField(fName)}
+                  className={`px-4 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                    selectedField.toLowerCase() === fName.toLowerCase()
+                      ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(0,255,255,0.4)]'
+                      : 'bg-violet-950/40 border border-violet-500/30 text-violet-200 hover:text-white hover:bg-violet-900/60'
+                  }`}
+                >
+                  #{fName}
+                </button>
+              ))}
+            </div>
+
+            {/* Asset Type Filters Bar (NFTs vs DataStores) */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
+                <Layers className="w-3.5 h-3.5 text-violet-400" />
+                Asset:
+              </span>
+              <button
+                onClick={() => setSelectedAssetCategory('all')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedAssetCategory === 'all'
+                    ? 'bg-violet-500 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                All Asset Types
+              </button>
+              <button
+                onClick={() => setSelectedAssetCategory('nfts')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedAssetCategory === 'nfts'
+                    ? 'bg-cyan-400 text-black shadow-[0_0_12px_rgba(0,255,255,0.4)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                NFT Collectibles
+              </button>
+              <button
+                onClick={() => setSelectedAssetCategory('datastores')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedAssetCategory === 'datastores'
+                    ? 'bg-emerald-400 text-black shadow-[0_0_12px_rgba(16,185,129,0.4)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                DataStores
+              </button>
+            </div>
+
+            {/* Listing Status Filters Bar */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+              <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
+                <Tag className="w-3.5 h-3.5 text-violet-400" />
+                Status:
+              </span>
+              <button
+                onClick={() => setSelectedStatus('all')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedStatus === 'all'
+                    ? 'bg-violet-500 text-white shadow-[0_0_12px_rgba(139,92,246,0.5)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                All Listings
+              </button>
+              <button
+                onClick={() => setSelectedStatus('buy_now')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedStatus === 'buy_now'
+                    ? 'bg-cyan-400 text-black shadow-[0_0_12px_rgba(0,255,255,0.4)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                Buy Now
+              </button>
+              <button
+                onClick={() => setSelectedStatus('auctions')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedStatus === 'auctions'
+                    ? 'bg-pink-500 text-white shadow-[0_0_12px_rgba(236,72,153,0.5)]'
+                    : 'bg-black/50 border border-violet-500/30 text-violet-300 hover:text-white'
+                }`}
+              >
+                Auctions
+              </button>
+            </div>
+          </div>
+
+          {/* NFT Grid (Matching boson Pages/Nfts/Marketplace.jsx) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredOffers.length > 0 ? (
+              <>
+                {displayedOffers.map((nft) => (
+                  <div
+                    key={nft.id}
+                    onClick={() => handleOpenDetail(nft)}
+                    className="holographic-panel rounded-3xl overflow-hidden border border-violet-500/30 hover:border-cyan-400/60 shadow-[0_0_20px_rgba(139,92,246,0.15)] hover:shadow-[0_0_30px_rgba(0,255,255,0.25)] transition-all duration-500 flex flex-col justify-between group cursor-pointer"
+                  >
+                    <div className="space-y-4">
+                      {/* High-Res Artwork Container */}
+                      <div className="aspect-square bg-gradient-to-br from-violet-950 via-cyan-950 to-black relative overflow-hidden p-4 flex items-center justify-center">
+                        <img
+                          src={nft.image}
+                          alt={nft.title}
+                          className="w-full h-full object-cover rounded-2xl group-hover:scale-105 transition-transform duration-700 shadow-[0_0_25px_rgba(0,255,255,0.3)]"
+                        />
+                        <div className="absolute top-4 right-4 flex flex-col items-end gap-1.5 font-mono">
+                          {nft.isSold ? (
+                            <span className="bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1 shadow-[0_0_12px_rgba(16,185,129,0.5)]">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-400" /> SOLD
+                            </span>
+                          ) : nft.listingType === 'auction' ? (
+                            <span className="bg-pink-950/90 border border-pink-500/60 text-pink-300 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                              AUCTION
+                            </span>
+                          ) : (
+                            <span className="bg-cyan-950/90 border border-cyan-500/60 text-cyan-300 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                              FOR SALE
+                            </span>
+                          )}
+                          <div className="bg-black/80 rounded-full px-2.5 py-1 flex items-center border border-yellow-500/30 text-yellow-300 text-[10px] font-bold">
+                            <Star className="w-3 h-3 mr-1 fill-yellow-400" /> {nft.popularityScore}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Card Body Details */}
+                      <div className="px-5 space-y-2">
+                        <div className="flex items-center justify-between text-[10px] font-mono">
+                          <span className="text-cyan-400 font-bold uppercase tracking-widest truncate">{nft.collection}</span>
+                          <span className="text-violet-300 font-semibold">#{nft.field}</span>
+                        </div>
+
+                        <h3 className="font-extrabold text-white text-base group-hover:text-cyan-300 transition-colors font-sans truncate">
+                          {nft.title}
+                        </h3>
+
+                        <p className="text-xs text-slate-300 line-clamp-2 leading-relaxed font-sans">
+                          {nft.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Price & Action Bar */}
+                    <div className="p-5 pt-3 space-y-3 font-mono">
+                      <div className="flex items-center justify-between pt-3 border-t border-violet-500/20">
+                        <div>
+                          <div className="text-[10px] text-slate-400 uppercase tracking-widest">Price</div>
+                          <div className="font-bold text-cyan-300 text-sm">{nft.price} XCH</div>
+                        </div>
+                        <span className="text-xs font-bold text-cyan-400 group-hover:translate-x-1 transition-transform">
+                          Inspect Provenance →
+                        </span>
+                      </div>
+
+                      <button
+                        onClick={(e) => handleAcceptOffer(nft.rawOffer, parseFloat(nft.price), nft, e)}
+                        disabled={isAccepting || nft.isSold}
+                        className={`w-full py-2.5 rounded-full text-xs font-extrabold uppercase flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                          nft.isSold
+                            ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-80'
+                            : 'btn-quantum-primary shadow-[0_0_15px_rgba(0,255,255,0.3)] disabled:opacity-50 disabled:cursor-not-allowed'
+                        }`}
+                      >
+                        {nft.isSold ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            <span>SWAP EXECUTED (SOLD)</span>
+                          </>
+                        ) : (
+                          <>
+                            <ArrowUpRight className="w-4 h-4 text-black" />
+                            <span>{isAccepting ? 'Processing Swap...' : `Accept Offer (${nft.price} XCH)`}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+
+                {/* DIG DATASTORE INFINITE SCROLL & LAZY LOADING STREAMING INDICATOR */}
+                <div ref={sentinelRef} className="col-span-full pt-4 pb-8 text-center font-mono">
+                  {isLoadingMore ? (
+                    <div className="p-4 rounded-2xl bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-xs flex items-center justify-center gap-2 animate-pulse w-fit mx-auto shadow-[0_0_15px_rgba(0,255,255,0.2)]">
+                      <RefreshCw className="w-4 h-4 text-cyan-400 animate-spin" />
+                      <span>Streaming next DIG DataStore chunk from Merkle root 0x7c4d...3e21...</span>
+                    </div>
+                  ) : hasMore ? (
+                    <button
+                      onClick={handleLoadMore}
+                      className="px-6 py-2.5 rounded-full bg-black/60 border border-cyan-500/30 text-cyan-400 hover:text-white hover:border-cyan-400 transition-all text-xs font-bold uppercase tracking-wider cursor-pointer"
+                    >
+                      ↓ Load Next DIG DataStore Chunk ({filteredOffers.length - visibleCount} remaining)
+                    </button>
+                  ) : (
+                    <div className="text-slate-400 text-xs flex items-center justify-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      <span>All DIG DataStore NFT offer files synced across P2P DIG mirrors</span>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="col-span-full holographic-panel p-16 rounded-3xl border border-violet-500/20 text-center space-y-3 font-sans">
+                <Shield className="w-12 h-12 text-cyan-400/40 mx-auto animate-pulse" />
+                <h3 className="text-xl font-bold text-white">No Active Marketplace Listings</h3>
+                <p className="text-slate-400 text-xs font-mono">No marketplace assets match your search query or filter criteria.</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 2: DETAILED NFT PROVENANCE INSPECTOR (Matching boson Pages/Nfts/Show.jsx) */}
+      {activeTab === 'offers' && activeView === 'detail' && selectedNft && (
+        <div className="space-y-6 font-mono">
+          <button
+            onClick={handleBackToList}
+            className="flex items-center gap-2 text-xs text-cyan-400 hover:underline cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            ← Back to Marketplace & Offers
+          </button>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Media & Identification Column (5 Cols) */}
+            <div className="lg:col-span-5 space-y-6">
+              {/* Artwork Media Box */}
+              <div className="holographic-panel p-4 rounded-3xl border border-cyan-400/40 shadow-[0_0_35px_rgba(0,255,255,0.2)] bg-black/90 relative">
+                <img
+                  src={selectedNft.image}
+                  alt={selectedNft.title}
+                  className="w-full h-auto object-contain max-h-[500px] rounded-2xl"
+                />
+                {selectedNft.rarity && (
+                  <span className="absolute top-6 left-6 bg-black/80 backdrop-blur-md border border-amber-400/60 text-amber-300 text-xs font-bold px-3 py-1 rounded-full shadow-[0_0_15px_rgba(251,191,36,0.3)]">
+                    {selectedNft.rarity} Rarity
+                  </span>
+                )}
+              </div>
+
+              {/* On-Chain Chia Technical Identifiers Card */}
+              <div className="holographic-panel p-6 rounded-3xl border border-violet-500/30 space-y-4 text-xs">
+                <h3 className="font-bold text-white flex items-center text-xs uppercase tracking-wider font-sans">
+                  <ShieldCheck className="w-4 h-4 mr-2 text-cyan-400" />
+                  On-Chain Chia Technical Identifiers
+                </h3>
+
+                <div className="space-y-3 font-mono">
+                  <div>
+                    <div className="text-[10px] text-slate-400 uppercase">Chia NFT Launcher ID</div>
+                    <div className="flex items-center justify-between bg-black/60 p-2.5 rounded-xl border border-violet-500/20 mt-1">
+                      <span className="text-cyan-300 font-semibold truncate max-w-[260px]">
+                        {selectedNft.chiaNftId}
+                      </span>
+                      <button
+                        onClick={() => copyToClipboard(selectedNft.chiaNftId, setCopiedLauncherId)}
+                        className="text-violet-300 hover:text-white p-1 cursor-pointer"
+                        title="Copy Launcher ID"
+                      >
+                        {copiedLauncherId ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-between items-center bg-black/40 p-2.5 rounded-xl border border-violet-500/20">
+                    <span className="text-slate-400 text-[11px]">Royalty Rate</span>
+                    <span className="text-cyan-300 font-bold">{selectedNft.royaltyPercentage}%</span>
+                  </div>
+
+                  <div className="flex justify-between items-center bg-black/40 p-2.5 rounded-xl border border-violet-500/20">
+                    <span className="text-slate-400 text-[11px]">Mint Timestamp</span>
+                    <span className="text-slate-300">{selectedNft.mintTimestamp}</span>
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] text-slate-400 uppercase">Coin ID</div>
+                    <div className="text-slate-400 truncate bg-black/40 p-2 rounded-xl border border-violet-500/20 text-[11px] mt-1">
+                      {selectedNft.chiaCoinId}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Metadata, Traits, Provenance & Execution Column (7 Cols) */}
+            <div className="lg:col-span-7 space-y-6">
+              {/* Asset Title & Description Header */}
+              <div className="holographic-panel p-6 sm:p-8 rounded-3xl space-y-4 border-cyan-500/30">
+                <div className="flex items-center justify-between">
+                  <span className="px-3 py-1 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-xs font-bold">
+                    #{selectedNft.field}
+                  </span>
+                  <span className="text-xs text-slate-400">Creator: <span className="text-cyan-300">{selectedNft.makerName}</span></span>
+                </div>
+
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-sans">{selectedNft.title}</h1>
+                <p className="text-slate-300 text-xs leading-relaxed font-sans">{selectedNft.description}</p>
+              </div>
+
+              {/* Attributes & Traits Grid Card */}
+              <div className="holographic-panel p-6 rounded-3xl border border-violet-500/30 space-y-4">
+                <h3 className="font-bold text-white flex items-center text-xs uppercase tracking-wider font-sans">
+                  <BarChart className="w-4 h-4 mr-2 text-cyan-400" />
+                  Attributes & Traits Metadata
+                </h3>
+
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  {selectedNft.attributes && selectedNft.attributes.map((attr, idx) => (
+                    <div key={idx} className="bg-black/60 border border-violet-500/20 p-3.5 rounded-2xl text-center space-y-1">
+                      <div className="text-[10px] text-cyan-400 uppercase font-mono">{attr.trait_type}</div>
+                      <div className="font-extrabold text-white font-sans">{attr.value}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Provenance & Transaction History Ledger Card */}
+              <div className="holographic-panel p-6 rounded-3xl border border-violet-500/30 space-y-4 text-xs">
+                <h3 className="font-bold text-white flex items-center text-xs uppercase tracking-wider font-sans">
+                  <History className="w-4 h-4 mr-2 text-cyan-400" />
+                  Provenance & Blockchain Event Ledger
+                </h3>
+
+                <div className="space-y-3">
+                  {selectedNft.provenance && selectedNft.provenance.map((prov, idx) => (
+                    <div key={idx} className="bg-black/60 p-3.5 rounded-2xl border border-violet-500/20 flex items-center justify-between">
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-white font-sans">{prov.event}</div>
+                        <div className="text-[10px] text-slate-400">Tx: {prov.txId}</div>
+                      </div>
+                      <span className="text-[10px] text-cyan-300">{prov.date}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Atomic Offer Swap Execution Box */}
+              <div className="holographic-panel p-6 rounded-3xl border-cyan-500/40 space-y-4 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400 uppercase text-[10px]">Atomic Swap Price</span>
+                  <span className="text-2xl font-extrabold text-cyan-300 font-mono">{selectedNft.price} XCH</span>
+                </div>
+
+                {selectedNft.isSold && (
+                  <div className="p-4 rounded-2xl bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 font-mono text-xs flex items-center gap-3 shadow-[0_0_20px_rgba(16,185,129,0.3)]">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
+                    <div>
+                      <div className="font-bold text-sm text-white">ATOMIC SWAP COMPLETED</div>
+                      <div className="text-slate-300 text-[11px]">This NFT asset has been transferred into your wallet balance. {selectedNft.price} XCH deducted.</div>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  onClick={(e) => handleAcceptOffer(selectedNft.rawOffer, parseFloat(selectedNft.price), selectedNft, e)}
+                  disabled={isAccepting || selectedNft.isSold}
+                  className={`w-full py-3.5 rounded-2xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                    selectedNft.isSold
+                      ? 'bg-slate-800 text-slate-400 border border-slate-700 cursor-not-allowed opacity-80'
+                      : 'btn-quantum-primary shadow-[0_0_20px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed'
+                  }`}
+                >
+                  {selectedNft.isSold ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      OFFER COMPLETED (NFT IN WALLET)
+                    </>
+                  ) : (
+                    <>
+                      <ArrowUpRight className="w-4 h-4 text-black" />
+                      {isAccepting ? 'Processing Atomic Swap...' : `Accept Offer (Swap ${selectedNft.price} XCH)`}
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* VIEW 3: CREATE OFFER FORM */}
+      {activeTab === 'create' && (
+        <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-xl mx-auto space-y-6 border-cyan-500/40 font-mono text-xs">
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-white font-sans">Generate Chia Offer File (.offer)</h3>
+            <p className="text-xs text-slate-400 font-mono">Offer your asset for swap without locking funds in smart contracts</p>
+          </div>
+
+          <form onSubmit={handleGenerateOffer} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-slate-300">Offered Asset Name</label>
+              <input
+                type="text"
+                value={offerNFTName}
+                onChange={(e) => setOfferNFTName(e.target.value)}
+                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-sans"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-slate-300">Requested Price (XCH)</label>
+              <input
+                type="number"
+                step="0.1"
+                value={requestedPrice}
+                onChange={(e) => setRequestedPrice(e.target.value)}
+                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full btn-quantum-primary py-3.5 rounded-xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FileCode className="w-4 h-4 text-black" />
+              Generate Encrypted Offer String
+            </button>
+          </form>
+
+          {generatedOffer && (
+            <div className="space-y-2 pt-4 border-t border-cyan-500/20">
+              <label className="text-cyan-400 font-bold">Generated Atomic .offer String:</label>
+              <textarea
+                readOnly
+                rows={4}
+                value={generatedOffer}
+                className="w-full bg-black/80 border border-cyan-500/40 rounded-xl p-3 text-[10px] text-cyan-300 focus:outline-none font-mono"
+              />
+              <button
+                onClick={() => copyToClipboard(generatedOffer, () => {})}
+                className="btn-quantum-primary px-4 py-2 rounded-xl text-[10px] uppercase font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5 text-black" />
+                Copy Offer String
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* VIEW 4: ACCEPT / IMPORT OFFER FILE */}
+      {activeTab === 'import' && (
+        <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-xl mx-auto space-y-6 border-cyan-500/40 font-mono text-xs">
+          <div className="space-y-1">
+            <h3 className="text-lg font-bold text-white font-sans">Accept / Import Atomic .offer File</h3>
+            <p className="text-xs text-slate-400">Parse and execute zero-escrow P2P atomic swaps on testnet11</p>
+          </div>
+
+          <div className="space-y-3">
+            <textarea
+              rows={5}
+              placeholder="Paste offer1... payload string here"
+              value={inputOfferStr}
+              onChange={(e) => setInputOfferStr(e.target.value)}
+              className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-cyan-300 placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-mono"
+            />
+            <button
+              onClick={handleParseInputOffer}
+              disabled={!inputOfferStr.trim()}
+              className="w-full btn-quantum-primary py-3 rounded-xl text-xs uppercase font-extrabold cursor-pointer disabled:opacity-50"
+            >
+              Parse Offer Payload
+            </button>
+          </div>
+
+          {parsedOfferInfo && (
+            <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-3">
+              <div className="font-bold text-white text-sm font-sans">Parsed Atomic Offer Summary</div>
+              <div className="text-slate-300">Offered Asset: <span className="text-cyan-300">{parsedOfferInfo.offered.name} ({parsedOfferInfo.offered.type})</span></div>
+              <div className="text-slate-300">Requested Asset: <span className="text-cyan-300">{parsedOfferInfo.requested.amount} {parsedOfferInfo.requested.name}</span></div>
+
+              <button
+                onClick={() => handleAcceptOffer(inputOfferStr)}
+                disabled={isAccepting}
+                className="w-full btn-quantum-primary py-3 rounded-xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ArrowUpRight className="w-4 h-4 text-black" />
+                {isAccepting ? 'Executing Swap...' : 'Execute Atomic Swap On-Chain'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

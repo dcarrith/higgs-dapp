@@ -1,0 +1,16 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dapp-higgs-global-tls
+  namespace: higgs
+spec:
+  dnsNames:
+  - dapp.higgs.global
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-prod
+  secretName: dapp-higgs-global-tls
+  usages:
+  - digital signature
+  - key encipherment

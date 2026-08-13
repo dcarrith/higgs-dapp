@@ -1,0 +1,1285 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Send, Heart, Repeat2, MessageSquare, ShieldCheck, Database, Zap, Coins, Sparkles, 
+  TrendingUp, Filter, CheckCircle2, RefreshCw, ArrowLeft, Search, Image as ImageIcon, 
+  Tag, Trash2, Edit3, X, ExternalLink, Eye, Paperclip, Upload, Check 
+} from 'lucide-react';
+import { useWallet } from '../../context/WalletContext';
+import { slugify } from '../../utils/urlUtils';
+import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
+
+function renderMarkdownText(text = '', onImageClick = null) {
+  if (!text) return null;
+  const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
+  const parts = [];
+  let lastIndex = 0;
+  let match;
+
+  while ((match = imageRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ type: 'text', content: text.substring(lastIndex, match.index) });
+    }
+    parts.push({ type: 'image', alt: match[1], url: match[2] });
+    lastIndex = match.index + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push({ type: 'text', content: text.substring(lastIndex) });
+  }
+
+  if (parts.length === 1 && parts[0].type === 'text') {
+    return <p className="text-slate-200 font-sans whitespace-pre-wrap">{text}</p>;
+  }
+
+  return (
+    <div className="space-y-2 text-slate-200 font-sans">
+      {parts.map((part, idx) => {
+        if (part.type === 'image') {
+          return (
+            <div key={idx} className="relative rounded-2xl overflow-hidden border border-cyan-500/40 bg-black/80 max-h-96 group my-2">
+              <img
+                src={part.url}
+                alt={part.alt || 'ComfyUI Generated Image'}
+                className="w-full h-full object-cover max-h-96 cursor-pointer group-hover:scale-[1.01] transition-transform"
+                onClick={() => onImageClick && onImageClick(part.url)}
+              />
+              <button
+                type="button"
+                onClick={() => onImageClick && onImageClick(part.url)}
+                className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-sm border border-cyan-500/40 text-cyan-300 text-[10px] font-mono flex items-center gap-1 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
+              >
+                <Eye className="w-3 h-3" />
+                <span>Expand View</span>
+              </button>
+            </div>
+          );
+        }
+        return (
+          <p key={idx} className="whitespace-pre-wrap">
+            {part.content}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function BosonFeed({ initialSlug = '' }) {
+  const { 
+    isConnected, address, balances, dataStores, userStoreId, addBosonToDataStore, 
+    deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
+    quarkyToken, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder 
+  } = useWallet();
+
+  const [mintModalOpen, setMintModalOpen] = useState(false);
+  const [activeMintImage, setActiveMintImage] = useState(null);
+
+  const [selectedSlug, setSelectedSlug] = useState(initialSlug || '');
+
+  useEffect(() => {
+    if (initialSlug) {
+      setSelectedSlug(initialSlug);
+    }
+  }, [initialSlug]);
+
+  const [selectedField, setSelectedField] = useState('all');
+  const [activeFilter, setActiveFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [newBosonText, setNewBosonText] = useState('');
+  const [isEmitting, setIsEmitting] = useState(false);
+
+  // Emitter Attachment States
+  const [attachedImage, setAttachedImage] = useState(null);
+  const [attachedNft, setAttachedNft] = useState(null);
+  const [showImageModal, setShowImageModal] = useState(false);
+  const [showNftPicker, setShowNftPicker] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageTab, setImageTab] = useState('url'); // 'url' | 'upload'
+
+  // Author Edit & Delete States
+  const [editingBosonId, setEditingBosonId] = useState(null);
+  const [editText, setEditText] = useState('');
+  const [editImage, setEditImage] = useState(null);
+  const [editNft, setEditNft] = useState(null);
+  const [deletingBosonId, setDeletingBosonId] = useState(null);
+
+  // Lightbox Modal State
+  const [lightboxImageUrl, setLightboxImageUrl] = useState(null);
+
+  // Active Reply Drawer State
+  const [activeReplyId, setActiveReplyId] = useState(null);
+  const [replyText, setReplyText] = useState('');
+
+  // Tipping Modal State
+  const [activeTipBoson, setActiveTipBoson] = useState(null);
+  const [tipAmount, setTipAmount] = useState('0.1');
+  const [tipTokenType, setTipTokenType] = useState('XCH');
+  const [tipSuccessMessage, setTipSuccessMessage] = useState(null);
+
+  // Dynamically extract initial bosons list from DIG DataStores if available
+  const bosonsFeedStore = dataStores?.find(ds => ds.storeName === 'Bosons Feed Store');
+  const initialBosonsFromDig = bosonsFeedStore?.kvPairs?.payload ? JSON.parse(bosonsFeedStore.kvPairs.payload) : [];
+
+  const [bosons, setBosons] = useState(initialBosonsFromDig.length > 0 ? initialBosonsFromDig : [
+    {
+      id: 'boson_101',
+      author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      authorName: 'Dr. Quantum',
+      content: 'Just deployed the Merkle state reconciliation rule for DIG node #142 on testnet11. Superposition latency reduced to 18ms!',
+      timestamp: '10 minutes ago',
+      likes: 42,
+      entangles: 12,
+      signature: '0x8f2a...99e1',
+      merkleRoot: '0x4b12...8c90',
+      synced: true,
+      replies: [
+        { id: 'r1', author: 'xch1v7u6...p8', authorName: 'ChiaBuilder_99', text: 'Verified on DataLayer DIG node! Impressive speed.', timestamp: '5 mins ago' }
+      ]
+    },
+    {
+      id: 'boson_100',
+      author: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+      authorName: 'ChiaBuilder_99',
+      content: 'Published non-custodial .offer file for Quantum Entanglement NFT #007. Zero escrow, zero contract risk. Inspect on NFT marketplace tab!',
+      timestamp: '2 hours ago',
+      likes: 89,
+      entangles: 31,
+      signature: '0x1c3a...44b2',
+      merkleRoot: '0x7a89...1e23',
+      synced: true,
+      replies: []
+    }
+  ]);
+
+  const loadMergedBosonsFromDig = (stores, initialSeedFallback = []) => {
+    const map = new Map();
+
+    const processBosonList = (list) => {
+      if (!Array.isArray(list)) return;
+      for (const b of list) {
+        if (!b || (!b.content && !b.text)) continue;
+        const key = (b.id || b.content || b.text || '').toLowerCase();
+        const existing = map.get(key);
+        const repliesArr = Array.isArray(b.replies) ? [...b.replies] : [];
+
+        if (!existing) {
+          map.set(key, { ...b, replies: repliesArr });
+        } else {
+          const repliesMap = new Map();
+          (existing.replies || []).forEach(r => repliesMap.set(r.id || r.text, r));
+          repliesArr.forEach(r => repliesMap.set(r.id || r.text, r));
+
+          map.set(key, {
+            ...existing,
+            ...b,
+            likes: Math.max(existing.likes || 0, b.likes || 0),
+            entangles: Math.max(existing.entangles || 0, b.entangles || 0),
+            replies: Array.from(repliesMap.values())
+          });
+        }
+      }
+    };
+
+    if (Array.isArray(bosons) && bosons.length > 0) {
+      processBosonList(bosons);
+    }
+    if (userStoreId) {
+      const userStore = stores?.find(ds => ds.storeId === userStoreId);
+      if (userStore?.kvPairs?.payload) {
+        try { processBosonList(JSON.parse(userStore.kvPairs.payload)); } catch (e) {}
+      }
+    }
+    const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
+    if (feedStore?.kvPairs?.payload) {
+      try { processBosonList(JSON.parse(feedStore.kvPairs.payload)); } catch (e) {}
+    }
+    if (Array.isArray(stores)) {
+      stores.forEach(ds => {
+        if (ds.kvPairs?.type === 'social_feed' && ds.storeName !== 'Bosons Feed Store' && ds.storeId !== userStoreId) {
+          try { processBosonList(JSON.parse(ds.kvPairs.payload)); } catch (e) {}
+        }
+      });
+    }
+    processBosonList(initialSeedFallback);
+
+    return Array.from(map.values());
+  };
+
+  useEffect(() => {
+    if (dataStores && dataStores.length > 0) {
+      const merged = loadMergedBosonsFromDig(dataStores, initialBosonsFromDig);
+      setBosons(merged);
+    }
+  }, [dataStores, userStoreId]);
+
+  // Image Upload Handler
+  const handleImageFileUpload = (e, isEdit = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      if (evt.target?.result) {
+        if (isEdit) {
+          setEditImage(evt.target.result);
+        } else {
+          setAttachedImage(evt.target.result);
+          setShowImageModal(false);
+        }
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleImageUrlSubmit = (e, isEdit = false) => {
+    e.preventDefault();
+    if (!imageUrlInput.trim()) return;
+    if (isEdit) {
+      setEditImage(imageUrlInput.trim());
+    } else {
+      setAttachedImage(imageUrlInput.trim());
+      setShowImageModal(false);
+    }
+    setImageUrlInput('');
+  };
+
+  const handleSelectNft = (nft, isEdit = false) => {
+    if (isEdit) {
+      setEditNft(nft);
+    } else {
+      setAttachedNft(nft);
+      setShowNftPicker(false);
+    }
+  };
+
+  const handleEmitBoson = async (e) => {
+    e.preventDefault();
+    if (!newBosonText.trim()) return;
+    if (!isConnected) {
+      connectWallet();
+      return;
+    }
+
+    setIsEmitting(true);
+    try {
+      const sigData = await signMessage(newBosonText);
+      const textToSubmit = newBosonText.trim();
+      const hasQuarkyMention = textToSubmit.toLowerCase().includes('@quarky');
+      const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Node Operator');
+
+      const pendingReplyId = `pending_quarky_${Date.now()}`;
+      const pendingQuarkyReply = {
+        id: pendingReplyId,
+        author: 'did:chia:quarky_ai_halo',
+        authorName: '@quarky',
+        text: '@quarky is thinking...',
+        timestamp: 'Just now',
+        isAi: true,
+        isPending: true
+      };
+
+      const newBoson = {
+        id: `boson_${Date.now()}`,
+        author: address,
+        authorName: authorDisplayName,
+        content: textToSubmit,
+        image: attachedImage || null,
+        nft: attachedNft || null,
+        timestamp: 'Just now',
+        likes: 0,
+        entangles: 0,
+        signature: sigData.signature.substring(0, 10) + '...',
+        merkleRoot: bosonsFeedStore?.rootHash || '0x4b12...8c90',
+        synced: true,
+        replies: hasQuarkyMention ? [pendingQuarkyReply] : []
+      };
+
+      if (typeof addBosonToDataStore === 'function') {
+        addBosonToDataStore(newBoson);
+      }
+      setBosons(prev => [newBoson, ...prev]);
+      setNewBosonText('');
+      setAttachedImage(null);
+      setAttachedNft(null);
+      setIsEmitting(false);
+      if (hasQuarkyMention) {
+        setActiveReplyId(newBoson.id);
+      }
+
+      if (hasQuarkyMention) {
+        const handleProgress = (progressMsg) => {
+          setBosons(prev => prev.map(b => {
+            if (b.id === newBoson.id) {
+              const updatedReplies = (b.replies || []).map(r => 
+                r.id === pendingReplyId ? { ...r, text: progressMsg } : r
+              );
+              return { ...b, replies: updatedReplies };
+            }
+            return b;
+          }));
+        };
+
+        queryQuarkyFactCheck({
+          postContent: textToSubmit,
+          postAuthor: authorDisplayName,
+          endpoint: quarkyEndpoint,
+          token: quarkyToken,
+          comfyUiEndpoint,
+          postType: 'Boson Particle',
+          attachedImage: newBoson.image,
+          onProgress: handleProgress
+        }).then(quarkyReplyText => {
+          const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
+          const generatedImgUrl = imgMatch ? imgMatch[1] : null;
+
+          const quarkyReply = {
+            id: `reply_quarky_${Date.now()}`,
+            author: 'did:chia:quarky_ai_halo',
+            authorName: '@quarky',
+            text: quarkyReplyText,
+            timestamp: 'Just now',
+            isAi: true,
+            image: generatedImgUrl
+          };
+          setBosons(prev => prev.map(b => {
+            if (b.id === newBoson.id) {
+              const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
+              const updated = { 
+                ...b, 
+                image: b.image || generatedImgUrl,
+                replies: [...cleanReplies, quarkyReply] 
+              };
+              if (typeof addBosonToDataStore === 'function') {
+                addBosonToDataStore(updated);
+              }
+              return updated;
+            }
+            return b;
+          }));
+        });
+      }
+    } catch (err) {
+      console.error('Failed to emit boson:', err);
+      setIsEmitting(false);
+    }
+  };
+
+  const handleStartEdit = (boson) => {
+    setEditingBosonId(boson.id);
+    setEditText(boson.content || boson.text || '');
+    setEditImage(boson.image || null);
+    setEditNft(boson.nft || null);
+  };
+
+  const handleSaveEdit = (bosonId) => {
+    if (!editText.trim()) return;
+    const target = bosons.find(b => b.id === bosonId);
+    if (!target) return;
+
+    const updated = {
+      ...target,
+      content: editText.trim(),
+      image: editImage || null,
+      nft: editNft || null,
+      editedAt: 'Edited just now'
+    };
+
+    setBosons(prev => prev.map(b => b.id === bosonId ? updated : b));
+    if (typeof addBosonToDataStore === 'function') {
+      addBosonToDataStore(updated);
+    }
+    setEditingBosonId(null);
+  };
+
+  const handleConfirmDelete = (bosonId) => {
+    setBosons(prev => prev.filter(b => b.id !== bosonId));
+    if (typeof deleteBosonFromDataStore === 'function') {
+      deleteBosonFromDataStore(bosonId);
+    }
+    setDeletingBosonId(null);
+  };
+
+  const handleLike = (id) => {
+    const current = bosons.find(b => b.id === id);
+    if (!current) return;
+    const updated = { ...current, likes: (current.likes || 0) + 1 };
+    setBosons(prev => prev.map(b => b.id === id ? updated : b));
+    if (addBosonToDataStore) {
+      addBosonToDataStore(updated);
+    }
+  };
+
+  const handleEntangle = (id) => {
+    const current = bosons.find(b => b.id === id);
+    if (!current) return;
+    const updated = { ...current, entangles: (current.entangles || 0) + 1 };
+    setBosons(prev => prev.map(b => b.id === id ? updated : b));
+    if (addBosonToDataStore) {
+      addBosonToDataStore(updated);
+    }
+  };
+
+  const handleAddReply = (bosonId) => {
+    if (!replyText.trim()) return;
+    const current = bosons.find(b => b.id === bosonId);
+    if (!current) return;
+
+    const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Node Operator');
+    const newReply = {
+      id: `reply_${Date.now()}`,
+      author: address,
+      authorName: authorDisplayName,
+      text: replyText.trim(),
+      timestamp: 'Just now'
+    };
+
+    const updated = {
+      ...current,
+      replies: [...(current.replies || []), newReply]
+    };
+
+    setBosons(prev => prev.map(b => b.id === bosonId ? updated : b));
+    if (addBosonToDataStore) addBosonToDataStore(updated);
+    setReplyText('');
+
+    if (replyText.toLowerCase().includes('@quarky')) {
+      const pendingReplyId = `pending_quarky_${Date.now()}`;
+      const pendingReply = {
+        id: pendingReplyId,
+        author: 'did:chia:quarky_ai_halo',
+        authorName: '@quarky',
+        text: '@quarky is thinking...',
+        timestamp: 'Just now',
+        isAi: true,
+        isPending: true
+      };
+
+      const withPending = { ...updated, replies: [...updated.replies, pendingReply] };
+      setBosons(prev => prev.map(b => b.id === bosonId ? withPending : b));
+
+      const handleReplyProgress = (progressMsg) => {
+        setBosons(prev => prev.map(b => {
+          if (b.id === bosonId) {
+            const updatedReplies = (b.replies || []).map(r => 
+              r.id === pendingReplyId ? { ...r, text: progressMsg } : r
+            );
+            return { ...b, replies: updatedReplies };
+          }
+          return b;
+        }));
+      };
+
+      queryQuarkyFactCheck({
+        postContent: replyText,
+        postAuthor: authorDisplayName,
+        endpoint: quarkyEndpoint,
+        token: quarkyToken,
+        comfyUiEndpoint,
+        postType: 'Boson Particle Reply',
+        attachedImage: current.image,
+        onProgress: handleReplyProgress
+      }).then(quarkyReplyText => {
+        const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
+        const generatedImgUrl = imgMatch ? imgMatch[1] : null;
+
+        const quarkyReply = {
+          id: `reply_quarky_${Date.now()}`,
+          author: 'did:chia:quarky_ai_halo',
+          authorName: '@quarky',
+          text: quarkyReplyText,
+          timestamp: 'Just now',
+          isAi: true,
+          image: generatedImgUrl
+        };
+        setBosons(prev => prev.map(b => {
+          if (b.id === bosonId) {
+            const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
+            const finalUpdated = { 
+              ...b, 
+              image: b.image || generatedImgUrl,
+              replies: [...cleanReplies, quarkyReply] 
+            };
+            if (addBosonToDataStore) addBosonToDataStore(finalUpdated);
+            return finalUpdated;
+          }
+          return b;
+        }));
+      });
+    }
+  };
+
+  const handleExecuteTip = (e) => {
+    e.preventDefault();
+    if (!activeTipBoson) return;
+    setTipSuccessMessage(`Successfully sent ${tipAmount} ${tipTokenType} micro-tip directly to ${activeTipBoson.authorName}!`);
+    setTimeout(() => {
+      setTipSuccessMessage(null);
+      setActiveTipBoson(null);
+    }, 2500);
+  };
+
+  const targetedBoson = selectedSlug ? bosons.find(b => {
+    const slug = slugify(b.content || '');
+    return slug === selectedSlug || b.id === selectedSlug;
+  }) : null;
+
+  const displayedBosons = targetedBoson ? [targetedBoson] : bosons.filter(b => {
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      const matchContent = b.content && b.content.toLowerCase().includes(q);
+      const matchAuthor = b.authorName && b.authorName.toLowerCase().includes(q);
+      const matchRoot = b.merkleRoot && b.merkleRoot.toLowerCase().includes(q);
+      if (!matchContent && !matchAuthor && !matchRoot) return false;
+    }
+    if (selectedField !== 'all') {
+      const matchField = b.content && b.content.toLowerCase().includes(selectedField.toLowerCase());
+      if (!matchField) return false;
+    }
+    if (activeFilter === 'My Bosons') {
+      return (address && b.author && b.author.toLowerCase() === address.toLowerCase()) ||
+             (profile?.displayName && b.authorName === profile.displayName) ||
+             b.authorName === 'Node Operator';
+    }
+    if (activeFilter === 'Trending') return (b.likes || 0) > 10;
+    if (activeFilter === 'Synced') return b.synced === true;
+    return true;
+  });
+
+  return (
+    <div className="max-w-4xl mx-auto space-y-6">
+      {/* Feed Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl holographic-panel border-cyan-500/30">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2.5 font-sans">
+              <Sparkles className="w-6 h-6 text-cyan-400 animate-pulse" />
+              Decentralized Boson Feed
+            </h1>
+            <span className="px-2.5 py-0.5 rounded-full bg-cyan-950 text-cyan-300 text-[10px] font-mono font-bold border border-cyan-500/40">
+              P2P DIG DataLayer
+            </span>
+          </div>
+          <p className="text-xs font-mono text-slate-400 mt-1">
+            Real-time feed of short-form particles emitted across sovereign DIG DataStores. Mention @quarky to fact-check or render AI images.
+          </p>
+        </div>
+
+        {selectedSlug && (
+          <button
+            onClick={() => setSelectedSlug('')}
+            className="px-4 py-2 rounded-full bg-violet-950/60 border border-violet-500/40 text-violet-300 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>View All Particles</span>
+          </button>
+        )}
+      </div>
+
+      {/* Search Bar */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-violet-400 absolute left-4 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Scan Boson particles by keyword, author handle, or DataLayer store hash..."
+          className="w-full bg-black/60 border border-violet-500/30 rounded-2xl py-3.5 pl-12 pr-4 focus:outline-none focus:border-cyan-400 transition-all text-white placeholder-violet-300/40 font-mono text-xs shadow-[0_0_20px_rgba(139,92,246,0.1)]"
+        />
+      </div>
+
+      {/* Field Filter Pills */}
+      <div className="flex flex-col gap-2.5 font-mono text-xs">
+        <div className="flex items-center gap-2.5 overflow-x-auto pb-1 no-scrollbar">
+          <span className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
+            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+            Field:
+          </span>
+          <button
+            onClick={() => setSelectedField('all')}
+            className={`px-4 py-1.5 rounded-full font-bold text-xs shrink-0 transition-all cursor-pointer ${
+              selectedField === 'all'
+                ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(0,255,255,0.4)]'
+                : 'bg-violet-950/40 border border-violet-500/30 text-violet-200 hover:text-white hover:bg-violet-900/60'
+            }`}
+          >
+            All Fields
+          </button>
+          {['Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'].map((field) => (
+            <button
+              key={field}
+              onClick={() => setSelectedField(field)}
+              className={`px-4 py-1.5 rounded-full font-bold text-xs shrink-0 transition-all cursor-pointer ${
+                selectedField.toLowerCase() === field.toLowerCase()
+                  ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(0,255,255,0.4)]'
+                  : 'bg-violet-950/40 border border-violet-500/30 text-violet-200 hover:text-white hover:bg-violet-900/60'
+              }`}
+            >
+              #{field}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-violet-400 uppercase tracking-wider flex items-center gap-1 shrink-0 mr-1">
+              <Filter className="w-3.5 h-3.5 text-violet-400" />
+              Feed Type:
+            </span>
+            {['All', 'Trending', 'My Bosons', 'Synced'].map(f => (
+              <button
+                key={f}
+                onClick={() => setActiveFilter(f)}
+                className={`px-4 py-1.5 rounded-full font-bold text-xs shrink-0 transition-all cursor-pointer ${
+                  activeFilter === f
+                    ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 shadow-[0_0_12px_rgba(0,255,255,0.2)]'
+                    : 'bg-black/40 text-slate-400 hover:text-white'
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+
+          <span className="text-xs font-mono text-slate-400 shrink-0">{displayedBosons.length} Particles</span>
+        </div>
+      </div>
+
+      {/* Emitter Form Box */}
+      <div className="space-y-4 pt-1">
+        <form onSubmit={handleEmitBoson} className="holographic-panel p-6 rounded-3xl space-y-4 border-cyan-500/30">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+              <span className="flex items-center gap-1.5 text-cyan-300">
+                <Sparkles className="w-4 h-4 text-cyan-400" />
+                Emit Boson
+              </span>
+              <span>{563 - newBosonText.length} chars left</span>
+            </div>
+
+            <textarea
+              rows={4}
+              maxLength={563}
+              placeholder="What's happening in your quantum node? Mention @quarky to fact check with Stryx HALO AI..."
+              value={newBosonText}
+              onChange={(e) => setNewBosonText(e.target.value)}
+              className="w-full bg-black/60 border border-cyan-500/30 rounded-2xl p-4 text-sm text-white focus:outline-none focus:border-cyan-400 font-sans"
+            />
+          </div>
+
+          {/* Attachment Previews */}
+          {(attachedImage || attachedNft) && (
+            <div className="flex flex-wrap items-center gap-3 p-3 rounded-2xl bg-black/60 border border-cyan-500/30">
+              {attachedImage && (
+                <div className="relative group rounded-xl overflow-hidden border border-cyan-500/40 max-w-xs">
+                  <img src={attachedImage} alt="Attached" className="h-24 w-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setAttachedImage(null)}
+                    className="absolute top-1 right-1 p-1 rounded-full bg-black/80 text-red-400 hover:text-red-300 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/80 text-[9px] font-mono text-cyan-300">
+                    Image Attached
+                  </div>
+                </div>
+              )}
+
+              {attachedNft && (
+                <div className="relative flex items-center gap-2 p-2 rounded-xl bg-violet-950/60 border border-violet-500/40 text-xs font-mono text-violet-200">
+                  <Tag className="w-4 h-4 text-pink-400" />
+                  <div>
+                    <div className="font-bold text-white text-[11px] truncate max-w-[160px]">{attachedNft.title || attachedNft.name || 'Chia NFT'}</div>
+                    <div className="text-[9px] text-cyan-300 font-mono">NFT Attached</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedNft(null)}
+                    className="p-1 rounded-full text-slate-400 hover:text-red-400 cursor-pointer ml-1"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowImageModal(true)}
+                className="px-3 py-1.5 rounded-xl bg-black/60 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-950/60 transition-all text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{attachedImage ? 'Change Image' : 'Attach Image'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowNftPicker(true)}
+                className="px-3 py-1.5 rounded-xl bg-black/60 border border-pink-500/30 text-pink-300 hover:bg-pink-950/60 transition-all text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Tag className="w-3.5 h-3.5 text-pink-400" />
+                <span>{attachedNft ? 'Change NFT' : 'Attach NFT'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="text-[11px] font-mono text-slate-400 hidden sm:block">
+                {isConnected ? (
+                  <span className="text-emerald-400 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Wallet Ready
+                  </span>
+                ) : (
+                  <span>Connect wallet to sign</span>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isEmitting || !newBosonText.trim()}
+                className="btn-quantum-primary px-6 py-2.5 rounded-full text-xs uppercase font-extrabold flex items-center gap-2 cursor-pointer text-black shadow-[0_0_20px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Send className="w-3.5 h-3.5 text-black" />
+                {isEmitting ? 'Signing...' : 'Emit Particle'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      {/* Feed Particle Cards List */}
+      <div className="space-y-6">
+        {displayedBosons.map((boson) => {
+          const isAuthor = Boolean(
+            isHiggsDaoFounder ||
+            isAdmin ||
+            boson.isUser ||
+            boson.authorName === 'Node Operator' ||
+            boson.author === 'Node Operator' ||
+            (address && boson.author && address.toLowerCase() === boson.author.toLowerCase()) ||
+            (profile?.displayName && boson.authorName === profile.displayName) ||
+            boson.author === 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'
+          );
+
+          const isEditingThis = editingBosonId === boson.id;
+
+          return (
+            <div key={boson.id} className="holographic-panel p-6 rounded-3xl space-y-4 hover:border-cyan-400/60 transition-all relative">
+              {/* Header info */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-sm font-mono">
+                    {boson.authorName ? boson.authorName.substring(0, 2).toUpperCase() : 'NO'}
+                  </div>
+                  <div>
+                    <div className="font-bold text-white text-sm flex items-center gap-1.5 font-sans">
+                      {boson.authorName}
+                      <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                      {boson.editedAt && (
+                        <span className="text-[10px] font-mono text-slate-500">({boson.editedAt})</span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-mono text-slate-400">{boson.timestamp}</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1">
+                    <Database className="w-3 h-3 text-emerald-400" />
+                    Merkle: {boson.merkleRoot || '0x4b12...8c90'}
+                  </span>
+
+                  {/* Author Management Menu Buttons */}
+                  {isAuthor && !isEditingThis && (
+                    <div className="flex items-center gap-1 ml-2">
+                      <button
+                        onClick={() => handleStartEdit(boson)}
+                        title="Edit Boson Particle"
+                        className="p-1.5 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-300 hover:text-white hover:border-cyan-400 transition-all cursor-pointer"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => setDeletingBosonId(boson.id)}
+                        title="Delete Boson Particle"
+                        className="p-1.5 rounded-lg bg-red-950/60 border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-400 transition-all cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Inline Edit Form Mode */}
+              {isEditingThis ? (
+                <div className="space-y-3 pt-2 p-4 rounded-2xl bg-black/70 border border-cyan-500/40">
+                  <div className="flex items-center justify-between text-xs font-mono text-cyan-300 font-bold">
+                    <span>Editing Boson Particle</span>
+                    <span>{563 - editText.length} chars left</span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={563}
+                    value={editText}
+                    onChange={(e) => setEditText(e.target.value)}
+                    className="w-full bg-black/80 border border-cyan-500/30 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-cyan-400 font-sans"
+                  />
+
+                  {/* Edit Attachment Previews */}
+                  {(editImage || editNft) && (
+                    <div className="flex flex-wrap items-center gap-3 p-2 rounded-xl bg-black/50 border border-cyan-500/20">
+                      {editImage && (
+                        <div className="relative rounded-lg overflow-hidden border border-cyan-500/30 max-w-[140px]">
+                          <img src={editImage} alt="Edit attached" className="h-16 w-full object-cover" />
+                          <button
+                            onClick={() => setEditImage(null)}
+                            className="absolute top-1 right-1 p-0.5 rounded-full bg-black/80 text-red-400"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                      {editNft && (
+                        <div className="flex items-center gap-1.5 p-1.5 rounded-lg bg-violet-950/60 border border-violet-500/30 text-[10px] font-mono text-violet-200">
+                          <Tag className="w-3 h-3 text-pink-400" />
+                          <span className="truncate max-w-[120px]">{editNft.title || editNft.name}</span>
+                          <button onClick={() => setEditNft(null)} className="text-slate-400 hover:text-red-400">
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between pt-2">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowImageModal(true)}
+                        className="px-2.5 py-1 rounded-lg bg-black/60 border border-cyan-500/30 text-cyan-300 text-xs font-mono flex items-center gap-1 cursor-pointer"
+                      >
+                        <ImageIcon className="w-3 h-3" />
+                        <span>Media</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowNftPicker(true)}
+                        className="px-2.5 py-1 rounded-lg bg-black/60 border border-pink-500/30 text-pink-300 text-xs font-mono flex items-center gap-1 cursor-pointer"
+                      >
+                        <Tag className="w-3 h-3" />
+                        <span>NFT</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setEditingBosonId(null)}
+                        className="px-3 py-1.5 rounded-xl border border-slate-700 text-slate-400 text-xs font-mono hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => handleSaveEdit(boson.id)}
+                        className="btn-quantum-primary px-4 py-1.5 rounded-xl text-xs uppercase font-extrabold text-black cursor-pointer shadow-[0_0_12px_rgba(0,255,255,0.3)]"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Particle Content Normal Display */
+                <div className="space-y-3">
+                  <p className="text-sm text-slate-200 leading-relaxed font-sans font-normal">{boson.content}</p>
+
+                  {/* Render Attached Image */}
+                  {boson.image && (
+                    <div className="relative rounded-2xl overflow-hidden border border-cyan-500/30 bg-black/60 max-h-96 group">
+                      <img
+                        src={boson.image}
+                        alt="Boson Attached Media"
+                        className="w-full h-full object-cover max-h-96 cursor-pointer group-hover:scale-[1.01] transition-transform"
+                        onClick={() => setLightboxImageUrl(boson.image)}
+                      />
+                      <button
+                        onClick={() => setLightboxImageUrl(boson.image)}
+                        className="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-sm border border-cyan-500/40 text-cyan-300 text-[10px] font-mono flex items-center gap-1 cursor-pointer opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Expand View</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Render Attached NFT Card */}
+                  {boson.nft && (
+                    <div className="p-3.5 rounded-2xl bg-gradient-to-r from-violet-950/60 to-black/80 border border-pink-500/40 flex items-center justify-between gap-4 font-mono text-xs">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {boson.nft.image ? (
+                          <img src={boson.nft.image} alt={boson.nft.title} className="w-12 h-12 rounded-xl object-cover border border-pink-400/40" />
+                        ) : (
+                          <div className="w-12 h-12 rounded-xl bg-pink-950/80 border border-pink-400/40 flex items-center justify-center text-pink-300 font-bold text-lg">
+                            💎
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[10px] text-pink-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                            <Tag className="w-3 h-3" />
+                            Attached Chia NFT
+                          </div>
+                          <div className="font-bold text-white text-sm truncate">{boson.nft.title || boson.nft.name || 'Quantum NFT'}</div>
+                          <div className="text-[10px] text-slate-400 truncate font-mono">Launcher: {boson.nft.launcherId || '0x7a89...nft'}</div>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => setActiveMintImage(boson.nft)}
+                        className="px-3 py-1.5 rounded-xl bg-pink-950/80 border border-pink-500/50 text-pink-300 hover:bg-pink-900/80 text-[11px] font-bold shrink-0 cursor-pointer flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>View NFT</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Signature Info */}
+              <div className="text-[10px] font-mono text-slate-400 bg-black/40 p-2 rounded-xl border border-cyan-500/10 flex items-center justify-between">
+                <span>Signature: <span className="text-cyan-300">{boson.signature || '0x8f2a...99e1'}</span></span>
+                <span className="text-slate-500">Testnet11 Spend Height #421,900</span>
+              </div>
+
+              {/* Actions Bar */}
+              <div className="flex items-center justify-between pt-3 border-t border-cyan-500/10 text-xs font-mono text-slate-400">
+                <div className="flex items-center gap-6">
+                  <button
+                    onClick={() => handleLike(boson.id)}
+                    className="flex items-center gap-1.5 hover:text-pink-400 transition-colors cursor-pointer"
+                  >
+                    <Heart className="w-4 h-4 text-pink-500 fill-pink-500/20" />
+                    <span>{boson.likes || 0}</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleEntangle(boson.id)}
+                    className="flex items-center gap-1.5 hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    <Repeat2 className="w-4 h-4 text-cyan-400" />
+                    <span>{boson.entangles || 0}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveReplyId(activeReplyId === boson.id ? null : boson.id)}
+                    className="flex items-center gap-1.5 hover:text-cyan-300 transition-colors cursor-pointer"
+                  >
+                    <MessageSquare className="w-4 h-4 text-violet-400" />
+                    <span>{boson.replies ? boson.replies.length : 0} Replies</span>
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => setActiveTipBoson(boson)}
+                  className="px-3 py-1 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-800/80 transition-colors font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                >
+                  <Coins className="w-3.5 h-3.5" />
+                  Tip Author
+                </button>
+              </div>
+
+              {/* Inline Reply Drawer */}
+              {activeReplyId === boson.id && (
+                <div className="pt-4 border-t border-cyan-500/20 space-y-4">
+                  {boson.replies && boson.replies.length > 0 && (
+                    <div className="space-y-2">
+                      {boson.replies.map((reply) => (
+                        <div
+                          key={reply.id}
+                          className={`p-3 rounded-xl space-y-1 text-xs relative ${
+                            reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))
+                              ? 'bg-cyan-950/50 border border-cyan-400/60 shadow-[0_0_15px_rgba(0,255,255,0.2)] mt-2 pt-4'
+                              : 'bg-black/40 border border-cyan-500/10'
+                          }`}
+                        >
+                          {(reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))) && (
+                            <div className="absolute -top-3 right-3 px-2 py-0.5 rounded-t-lg rounded-b-sm bg-cyan-950 border border-cyan-400 text-cyan-300 text-[9px] font-extrabold uppercase font-mono shadow-[0_-2px_8px_rgba(0,255,255,0.3)] flex items-center gap-1">
+                              <span className="animate-pulse">⚛️</span>
+                              <span>STRYX HALO AI</span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between font-mono">
+                            <span className="font-bold text-cyan-300">{reply.authorName}</span>
+                            <span className="text-[10px] text-slate-400">{reply.timestamp}</span>
+                          </div>
+                          {reply.isPending ? (
+                            <div className="flex items-center gap-2 text-cyan-300 font-mono text-xs py-1 animate-pulse">
+                              <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
+                              <span>{reply.text}</span>
+                            </div>
+                          ) : (
+                            renderMarkdownText(reply.text, setLightboxImageUrl)
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Write a particle response or ask @quarky..."
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          handleAddReply(boson.id);
+                        }
+                      }}
+                      className="flex-1 bg-black/60 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                    />
+                    <button
+                      onClick={() => handleAddReply(boson.id)}
+                      disabled={!replyText.trim()}
+                      className="px-4 py-2 rounded-xl bg-cyan-400 text-black font-extrabold text-xs font-mono hover:bg-cyan-300 transition-colors disabled:opacity-50 cursor-pointer"
+                    >
+                      Reply
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Delete Confirmation Modal */}
+      {deletingBosonId && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
+            <div className="flex items-center gap-3 text-red-400">
+              <Trash2 className="w-6 h-6" />
+              <h3 className="text-lg font-bold text-white">Retract Boson Particle?</h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed font-sans">
+              Are you sure you want to retract and delete this Boson particle from your sovereign DataStore and P2P DIG DataLayer nodes? This action cannot be undone.
+            </p>
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                onClick={() => setDeletingBosonId(null)}
+                className="flex-1 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleConfirmDelete(deletingBosonId)}
+                className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold uppercase cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.4)]"
+              >
+                Retract Particle
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Image Attach Modal */}
+      {showImageModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
+            <div className="flex items-center justify-between text-white">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <ImageIcon className="w-5 h-5 text-cyan-400" />
+                Attach Image to Boson
+              </h3>
+              <button onClick={() => setShowImageModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 border-b border-cyan-500/20 pb-2">
+              <button
+                type="button"
+                onClick={() => setImageTab('url')}
+                className={`px-3 py-1 rounded-lg text-xs font-bold ${imageTab === 'url' ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-white'}`}
+              >
+                Image URL
+              </button>
+              <button
+                type="button"
+                onClick={() => setImageTab('upload')}
+                className={`px-3 py-1 rounded-lg text-xs font-bold ${imageTab === 'upload' ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-white'}`}
+              >
+                Upload File
+              </button>
+            </div>
+
+            {imageTab === 'url' ? (
+              <form onSubmit={(e) => handleImageUrlSubmit(e, Boolean(editingBosonId))} className="space-y-3">
+                <input
+                  type="url"
+                  placeholder="https://example.com/image.jpg"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+                  required
+                />
+                <button
+                  type="submit"
+                  className="w-full btn-quantum-primary py-2.5 rounded-xl text-xs uppercase font-extrabold text-black"
+                >
+                  Attach Image URL
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-3 text-center">
+                <label className="block p-6 rounded-2xl border-2 border-dashed border-cyan-500/40 hover:border-cyan-400 bg-black/40 cursor-pointer">
+                  <Upload className="w-8 h-8 text-cyan-400 mx-auto mb-2" />
+                  <span className="text-xs text-slate-300 block">Click to select image file from your device</span>
+                  <input type="file" accept="image/*" onChange={(e) => handleImageFileUpload(e, Boolean(editingBosonId))} className="hidden" />
+                </label>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* NFT Picker Modal */}
+      {showNftPicker && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-xl bg-slate-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(236,72,153,0.2)] max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between text-white shrink-0">
+              <h3 className="text-base font-bold flex items-center gap-2">
+                <Tag className="w-5 h-5 text-pink-400" />
+                Select Chia NFT from Wallet
+              </h3>
+              <button onClick={() => setShowNftPicker(false)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto space-y-3 pr-1 flex-1">
+              {balances && balances.nfts && balances.nfts.length > 0 ? (
+                balances.nfts.map((nft) => (
+                  <div key={nft.id || nft.launcherId} className="p-3 rounded-2xl bg-black/60 border border-pink-500/30 flex items-center justify-between gap-3 hover:border-pink-400 transition-all">
+                    <div className="flex items-center gap-3 min-w-0">
+                      {nft.image ? (
+                        <img src={nft.image} alt={nft.title} className="w-12 h-12 rounded-xl object-cover border border-pink-400/40" />
+                      ) : (
+                        <div className="w-12 h-12 rounded-xl bg-pink-950/80 border border-pink-400/40 flex items-center justify-center text-pink-300 font-bold">
+                          💎
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-white text-xs truncate">{nft.title || nft.name || 'Chia NFT'}</div>
+                        <div className="text-[10px] text-slate-400 truncate">Launcher: {nft.launcherId || nft.id}</div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectNft(nft, Boolean(editingBosonId))}
+                      className="px-3 py-1.5 rounded-xl bg-pink-500 text-black font-extrabold text-xs hover:bg-pink-400 cursor-pointer shrink-0"
+                    >
+                      Attach
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="text-center py-8 text-slate-400 text-xs">
+                  No NFTs found in connected wallet balance. Mint an AI render or NFT first!
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox Modal */}
+      {lightboxImageUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setLightboxImageUrl(null)}>
+          <div className="relative max-w-4xl max-h-[90vh] rounded-3xl overflow-hidden border border-cyan-500/40" onClick={(e) => e.stopPropagation()}>
+            <img src={lightboxImageUrl} alt="Full view" className="max-w-full max-h-[85vh] object-contain" />
+            <button
+              onClick={() => setLightboxImageUrl(null)}
+              className="absolute top-3 right-3 p-2 rounded-full bg-black/80 text-white hover:text-cyan-300 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Micro-Tipping Modal */}
+      {activeTipBoson && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="w-full max-w-md bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
+            <div className="space-y-1 text-center">
+              <h3 className="text-xl font-bold text-white flex items-center justify-center gap-2">
+                <Coins className="w-6 h-6 text-cyan-400" />
+                Tip Author Micro-Tokens
+              </h3>
+              <p className="text-xs font-mono text-slate-400">Direct on-chain P2P transfer to {activeTipBoson.authorName}</p>
+            </div>
+
+            {tipSuccessMessage ? (
+              <div className="p-4 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs font-mono text-center flex flex-col items-center gap-2">
+                <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+                <span>{tipSuccessMessage}</span>
+              </div>
+            ) : (
+              <form onSubmit={handleExecuteTip} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-mono text-slate-300">Select Asset Token</label>
+                  <select
+                    value={tipTokenType}
+                    onChange={(e) => setTipTokenType(e.target.value)}
+                    className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="XCH">Chia XCH</option>
+                    <option value="HIGGS">HIGGS CAT Token</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-mono text-slate-300">Tip Amount ({tipTokenType})</label>
+                  <input
+                    type="text"
+                    value={tipAmount}
+                    onChange={(e) => setTipAmount(e.target.value)}
+                    className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-cyan-400"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTipBoson(null)}
+                    className="flex-1 py-3 rounded-xl border border-slate-700 text-slate-400 text-xs font-bold hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 btn-quantum-primary py-3 rounded-xl text-xs uppercase font-black cursor-pointer text-black shadow-[0_0_15px_rgba(0,255,255,0.3)]"
+                  >
+                    Confirm Tip
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Quarky AI NFT Minting Modal */}
+      <MintQuarkyNftModal
+        isOpen={mintModalOpen}
+        onClose={() => setMintModalOpen(false)}
+        imageObj={activeMintImage}
+      />
+    </div>
+  );
+}

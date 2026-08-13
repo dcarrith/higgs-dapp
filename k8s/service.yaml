@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: higgs-dapp-service
+  namespace: higgs
+  labels:
+    app: higgs-dapp
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 80
+    name: http
+    protocol: TCP
+  selector:
+    app: higgs-dapp
