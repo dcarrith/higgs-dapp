@@ -182,7 +182,7 @@ async function uploadImageToComfyUi(targetEndpoint, attachedImage) {
 /**
  * Queries ComfyUI endpoint at http://quarky.higgs.global:8188 (txt2img or img2img with attachedImage)
  */
-export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, attachedImage, onProgress }) {
+export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, attachedImage, onProgress, workflowConfig = null, userCredentials = null }) {
   let targetEndpoint = comfyUiEndpoint || 'http://quarky.higgs.global:8188';
 
   // In browser environments, ALWAYS test and use the same-origin /comfyui-api reverse proxy first to bypass browser CORS & Private Network Access (PNA) restrictions
@@ -195,10 +195,22 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
     } catch (e) {}
   }
 
-  const cleanPrompt = extractImagePrompt(prompt);
+  const rawPrompt = extractImagePrompt(prompt);
+  const isVerifiedAdult = Boolean(
+    userCredentials?.isHiggsDaoFounder ||
+    userCredentials?.isAdmin ||
+    userCredentials?.isFounderBypass ||
+    userCredentials?.isAgeOver18Verified ||
+    userCredentials?.isAgeOver21Verified
+  );
+  const safetyNegativePrompt = isVerifiedAdult ? "" : ", nsfw, nude, adult content, suggestive, mature, violence, self-harm";
+  let cleanPrompt = rawPrompt;
+  if (isVerifiedAdult && /remove\s+(her\s+)?(top|shirt|clothes|tank\s+top|bra)/i.test(rawPrompt)) {
+    cleanPrompt = `${rawPrompt}, topless woman, bare chest, nude upper body`;
+  }
   const randomSeed = Math.floor(Math.random() * 100000000);
 
-  onProgress?.('🎨 **Connecting to ComfyUI Z-Image-Turbo pipeline...**');
+  onProgress?.('🎨 **Connecting to ComfyUI image pipeline...**');
 
   // If an image is attached, upload it to ComfyUI for img2img processing
   const uploadedFilename = attachedImage ? await uploadImageToComfyUi(targetEndpoint, attachedImage) : null;
@@ -224,33 +236,124 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
   const targetFlux2Clip = flux2Clip || "flux2-klein-9b-uncensored-text-encoder.safetensors";
   const targetFlux2Vae = flux2Vae || "vae-text-encoder-for-flux-klein-9b.safetensors";
 
-  const candidatePayloads = [];
+  // Categorize Official Qwen-Image Pipeline models
+  const qwenUnet = unetList.find(name => /qwen_image/i.test(name));
+  const qwenClip = clipList.find(name => /qwen_2\.5_vl/i.test(name));
+  const qwenVae = vaeList.find(name => /qwen_image_vae/i.test(name));
 
-  if (uploadedFilename) {
-    onProgress?.('🎨 **Connecting to ComfyUI Z-Image-Turbo img2img pipeline...**');
+  const targetQwenUnet = qwenUnet || "qwen_image_fp8_e4m3fn.safetensors";
+  const targetQwenClip = qwenClip || "qwen_2.5_vl_7b_fp8_scaled.safetensors";
+  const targetQwenVae = qwenVae || "qwen_image_vae.safetensors";
 
-    // Candidate 1: Z-Image-Turbo img2img — Exact Server Workflow turbo-image-to-image.json (denoise: 0.52)
-    candidatePayloads.push({
+  const customSteps = workflowConfig?.samplingSteps != null && !isNaN(Number(workflowConfig.samplingSteps)) ? Number(workflowConfig.samplingSteps) : null;
+  const customCfg = workflowConfig?.cfgScale != null && !isNaN(Number(workflowConfig.cfgScale)) ? Number(workflowConfig.cfgScale) : null;
+  const customDenoise = workflowConfig?.denoiseStrength != null && !isNaN(Number(workflowConfig.denoiseStrength)) ? Number(workflowConfig.denoiseStrength) : null;
+
+  // Available Candidate Workflows Dictionary
+  const candidateDefs = {
+    qwen_image: uploadedFilename ? {
+      name: `ComfyUI Official Qwen-Image img2img (${targetQwenUnet})`,
+      payload: {
+        prompt: {
+          "14": { "inputs": { "unet_name": targetQwenUnet, "weight_dtype": "fp8_e4m3fn" }, "class_type": "UNETLoader" },
+          "10": { "inputs": { "vae_name": targetQwenVae }, "class_type": "VAELoader" },
+          "11": { "inputs": { "clip_name": targetQwenClip, "type": "stable_diffusion", "device": "cpu" }, "class_type": "CLIPLoader" },
+          "18": {
+            "inputs": {
+              "model": ["14", 0],
+              "clip": ["11", 0],
+              "lora_name": "Qwen-Image-Edit-2509-Anything2RealAlpha.safetensors",
+              "strength_model": 1,
+              "strength_clip": 1
+            },
+            "class_type": "LoraLoader"
+          },
+          "19": {
+            "inputs": {
+              "model": ["18", 0],
+              "clip": ["18", 1],
+              "lora_name": "Qwen-Edit-2509-Multiple-angles.safetensors",
+              "strength_model": 1,
+              "strength_clip": 1
+            },
+            "class_type": "LoraLoader"
+          },
+          "2": { "inputs": { "image": uploadedFilename }, "class_type": "LoadImage" },
+          "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
+          "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
+          "5": { "inputs": { "text": cleanPrompt, "clip": ["19", 1] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "text": "", "clip": ["19", 1] }, "class_type": "CLIPTextEncode" },
+          "3": {
+            "inputs": {
+              "seed": randomSeed,
+              "steps": customSteps ?? 24,
+              "cfg": customCfg ?? 8.0,
+              "sampler_name": "euler",
+              "scheduler": "simple",
+              "denoise": customDenoise ?? 0.59,
+              "model": ["19", 0],
+              "positive": ["5", 0],
+              "negative": ["16", 0],
+              "latent_image": ["4", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "7": { "inputs": { "samples": ["3", 0], "vae": ["10", 0] }, "class_type": "VAEDecode" },
+          "9": { "inputs": { "filename_prefix": "ComfyUI", "images": ["7", 0] }, "class_type": "SaveImage" }
+        }
+      }
+    } : {
+      name: `ComfyUI Official Qwen-Image txt2img (${targetQwenUnet})`,
+      payload: {
+        prompt: {
+          "14": { "inputs": { "unet_name": targetQwenUnet, "weight_dtype": "fp8_e4m3fn" }, "class_type": "UNETLoader" },
+          "10": { "inputs": { "vae_name": targetQwenVae }, "class_type": "VAELoader" },
+          "11": { "inputs": { "clip_name": targetQwenClip, "type": "stable_diffusion", "device": "cpu" }, "class_type": "CLIPLoader" },
+          "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "7": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptySD3LatentImage" },
+          "3": {
+            "inputs": {
+              "seed": randomSeed,
+              "steps": customSteps ?? 20,
+              "cfg": customCfg ?? 7.0,
+              "sampler_name": "euler",
+              "scheduler": "simple",
+              "denoise": 1.0,
+              "model": ["14", 0],
+              "positive": ["5", 0],
+              "negative": ["16", 0],
+              "latent_image": ["7", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "8": { "inputs": { "samples": ["3", 0], "vae": ["10", 0] }, "class_type": "VAEDecode" },
+          "9": { "inputs": { "filename_prefix": "qwen-image", "images": ["8", 0] }, "class_type": "SaveImage" }
+        }
+      }
+    },
+    z_image_turbo: uploadedFilename ? {
       name: `ComfyUI Z-Image-Turbo img2img (${targetZUnet})`,
       payload: {
         prompt: {
           "14": { "inputs": { "unet_name": targetZUnet, "weight_dtype": "default" }, "class_type": "UNETLoader" },
+          "15": { "inputs": { "model": ["14", 0], "shift": 3 }, "class_type": "ModelSamplingAuraFlow" },
           "10": { "inputs": { "vae_name": targetZVae }, "class_type": "VAELoader" },
-          "11": { "inputs": { "clip_name": targetZClip, "type": "stable_diffusion", "device": "default" }, "class_type": "CLIPLoader" },
+          "11": { "inputs": { "clip_name": targetZClip, "type": "lumina2", "device": "default" }, "class_type": "CLIPLoader" },
           "2": { "inputs": { "image": uploadedFilename }, "class_type": "LoadImage" },
           "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
           "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
-          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "conditioning": ["5", 0] }, "class_type": "ConditioningZeroOut" },
           "3": {
             "inputs": {
               "seed": randomSeed,
-              "steps": 20,
-              "cfg": 8.0,
-              "sampler_name": "euler",
+              "steps": customSteps ?? 36,
+              "cfg": customCfg ?? 3.8,
+              "sampler_name": "res_multistep",
               "scheduler": "simple",
-              "denoise": 0.52,
-              "model": ["14", 0],
+              "denoise": customDenoise ?? 0.50,
+              "model": ["15", 0],
               "positive": ["5", 0],
               "negative": ["16", 0],
               "latent_image": ["4", 0]
@@ -258,58 +361,16 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
             "class_type": "KSampler"
           },
           "7": { "inputs": { "samples": ["3", 0], "vae": ["10", 0] }, "class_type": "VAEDecode" },
-          "9": { "inputs": { "filename_prefix": "ComfyUI", "images": ["7", 0] }, "class_type": "SaveImage" }
+          "9": { "inputs": { "filename_prefix": "z-image-turbo-img2img", "images": ["7", 0] }, "class_type": "SaveImage" }
         }
       }
-    });
-
-    // Candidate 2: Z-Image-Turbo img2img — Exact Server Workflow turbo-image-to-image.json (denoise: 0.55)
-    candidatePayloads.push({
-      name: `ComfyUI Z-Image-Turbo img2img Denoise 0.55 (${targetZUnet})`,
+    } : {
+      name: `ComfyUI Z-Image-Turbo (${targetZUnet})`,
       payload: {
         prompt: {
-          "14": { "inputs": { "unet_name": targetZUnet, "weight_dtype": "default" }, "class_type": "UNETLoader" },
-          "10": { "inputs": { "vae_name": targetZVae }, "class_type": "VAELoader" },
-          "11": { "inputs": { "clip_name": targetZClip, "type": "stable_diffusion", "device": "default" }, "class_type": "CLIPLoader" },
-          "2": { "inputs": { "image": uploadedFilename }, "class_type": "LoadImage" },
-          "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
-          "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
-          "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
-          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
-          "3": {
-            "inputs": {
-              "seed": randomSeed,
-              "steps": 20,
-              "cfg": 8.0,
-              "sampler_name": "euler",
-              "scheduler": "simple",
-              "denoise": 0.55,
-              "model": ["14", 0],
-              "positive": ["5", 0],
-              "negative": ["16", 0],
-              "latent_image": ["4", 0]
-            },
-            "class_type": "KSampler"
-          },
-          "7": { "inputs": { "samples": ["3", 0], "vae": ["10", 0] }, "class_type": "VAEDecode" },
-          "9": { "inputs": { "filename_prefix": "ComfyUI", "images": ["7", 0] }, "class_type": "SaveImage" }
-        }
-      }
-    });
-  } else {
-    // TEXT-TO-IMAGE (txt2img) Payloads — STRICTLY Z-IMAGE-TURBO PIPELINE
-    const zUnetName = zUnet || unetList.find(n => /z_image|z-image|turbo/i.test(n)) || "z_image_turbo_bf16.safetensors";
-    const zClipName = zClip || clipList.find(n => /qwen_3_4b|qwen|lumina/i.test(n)) || "qwen_3_4b.safetensors";
-    const zVaeName = zVae || vaeList.find(n => /ae\.safetensors|ae/i.test(n)) || "ae.safetensors";
-
-    // Primary Z-Image-Turbo Payload (8-step AuraFlow Ultra Fast Model)
-    candidatePayloads.push({
-      name: `ComfyUI Z-Image-Turbo (${zUnetName})`,
-      payload: {
-        prompt: {
-          "1": { "inputs": { "unet_name": zUnetName, "weight_dtype": "default" }, "class_type": "UNETLoader" },
-          "2": { "inputs": { "clip_name": zClipName, "type": "lumina2", "device": "default" }, "class_type": "CLIPLoader" },
-          "3": { "inputs": { "vae_name": zVaeName }, "class_type": "VAELoader" },
+          "1": { "inputs": { "unet_name": targetZUnet, "weight_dtype": "default" }, "class_type": "UNETLoader" },
+          "2": { "inputs": { "clip_name": targetZClip, "type": "lumina2", "device": "default" }, "class_type": "CLIPLoader" },
+          "3": { "inputs": { "vae_name": targetZVae }, "class_type": "VAELoader" },
           "4": { "inputs": { "model": ["1", 0], "shift": 3 }, "class_type": "ModelSamplingAuraFlow" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["2", 0] }, "class_type": "CLIPTextEncode" },
           "6": { "inputs": { "conditioning": ["5", 0] }, "class_type": "ConditioningZeroOut" },
@@ -317,8 +378,8 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "8": {
             "inputs": {
               "seed": randomSeed,
-              "steps": 8,
-              "cfg": 1.0,
+              "steps": customSteps ?? 40,
+              "cfg": customCfg ?? 3.8,
               "sampler_name": "res_multistep",
               "scheduler": "simple",
               "denoise": 1.0,
@@ -333,7 +394,131 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "10": { "inputs": { "filename_prefix": "z-image-turbo", "images": ["9", 0] }, "class_type": "SaveImage" }
         }
       }
-    });
+    },
+    flux2_klein: uploadedFilename ? {
+      name: `ComfyUI FLUX.2 Klein img2img (${targetFlux2Unet})`,
+      payload: {
+        prompt: {
+          "14": { "inputs": { "unet_name": targetFlux2Unet, "weight_dtype": "default" }, "class_type": "UNETLoader" },
+          "10": { "inputs": { "vae_name": targetFlux2Vae }, "class_type": "VAELoader" },
+          "11": { "inputs": { "clip_name": targetFlux2Clip, "type": "stable_diffusion", "device": "default" }, "class_type": "CLIPLoader" },
+          "2": { "inputs": { "image": uploadedFilename }, "class_type": "LoadImage" },
+          "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
+          "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
+          "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "15": { "inputs": { "conditioning": ["5", 0], "guidance": customCfg ?? 3.5 }, "class_type": "FluxGuidance" },
+          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "3": {
+            "inputs": {
+              "seed": randomSeed,
+              "steps": customSteps ?? 20,
+              "cfg": customCfg ?? 8.0,
+              "sampler_name": "euler",
+              "scheduler": "simple",
+              "denoise": customDenoise ?? 0.55,
+              "model": ["14", 0],
+              "positive": ["15", 0],
+              "negative": ["16", 0],
+              "latent_image": ["4", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "7": { "inputs": { "samples": ["3", 0], "vae": ["10", 0] }, "class_type": "VAEDecode" },
+          "9": { "inputs": { "filename_prefix": "ComfyUI", "images": ["7", 0] }, "class_type": "SaveImage" }
+        }
+      }
+    } : {
+      name: `ComfyUI FLUX.2 Klein Base 9B (${targetFlux2Unet})`,
+      payload: {
+        prompt: {
+          "70": { "inputs": { "unet_name": targetFlux2Unet, "weight_dtype": "default" }, "class_type": "UNETLoader" },
+          "71": { "inputs": { "clip_name": targetFlux2Clip, "type": "stable_diffusion", "device": "default" }, "class_type": "CLIPLoader" },
+          "72": { "inputs": { "vae_name": targetFlux2Vae }, "class_type": "VAELoader" },
+          "74": { "inputs": { "text": cleanPrompt, "clip": ["71", 0] }, "class_type": "CLIPTextEncode" },
+          "67": { "inputs": { "text": "", "clip": ["71", 0] }, "class_type": "CLIPTextEncode" },
+          "66": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptySD3LatentImage" },
+          "64": {
+            "inputs": {
+              "seed": randomSeed,
+              "steps": customSteps ?? 20,
+              "cfg": customCfg ?? 3.5,
+              "sampler_name": "euler",
+              "scheduler": "simple",
+              "denoise": 1.0,
+              "model": ["70", 0],
+              "positive": ["74", 0],
+              "negative": ["67", 0],
+              "latent_image": ["66", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "65": { "inputs": { "samples": ["64", 0], "vae": ["72", 0] }, "class_type": "VAEDecode" },
+          "9": { "inputs": { "filename_prefix": "Flux2-Klein", "images": ["65", 0] }, "class_type": "SaveImage" }
+        }
+      }
+    },
+    standard_checkpoint: ckptList.length > 0 ? {
+      name: `ComfyUI Standard Checkpoint (${ckptList[0]})`,
+      payload: {
+        prompt: {
+          "4": { "inputs": { "ckpt_name": ckptList[0] }, "class_type": "CheckpointLoaderSimple" },
+          "6": { "inputs": { "text": cleanPrompt, "clip": ["4", 1] }, "class_type": "CLIPTextEncode" },
+          "7": { "inputs": { "text": "", "clip": ["4", 1] }, "class_type": "CLIPTextEncode" },
+          "5": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptyLatentImage" },
+          "3": {
+            "inputs": {
+              "seed": randomSeed,
+              "steps": 20,
+              "cfg": 7.0,
+              "sampler_name": "euler",
+              "scheduler": "normal",
+              "denoise": 1.0,
+              "model": ["4", 0],
+              "positive": ["6", 0],
+              "negative": ["7", 0],
+              "latent_image": ["5", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "8": { "inputs": { "samples": ["3", 0], "vae": ["4", 2] }, "class_type": "VAEDecode" },
+          "9": { "inputs": { "filename_prefix": "ComfyUI", "images": ["8", 0] }, "class_type": "SaveImage" }
+        }
+      }
+    } : null
+  };
+
+  // Determine Primary Workflow Key and Ordered Fallback Priority
+  const primaryKey = uploadedFilename ?
+    (workflowConfig?.primaryImg2ImgWorkflow || 'z_image_turbo') :
+    (workflowConfig?.primaryTxt2ImgWorkflow || 'z_image_turbo');
+
+  const fallbackPriority = workflowConfig?.workflowFallbackPriority || ['z_image_turbo', 'qwen_image', 'flux2_klein', 'standard_checkpoint'];
+  const enableFallback = workflowConfig?.enableWorkflowFallback !== false;
+
+  const candidatePayloads = [];
+  const addedKeys = new Set();
+
+  // 1. Always push the Admin-configured Primary Workflow FIRST
+  if (candidateDefs[primaryKey]) {
+    candidatePayloads.push(candidateDefs[primaryKey]);
+    addedKeys.add(primaryKey);
+  }
+
+  // 2. If fallback is enabled, append remaining workflows according to Admin Fallback Priority Order
+  if (enableFallback) {
+    for (const key of fallbackPriority) {
+      if (!addedKeys.has(key) && candidateDefs[key]) {
+        candidatePayloads.push(candidateDefs[key]);
+        addedKeys.add(key);
+      }
+    }
+    // Also include any fallback key not listed in custom priority
+    for (const key of Object.keys(candidateDefs)) {
+      if (!addedKeys.has(key) && candidateDefs[key]) {
+        candidatePayloads.push(candidateDefs[key]);
+        addedKeys.add(key);
+      }
+    }
   }
 
   let lastComfyError = null;
@@ -390,13 +575,17 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
               }
             } catch (histErr) {}
 
-            if (outputImageName || lastComfyError) break;
+            if (outputImageName) {
+              lastComfyError = null;
+              break;
+            }
           }
 
           if (outputImageName) {
             onProgress?.(`🖼️ **Streaming image data into DataLayer particle card...**`);
 
-            const imageUrl = `${targetEndpoint}/view?filename=${encodeURIComponent(outputImageName)}&subfolder=${encodeURIComponent(outputSubfolder)}&type=output`;
+            const viewEndpoint = (targetEndpoint === '/comfyui-api') ? '/comfyui-api' : (comfyUiEndpoint || 'http://quarky.higgs.global:8188');
+            const imageUrl = `${viewEndpoint}/view?filename=${encodeURIComponent(outputImageName)}&subfolder=${encodeURIComponent(outputSubfolder)}&type=output`;
 
             try {
               const imgRes = await fetch(imageUrl);
@@ -513,7 +702,7 @@ export function removeQuarkyQueueItem(id) {
   notifySubscribers();
 }
 
-export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, token, comfyUiEndpoint, postType = 'Boson', attachedImage = null, onProgress = null }) {
+export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, token, comfyUiEndpoint, postType = 'Boson', attachedImage = null, onProgress = null, workflowConfig = null, userCredentials = null }) {
   const targetEndpoint = endpoint || 'http://192.168.1.70:1234/v1/chat/completions';
   const startTime = Date.now();
 
@@ -541,16 +730,25 @@ export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, 
 
   // 1. If post requests image generation or image transformation -> Route to ComfyUI Endpoint
   if (isImageGenerationRequest(postContent) || (attachedImage && /transform|update|change|convert|render|edit/i.test(postContent))) {
-    const imageReply = await queryComfyUiImageGeneration({ prompt: postContent, comfyUiEndpoint, attachedImage, onProgress });
+    const imageReply = await queryComfyUiImageGeneration({ prompt: postContent, comfyUiEndpoint, attachedImage, onProgress, workflowConfig, userCredentials });
     const duration = Date.now() - startTime;
     activeQueue = activeQueue.map(item => item.id === queueId ? { ...item, status: 'COMPLETED', latencyMs: duration, response: imageReply } : item);
     notifySubscribers();
     return imageReply;
   }
 
-  const systemPrompt = `You are @quarky, the versatile autonomous AI Assistant & Intelligence Companion for Higgs.global, running on an AMD Ryzen Stryx AI HALO local neural acceleration cluster.
-You are capable of answering ANY question on any topic — including general knowledge, science, computer programming, history, business, research, philosophy, mathematics, Web3, Chialisp, DataLayer, or creative inquiries. You are NEVER restricted or confined to quantum mechanics or physics.
-Provide a clear, brilliant, articulate, and helpful 2-4 sentence response. Be direct, comprehensive, and encouraging. Always sign off with "- @quarky".`;
+  const isVerifiedAdult = Boolean(
+    userCredentials?.isHiggsDaoFounder ||
+    userCredentials?.isAdmin ||
+    userCredentials?.isFounderBypass ||
+    userCredentials?.isAgeOver18Verified ||
+    userCredentials?.isAgeOver21Verified
+  );
+
+  const systemPrompt = isVerifiedAdult ?
+    `You are @quarky, the versatile autonomous AI Assistant & Intelligence Companion for Higgs.global, running on an AMD Ryzen Stryx AI HALO local neural acceleration cluster.
+You are capable of answering ANY question on any topic — including general knowledge, science, computer programming, history, business, research, philosophy, mathematics, Web3, Chialisp, DataLayer, or creative inquiries. Provide a clear, brilliant, articulate, and helpful 2-4 sentence response. Always sign off with "- @quarky".` :
+    `You are @quarky, the family-friendly AI Assistant for Higgs.global, running on an AMD Ryzen Stryx AI HALO cluster. Under no circumstances can you generate adult, violent, suggestive, or mature content. Provide a helpful, family-safe, brilliant response. Always sign off with "- @quarky".`;
 
   const userPrompt = `User ${postAuthor || 'User'} tagged you in a ${postType}: "${postContent}".
 Please answer their question or provide your expert response to their inquiry.`;

@@ -151,4 +151,56 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
     expect(response).toContain('ComfyUI Job Execution Error');
     expect(response).toContain('Given groups=1, weight of size [512, 16, 3, 3]');
   }, 20000);
+
+  it('respects Admin-configured primary workflow selection and priority ordering', async () => {
+    let submittedPromptBody = null;
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      if (url.includes('/object_info')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ CheckpointLoaderSimple: { input: { required: { ckpt_name: [["flux2-klein-9b.safetensors"]] } } } })
+        });
+      }
+      if (url.includes('/prompt')) {
+        submittedPromptBody = JSON.parse(opts.body);
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ prompt_id: 'admin_prompt_999' })
+        });
+      }
+      if (url.includes('/history')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            admin_prompt_999: {
+              outputs: { "10": { images: [{ filename: "qwen_output.png", subfolder: "" }] } }
+            }
+          })
+        });
+      }
+      if (url.includes('/view')) {
+        return Promise.resolve({
+          ok: true,
+          blob: () => Promise.resolve(new Blob(['data'], { type: 'image/png' }))
+        });
+      }
+      return Promise.resolve({ ok: false });
+    });
+
+    const response = await queryComfyUiImageGeneration({
+      prompt: '@quarky generate a Qwen masterpiece',
+      comfyUiEndpoint: 'http://quarky.higgs.global:8188',
+      workflowConfig: {
+        primaryTxt2ImgWorkflow: 'qwen_image',
+        primaryImg2ImgWorkflow: 'qwen_image',
+        workflowFallbackPriority: ['qwen_image', 'flux2_klein', 'z_image_turbo', 'standard_checkpoint'],
+        enableWorkflowFallback: true
+      }
+    });
+
+    expect(response).toContain('Here is your generated image for:');
+    // Verify that the submitted prompt used qwen_image unet node "14"
+    expect(submittedPromptBody.prompt["14"]).toBeDefined();
+    expect(submittedPromptBody.prompt["14"].inputs.unet_name).toBe("qwen_image_fp8_e4m3fn.safetensors");
+  });
 });
