@@ -22,6 +22,9 @@ export default function AdminDashboard() {
   const [samplingSteps, setSamplingSteps] = useState(quarkyWorkflowConfig?.samplingSteps || 40);
   const [cfgScale, setCfgScale] = useState(quarkyWorkflowConfig?.cfgScale || 7.0);
   const [denoiseStrength, setDenoiseStrength] = useState(quarkyWorkflowConfig?.denoiseStrength || 0.55);
+  const [negativePromptInput, setNegativePromptInput] = useState(
+    quarkyWorkflowConfig?.negativePrompt ?? 'deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated'
+  );
 
   useEffect(() => {
     if (quarkyWorkflowConfig) {
@@ -32,6 +35,9 @@ export default function AdminDashboard() {
       setSamplingSteps(quarkyWorkflowConfig.samplingSteps || 40);
       setCfgScale(quarkyWorkflowConfig.cfgScale || 7.0);
       setDenoiseStrength(quarkyWorkflowConfig.denoiseStrength || 0.55);
+      setNegativePromptInput(
+        quarkyWorkflowConfig.negativePrompt ?? 'deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated'
+      );
     }
   }, [quarkyWorkflowConfig]);
 
@@ -87,7 +93,8 @@ export default function AdminDashboard() {
       enableWorkflowFallback: enableFallback,
       samplingSteps: Number(samplingSteps) || 40,
       cfgScale: Number(cfgScale) || 7.0,
-      denoiseStrength: Number(denoiseStrength) || 0.55
+      denoiseStrength: Number(denoiseStrength) || 0.55,
+      negativePrompt: negativePromptInput.trim()
     });
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2000);
@@ -403,12 +410,12 @@ export default function AdminDashboard() {
                         type="range"
                         min="1.0"
                         max="20.0"
-                        step="0.5"
+                        step="0.1"
                         value={cfgScale}
                         onChange={(e) => setCfgScale(Number(e.target.value))}
                         className="w-full accent-cyan-400 cursor-pointer"
                       />
-                      <span className="text-[9px] text-slate-400 block">Prompt adherence strength (Default: 7.0).</span>
+                      <span className="text-[9px] text-slate-400 block">Prompt adherence strength (.1 increments, Default: 7.0).</span>
                     </div>
 
                     {/* Denoise Strength Slider */}
@@ -419,16 +426,42 @@ export default function AdminDashboard() {
                       </div>
                       <input
                         type="range"
-                        min="0.05"
-                        max="1.00"
-                        step="0.05"
+                        min="0.0"
+                        max="1.0"
+                        step="0.1"
                         value={denoiseStrength}
                         onChange={(e) => setDenoiseStrength(Number(e.target.value))}
                         className="w-full accent-cyan-400 cursor-pointer"
                       />
-                      <span className="text-[9px] text-slate-400 block">Image transformation variance (Default: 0.55).</span>
+                      <span className="text-[9px] text-slate-400 block">Image transformation variance (.1 increments, Default: 0.55).</span>
                     </div>
                   </div>
+                </div>
+
+                {/* Global Negative Prompts Configuration */}
+                <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 font-mono space-y-2 shadow-[0_0_15px_rgba(0,255,255,0.05)]">
+                  <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
+                    <label className="text-xs text-cyan-300 font-bold uppercase tracking-wider block">
+                      Global Negative Prompts
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setNegativePromptInput('deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated')}
+                      className="text-[10px] text-cyan-400 hover:text-cyan-200 underline cursor-pointer font-bold"
+                    >
+                      Reset to Default
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={negativePromptInput}
+                    onChange={(e) => setNegativePromptInput(e.target.value)}
+                    placeholder="deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated"
+                    className="w-full bg-black/80 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono leading-relaxed resize-y"
+                  />
+                  <span className="text-[10px] text-slate-400 block font-sans">
+                    These negative prompt tags are automatically injected into ComfyUI CLIP conditioning nodes across all supported image generation requests.
+                  </span>
                 </div>
 
                 {/* Fallback Enable Toggle */}

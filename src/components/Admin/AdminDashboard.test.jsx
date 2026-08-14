@@ -34,4 +34,44 @@ describe('AdminDashboard Component', () => {
 
     expect(screen.getByText(/Security & System Audit Feed/i)).toBeInTheDocument();
   });
+
+  it('allows adjusting diffusion sampling parameters with 0.1 step sliders and saving global negative prompts', () => {
+    render(
+      <WalletProvider>
+        <AdminDashboard />
+      </WalletProvider>
+    );
+
+    // Switch to Quarky AI HALO tab
+    const quarkyTab = screen.getByRole('button', { name: /@quarky AI HALO Center/i });
+    fireEvent.click(quarkyTab);
+
+    // Switch to Bearer Token / Workflow Config subtab
+    const configSubTab = screen.getByRole('button', { name: /Bearer Token Config/i });
+    fireEvent.click(configSubTab);
+
+    expect(screen.getByText(/@quarky ComfyUI Workflow Configurator/i)).toBeInTheDocument();
+    expect(screen.getByText(/Global Negative Prompts/i)).toBeInTheDocument();
+
+    // Verify negative prompts textarea is populated with default
+    const negativePromptTextarea = screen.getByPlaceholderText(/deformed, bad anatomy:1.4/i);
+    expect(negativePromptTextarea).toBeInTheDocument();
+    expect(negativePromptTextarea.value).toContain('deformed, bad anatomy:1.4');
+
+    // Edit negative prompt textarea
+    fireEvent.change(negativePromptTextarea, {
+      target: { value: 'custom negative prompt, bad lighting' }
+    });
+    expect(negativePromptTextarea.value).toBe('custom negative prompt, bad lighting');
+
+    // Click Reset to Default
+    const resetBtn = screen.getByRole('button', { name: /Reset to Default/i });
+    fireEvent.click(resetBtn);
+    expect(negativePromptTextarea.value).toContain('deformed, bad anatomy:1.4');
+
+    // Save config
+    const saveBtn = screen.getByRole('button', { name: /Save AI Config/i });
+    fireEvent.click(saveBtn);
+    expect(screen.getByText(/Config Saved!/i)).toBeInTheDocument();
+  });
 });

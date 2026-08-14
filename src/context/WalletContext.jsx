@@ -927,8 +927,10 @@ export function WalletProvider({ children }) {
       primaryImg2ImgWorkflow: 'z_image_turbo',
       workflowFallbackPriority: ['z_image_turbo', 'qwen_image', 'flux2_klein', 'standard_checkpoint'],
       enableWorkflowFallback: true,
-      zTurboSteps: 40,
-      zTurboImg2ImgSteps: 36
+      samplingSteps: 40,
+      cfgScale: 7.0,
+      denoiseStrength: 0.55,
+      negativePrompt: 'deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated'
     };
   });
 
