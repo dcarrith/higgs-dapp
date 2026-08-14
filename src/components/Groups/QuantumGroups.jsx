@@ -4,6 +4,7 @@ import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 import { updateSocialGraph } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 
 const AI_MODERATOR_PRESETS = [
   {
@@ -154,7 +155,7 @@ const SAMPLE_RESEARCHER_POOL = [
 ];
 
 export default function QuantumGroups({ initialSlug = '' }) {
-  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, comfyUiEndpoint, isAdmin, isHiggsDaoFounder } = useWallet();
+  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, comfyUiEndpoint, isAdmin, isHiggsDaoFounder, notBotIdentity } = useWallet();
 
   const quantumGroupsStore = dataStores?.find(ds => ds.storeName === 'Quantum Groups & DAO Registry');
 
@@ -2093,7 +2094,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
                           <div
                             key={agent.id}
                             onClick={() => setSelectedAiAgentModal(agent)}
-                            className="p-4 pt-5 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-2.5 relative mt-2 group hover:border-cyan-400/60 transition-all shadow-[0_0_15px_rgba(0,255,255,0.1)] cursor-pointer min-w-0 max-w-full overflow-hidden box-border"
+                            className="p-4 pt-5 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-2.5 relative mt-2 group hover:border-cyan-400/60 transition-all shadow-[0_0_15px_rgba(0,255,255,0.1)] cursor-pointer min-w-0 max-w-full box-border"
                           >
                             {/* Rising Top Tab Status Badge Floating Above Top Edge */}
                             <div className="absolute -top-3.5 right-4 z-10 px-3 py-1 rounded-t-xl rounded-b-md bg-emerald-950 border border-emerald-400/80 text-emerald-400 shadow-[0_-4px_12px_rgba(16,185,129,0.3)] flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-wider group-hover:scale-105 transition-transform">

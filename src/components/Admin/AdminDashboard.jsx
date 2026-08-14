@@ -1,17 +1,58 @@
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap } from 'lucide-react';
+import { ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap, ShieldAlert, ArrowUp, ArrowDown } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem } from '../../services/quarkyFactCheckService';
+import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 
 export default function AdminDashboard() {
-  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, comfyUiEndpoint, updateQuarkyConfig } = useWallet();
+  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig } = useWallet();
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'quarky' | 'nodes' | 'audit'
 
   // Quarky Config Form State
   const [endpointInput, setEndpointInput] = useState(quarkyEndpoint || 'http://192.168.1.70:1234/v1/chat/completions');
   const [tokenInput, setTokenInput] = useState(quarkyToken || '');
   const [comfyEndpointInput, setComfyEndpointInput] = useState(comfyUiEndpoint || 'http://quarky.higgs.global:8188');
+
+  // Quarky Workflow Selector & Fallback Priority State
+  const [primaryTxt2Img, setPrimaryTxt2Img] = useState(quarkyWorkflowConfig?.primaryTxt2ImgWorkflow || 'z_image_turbo');
+  const [primaryImg2Img, setPrimaryImg2Img] = useState(quarkyWorkflowConfig?.primaryImg2ImgWorkflow || 'z_image_turbo');
+  const [fallbackPriority, setFallbackPriority] = useState(quarkyWorkflowConfig?.workflowFallbackPriority || ['z_image_turbo', 'qwen_image', 'flux2_klein', 'standard_checkpoint']);
+  const [enableFallback, setEnableFallback] = useState(quarkyWorkflowConfig?.enableWorkflowFallback !== false);
+  const [samplingSteps, setSamplingSteps] = useState(quarkyWorkflowConfig?.samplingSteps || 40);
+  const [cfgScale, setCfgScale] = useState(quarkyWorkflowConfig?.cfgScale || 7.0);
+  const [denoiseStrength, setDenoiseStrength] = useState(quarkyWorkflowConfig?.denoiseStrength || 0.55);
+
+  useEffect(() => {
+    if (quarkyWorkflowConfig) {
+      setPrimaryTxt2Img(quarkyWorkflowConfig.primaryTxt2ImgWorkflow || 'z_image_turbo');
+      setPrimaryImg2Img(quarkyWorkflowConfig.primaryImg2ImgWorkflow || 'z_image_turbo');
+      setFallbackPriority(quarkyWorkflowConfig.workflowFallbackPriority || ['z_image_turbo', 'qwen_image', 'flux2_klein', 'standard_checkpoint']);
+      setEnableFallback(quarkyWorkflowConfig.enableWorkflowFallback !== false);
+      setSamplingSteps(quarkyWorkflowConfig.samplingSteps || 40);
+      setCfgScale(quarkyWorkflowConfig.cfgScale || 7.0);
+      setDenoiseStrength(quarkyWorkflowConfig.denoiseStrength || 0.55);
+    }
+  }, [quarkyWorkflowConfig]);
+
+  const movePriorityUp = (index) => {
+    if (index <= 0) return;
+    const newArr = [...fallbackPriority];
+    const temp = newArr[index - 1];
+    newArr[index - 1] = newArr[index];
+    newArr[index] = temp;
+    setFallbackPriority(newArr);
+  };
+
+  const movePriorityDown = (index) => {
+    if (index >= fallbackPriority.length - 1) return;
+    const newArr = [...fallbackPriority];
+    const temp = newArr[index + 1];
+    newArr[index + 1] = newArr[index];
+    newArr[index] = temp;
+    setFallbackPriority(newArr);
+  };
+
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
@@ -20,16 +61,34 @@ export default function AdminDashboard() {
   const [queueItems, setQueueItems] = useState([]);
   const [quarkySubTab, setQuarkySubTab] = useState('queue'); // 'queue' | 'config'
 
+  // Live Aegis Safety Moderator Logs
+  const [aegisLogs, setAegisLogs] = useState([]);
+
   useEffect(() => {
-    const unsubscribe = subscribeQuarkyQueue((items) => {
+    const unsubQuarky = subscribeQuarkyQueue((items) => {
       setQueueItems([...items]);
     });
-    return () => unsubscribe();
+    const unsubAegis = subscribeAegisLogs((logs) => {
+      setAegisLogs([...logs]);
+    });
+    return () => {
+      unsubQuarky();
+      unsubAegis();
+    };
   }, []);
 
   const handleSaveQuarkyConfig = (e) => {
     e.preventDefault();
     updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim());
+    updateQuarkyWorkflowConfig({
+      primaryTxt2ImgWorkflow: primaryTxt2Img,
+      primaryImg2ImgWorkflow: primaryImg2Img,
+      workflowFallbackPriority: fallbackPriority,
+      enableWorkflowFallback: enableFallback,
+      samplingSteps: Number(samplingSteps) || 40,
+      cfgScale: Number(cfgScale) || 7.0,
+      denoiseStrength: Number(denoiseStrength) || 0.55
+    });
     setSaveSuccess(true);
     setTimeout(() => setSaveSuccess(false), 2000);
   };
@@ -145,6 +204,7 @@ export default function AdminDashboard() {
       <div className="flex items-center gap-2 overflow-x-auto pb-2 font-mono">
         {[
           { id: 'quarky', label: '⚛️ @quarky AI HALO Center' },
+          { id: 'aegis', label: '🛡️ Aegis AI Safety Logs' },
           { id: 'overview', label: 'Protocol Queues' },
           { id: 'nodes', label: 'DIG Node Operators' },
           { id: 'audit', label: 'Security Audit Logs' }
@@ -258,6 +318,179 @@ export default function AdminDashboard() {
                 <p className="text-[10px] text-slate-400">
                   Mentions of @quarky asking to generate/draw an image will route prompts directly to this ComfyUI API.
                 </p>
+              </div>
+
+              {/* Quarky AI Workflow Presets & Fallback Priority Panel */}
+              <div className="p-4 rounded-2xl bg-cyan-950/30 border border-cyan-500/30 space-y-4">
+                <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
+                  <h4 className="text-xs font-extrabold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+                    <Zap className="w-4 h-4 text-amber-400" />
+                    <span>@quarky ComfyUI Workflow Configurator</span>
+                  </h4>
+                  <span className="text-[10px] bg-cyan-500/20 text-cyan-300 px-2 py-0.5 rounded font-mono font-bold">
+                    DAO Admin Panel
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 font-sans text-xs">
+                  {/* Primary txt2img Workflow */}
+                  <div className="space-y-1.5 font-mono">
+                    <label className="text-[11px] text-slate-300 font-bold block">
+                      Primary Text-to-Image (txt2img) Workflow:
+                    </label>
+                    <select
+                      value={primaryTxt2Img}
+                      onChange={(e) => setPrimaryTxt2Img(e.target.value)}
+                      className="w-full bg-black/80 border border-cyan-500/40 rounded-xl p-2.5 text-xs text-cyan-200 focus:outline-none focus:border-cyan-400 font-mono cursor-pointer"
+                    >
+                      <option value="z_image_turbo">⚡ Z-Image-Turbo (AuraFlow 8-step Fast Model)</option>
+                      <option value="qwen_image">🎨 Official Qwen-Image (Qwen2.5-VL + edit LoRAs)</option>
+                      <option value="flux2_klein">🔷 FLUX.2 Klein Base 9B (FP8)</option>
+                      <option value="standard_checkpoint">📦 Standard Checkpoint Fallback (SDXL / SD1.5)</option>
+                    </select>
+                  </div>
+
+                  {/* Primary img2img Workflow */}
+                  <div className="space-y-1.5 font-mono">
+                    <label className="text-[11px] text-slate-300 font-bold block">
+                      Primary Image-to-Image (img2img) Workflow:
+                    </label>
+                    <select
+                      value={primaryImg2Img}
+                      onChange={(e) => setPrimaryImg2Img(e.target.value)}
+                      className="w-full bg-black/80 border border-cyan-500/40 rounded-xl p-2.5 text-xs text-cyan-200 focus:outline-none focus:border-cyan-400 font-mono cursor-pointer"
+                    >
+                      <option value="qwen_image">🎨 Official Qwen-Image Pipeline (qwen_image_workflow.json)</option>
+                      <option value="z_image_turbo">⚡ Z-Image-Turbo img2img (turbo-image-to-image.json)</option>
+                      <option value="flux2_klein">🔷 FLUX.2 Klein Base 9B img2img</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Global Diffusion KSampler Parameters (Steps, CFG Scale & Denoise Strength) */}
+                <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 font-mono space-y-4 shadow-[0_0_15px_rgba(0,255,255,0.05)]">
+                  <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
+                    <span className="text-xs text-cyan-300 font-bold uppercase tracking-wider block">Global Diffusion Sampling Parameters</span>
+                    <span className="text-[10px] text-cyan-400 font-mono font-bold">Applies to All Models</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                    {/* Sampling Steps Slider */}
+                    <div className="space-y-1.5 bg-black/40 p-3 rounded-xl border border-cyan-500/20">
+                      <div className="flex justify-between items-center">
+                        <label className="text-[11px] text-slate-300 font-bold block">Sampling Steps:</label>
+                        <span className="text-cyan-300 font-bold text-[11px]">{samplingSteps} Steps</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="10"
+                        max="80"
+                        step="2"
+                        value={samplingSteps}
+                        onChange={(e) => setSamplingSteps(Number(e.target.value))}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                      <span className="text-[9px] text-slate-400 block">Higher steps increase visual detail & fidelity (Default: 40).</span>
+                    </div>
+
+                    {/* CFG Scale Slider */}
+                    <div className="space-y-1.5 bg-black/40 p-3 rounded-xl border border-cyan-500/20">
+                      <div className="flex justify-between items-center">
+                        <label className="text-[11px] text-slate-300 font-bold block">CFG / Guidance Scale:</label>
+                        <span className="text-cyan-300 font-bold text-[11px]">{Number(cfgScale).toFixed(1)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="1.0"
+                        max="20.0"
+                        step="0.5"
+                        value={cfgScale}
+                        onChange={(e) => setCfgScale(Number(e.target.value))}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                      <span className="text-[9px] text-slate-400 block">Prompt adherence strength (Default: 7.0).</span>
+                    </div>
+
+                    {/* Denoise Strength Slider */}
+                    <div className="space-y-1.5 bg-black/40 p-3 rounded-xl border border-cyan-500/20">
+                      <div className="flex justify-between items-center">
+                        <label className="text-[11px] text-slate-300 font-bold block">img2img Denoise:</label>
+                        <span className="text-cyan-300 font-bold text-[11px]">{Number(denoiseStrength).toFixed(2)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0.05"
+                        max="1.00"
+                        step="0.05"
+                        value={denoiseStrength}
+                        onChange={(e) => setDenoiseStrength(Number(e.target.value))}
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                      <span className="text-[9px] text-slate-400 block">Image transformation variance (Default: 0.55).</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Fallback Enable Toggle */}
+                <div className="flex items-center justify-between p-3 rounded-xl bg-black/50 border border-cyan-500/20 font-mono">
+                  <div>
+                    <span className="text-xs text-white font-bold block">Enable Automatic Multi-Workflow Fallback</span>
+                    <span className="text-[10px] text-slate-400 block">If primary workflow encounters an execution error, automatically try secondary workflows in priority order.</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={enableFallback}
+                    onChange={(e) => setEnableFallback(e.target.checked)}
+                    className="w-4 h-4 accent-cyan-400 cursor-pointer"
+                  />
+                </div>
+
+                {/* Fallback Priority Ordering */}
+                <div className="space-y-2 font-mono">
+                  <label className="text-[11px] text-cyan-300 font-bold block">
+                    Workflow Fallback Priority Ordering:
+                  </label>
+                  <div className="space-y-1.5">
+                    {fallbackPriority.map((wfKey, idx) => {
+                      const labels = {
+                        qwen_image: '🎨 Official Qwen-Image Pipeline',
+                        z_image_turbo: '⚡ Z-Image-Turbo Pipeline',
+                        flux2_klein: '🔷 FLUX.2 Klein Base 9B',
+                        standard_checkpoint: '📦 Standard Checkpoint Loader (SDXL / SD1.5)'
+                      };
+                      return (
+                        <div key={wfKey} className="flex items-center justify-between p-2.5 rounded-xl bg-black/60 border border-cyan-500/20 text-xs">
+                          <div className="flex items-center gap-2">
+                            <span className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 text-[10px] font-bold flex items-center justify-center border border-cyan-500/40">
+                              #{idx + 1}
+                            </span>
+                            <span className="text-slate-200 font-bold">{labels[wfKey] || wfKey}</span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => movePriorityUp(idx)}
+                              disabled={idx === 0}
+                              className="p-1 rounded bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/30 text-cyan-300 disabled:opacity-30 cursor-pointer"
+                              title="Move Up in Priority"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => movePriorityDown(idx)}
+                              disabled={idx === fallbackPriority.length - 1}
+                              className="p-1 rounded bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/30 text-cyan-300 disabled:opacity-30 cursor-pointer"
+                              title="Move Down in Priority"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
 
               {testResult && (
@@ -457,6 +690,95 @@ export default function AdminDashboard() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* View: Aegis AI Safety Logs */}
+      {activeTab === 'aegis' && (
+        <div className="space-y-4 font-mono">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-bold text-white font-sans flex items-center gap-2">
+                <ShieldAlert className="w-5 h-5 text-pink-400" />
+                Quarky Aegis AI Safety Moderator Audit Logs
+              </h3>
+              <p className="text-xs text-slate-400">Multi-category AI content classification & automated age-gating log feed</p>
+            </div>
+            {aegisLogs.length > 0 && (
+              <button
+                type="button"
+                onClick={clearAegisLogs}
+                className="px-3 py-1.5 rounded-xl bg-red-950/60 border border-red-500/30 text-red-400 text-xs font-mono hover:bg-red-900/60 cursor-pointer"
+              >
+                Clear Audit Logs
+              </button>
+            )}
+          </div>
+
+          {aegisLogs.length === 0 ? (
+            <div className="p-8 rounded-2xl holographic-panel text-center text-slate-400 text-xs">
+              No content safety violations or evaluations recorded yet. All submitted Bosons are continuously scanned by Quarky Aegis.
+            </div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              {aegisLogs.map((item) => (
+                <div key={item.contentId} className="holographic-panel p-4 rounded-2xl border-pink-500/30 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-cyan-300 font-bold">{item.author}</span>
+                    <span className="text-[10px] text-slate-400">{item.timestamp}</span>
+                  </div>
+
+                  {item.textSnippet && (
+                    <p className="text-xs text-slate-200 font-sans italic">
+                      "{item.textSnippet}"
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      item.contentRating === 'mature_18' ? 'bg-pink-950 text-pink-300 border border-pink-500/40' : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                    }`}>
+                      {item.contentRating}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300 text-[10px]">
+                      Category: {item.safetyCategory}
+                    </span>
+                    {item.requiresAgeVerification && (
+                      <span className="px-2 py-0.5 rounded bg-violet-950 text-violet-300 border border-violet-500/30 text-[10px]">
+                        🔞 Age Verification Required
+                      </span>
+                    )}
+                  </div>
+
+                  {item.supportCard && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-[11px]">
+                      🆘 Crisis Intervention Card Triggered ({item.supportCard.helpline})
+                    </div>
+                  )}
+
+                  {isHiggsDaoFounder && (
+                    <div className="pt-2 flex items-center gap-2 border-t border-cyan-500/10">
+                      <span className="text-[10px] text-slate-400">Founder Override:</span>
+                      <button
+                        type="button"
+                        onClick={() => overrideContentRating(item.contentId, 'general', 'general')}
+                        className="px-2 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold hover:bg-emerald-900 cursor-pointer"
+                      >
+                        Mark as General
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => overrideContentRating(item.contentId, 'mature_18', item.safetyCategory)}
+                        className="px-2 py-1 rounded bg-pink-950 text-pink-300 border border-pink-500/40 text-[10px] font-bold hover:bg-pink-900 cursor-pointer"
+                      >
+                        Mark as Mature 18+
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

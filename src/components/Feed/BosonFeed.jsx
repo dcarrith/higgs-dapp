@@ -7,7 +7,10 @@ import {
 import { useWallet } from '../../context/WalletContext';
 import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
+import { useDigContentGate } from '../../hooks/useDigContentGate';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
+import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
 function renderMarkdownText(text = '', onImageClick = null) {
   if (!text) return null;
@@ -69,11 +72,13 @@ export default function BosonFeed({ initialSlug = '' }) {
   const { 
     isConnected, address, balances, dataStores, userStoreId, addBosonToDataStore, 
     deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
-    quarkyToken, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder 
+    quarkyToken, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder,
+    notBotIdentity, quarkyWorkflowConfig
   } = useWallet();
 
   const [mintModalOpen, setMintModalOpen] = useState(false);
   const [activeMintImage, setActiveMintImage] = useState(null);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
 
   const [selectedSlug, setSelectedSlug] = useState(initialSlug || '');
 
@@ -155,24 +160,54 @@ export default function BosonFeed({ initialSlug = '' }) {
   const loadMergedBosonsFromDig = (stores, initialSeedFallback = []) => {
     const map = new Map();
 
-    const processBosonList = (list) => {
+    const processBosonList = (list, isPersistentSource = false) => {
       if (!Array.isArray(list)) return;
       for (const b of list) {
         if (!b || (!b.content && !b.text)) continue;
         const key = (b.id || b.content || b.text || '').toLowerCase();
         const existing = map.get(key);
-        const repliesArr = Array.isArray(b.replies) ? [...b.replies] : [];
+        
+        let repliesArr = Array.isArray(b.replies) ? [...b.replies] : [];
+        if (isPersistentSource) {
+          repliesArr = repliesArr.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'));
+        }
 
         if (!existing) {
           map.set(key, { ...b, replies: repliesArr });
         } else {
+          // Favor valid generated image URL over null/empty values
+          const bestImage = (b.image && b.image.trim() !== '') ? b.image : existing.image;
+
+          // Preserve any active pending replies currently in memory
+          const existingPendingReplies = (existing.replies || []).filter(r => 
+            r.isPending || r.text === '@quarky is thinking...' || String(r.id || '').startsWith('pending_')
+          );
+
           const repliesMap = new Map();
           (existing.replies || []).forEach(r => repliesMap.set(r.id || r.text, r));
-          repliesArr.forEach(r => repliesMap.set(r.id || r.text, r));
+          
+          repliesArr.forEach(r => {
+            const replyKey = r.id || r.text;
+            const prevReply = repliesMap.get(replyKey);
+            if (!prevReply || (prevReply.isPending && !r.isPending)) {
+              repliesMap.set(replyKey, r);
+            }
+          });
+
+          // Ensure in-memory pending replies are retained only if no completed AI reply exists
+          const hasCompletedAiReply = Array.from(repliesMap.values()).some(r => r.isAi && !r.isPending);
+          if (!hasCompletedAiReply) {
+            existingPendingReplies.forEach(p => {
+              if (!repliesMap.has(p.id)) {
+                repliesMap.set(p.id, p);
+              }
+            });
+          }
 
           map.set(key, {
             ...existing,
             ...b,
+            image: bestImage,
             likes: Math.max(existing.likes || 0, b.likes || 0),
             entangles: Math.max(existing.entangles || 0, b.entangles || 0),
             replies: Array.from(repliesMap.values())
@@ -181,27 +216,34 @@ export default function BosonFeed({ initialSlug = '' }) {
       }
     };
 
-    if (Array.isArray(bosons) && bosons.length > 0) {
-      processBosonList(bosons);
+    // 1. Process base fallback seed FIRST so persistent sources override defaults
+    processBosonList(initialSeedFallback, true);
+
+    // 2. Process feed store and user sovereign stores
+    const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
+    if (feedStore?.kvPairs?.payload) {
+      try { processBosonList(JSON.parse(feedStore.kvPairs.payload), true); } catch (e) {}
     }
+
     if (userStoreId) {
       const userStore = stores?.find(ds => ds.storeId === userStoreId);
       if (userStore?.kvPairs?.payload) {
-        try { processBosonList(JSON.parse(userStore.kvPairs.payload)); } catch (e) {}
+        try { processBosonList(JSON.parse(userStore.kvPairs.payload), true); } catch (e) {}
       }
     }
-    const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
-    if (feedStore?.kvPairs?.payload) {
-      try { processBosonList(JSON.parse(feedStore.kvPairs.payload)); } catch (e) {}
-    }
+
     if (Array.isArray(stores)) {
       stores.forEach(ds => {
         if (ds.kvPairs?.type === 'social_feed' && ds.storeName !== 'Bosons Feed Store' && ds.storeId !== userStoreId) {
-          try { processBosonList(JSON.parse(ds.kvPairs.payload)); } catch (e) {}
+          try { processBosonList(JSON.parse(ds.kvPairs.payload), true); } catch (e) {}
         }
       });
     }
-    processBosonList(initialSeedFallback);
+
+    // 3. Process active in-memory bosons LAST to retain active pending state
+    if (Array.isArray(bosons) && bosons.length > 0) {
+      processBosonList(bosons, false);
+    }
 
     return Array.from(map.values());
   };
@@ -278,6 +320,12 @@ export default function BosonFeed({ initialSlug = '' }) {
         isPending: true
       };
 
+      const safetyEval = evaluateContentSafety({
+        text: textToSubmit,
+        image: attachedImage,
+        author: authorDisplayName
+      });
+
       const newBoson = {
         id: `boson_${Date.now()}`,
         author: address,
@@ -291,6 +339,20 @@ export default function BosonFeed({ initialSlug = '' }) {
         signature: sigData.signature.substring(0, 10) + '...',
         merkleRoot: bosonsFeedStore?.rootHash || '0x4b12...8c90',
         synced: true,
+        contentRating: safetyEval.contentRating,
+        safetyCategory: safetyEval.safetyCategory,
+        requiresAgeVerification: safetyEval.requiresAgeVerification,
+        supportCard: safetyEval.supportCard,
+        autoTaggedBy: safetyEval.autoTaggedBy,
+        security_policies: {
+          verification_provider: 'not.bot',
+          active_threshold: safetyEval.requiresAgeVerification ? 'age_over_18' : null,
+          polymorphic_rules: {
+            age_over_13: { action: 'allow_merge', fallback: 'sandbox_content' },
+            age_over_18: { action: 'allow_merge', fallback: 'sandbox_content' },
+            age_over_21: { action: 'allow_merge', fallback: 'strip_adult_metadata' }
+          }
+        },
         replies: hasQuarkyMention ? [pendingQuarkyReply] : []
       };
 
@@ -327,7 +389,9 @@ export default function BosonFeed({ initialSlug = '' }) {
           comfyUiEndpoint,
           postType: 'Boson Particle',
           attachedImage: newBoson.image,
-          onProgress: handleProgress
+          onProgress: handleProgress,
+          workflowConfig: quarkyWorkflowConfig,
+          userCredentials: userCredentialsWithFounder
         }).then(quarkyReplyText => {
           const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
           const generatedImgUrl = imgMatch ? imgMatch[1] : null;
@@ -341,6 +405,7 @@ export default function BosonFeed({ initialSlug = '' }) {
             isAi: true,
             image: generatedImgUrl
           };
+          let targetUpdated = null;
           setBosons(prev => prev.map(b => {
             if (b.id === newBoson.id) {
               const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
@@ -349,13 +414,14 @@ export default function BosonFeed({ initialSlug = '' }) {
                 image: b.image || generatedImgUrl,
                 replies: [...cleanReplies, quarkyReply] 
               };
-              if (typeof addBosonToDataStore === 'function') {
-                addBosonToDataStore(updated);
-              }
+              targetUpdated = updated;
               return updated;
             }
             return b;
           }));
+          if (targetUpdated && typeof addBosonToDataStore === 'function') {
+            addBosonToDataStore(targetUpdated);
+          }
         });
       }
     } catch (err) {
@@ -477,7 +543,9 @@ export default function BosonFeed({ initialSlug = '' }) {
         comfyUiEndpoint,
         postType: 'Boson Particle Reply',
         attachedImage: current.image,
-        onProgress: handleReplyProgress
+        onProgress: handleReplyProgress,
+        workflowConfig: quarkyWorkflowConfig,
+        userCredentials: userCredentialsWithFounder
       }).then(quarkyReplyText => {
         const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
         const generatedImgUrl = imgMatch ? imgMatch[1] : null;
@@ -491,6 +559,7 @@ export default function BosonFeed({ initialSlug = '' }) {
           isAi: true,
           image: generatedImgUrl
         };
+        let targetUpdated = null;
         setBosons(prev => prev.map(b => {
           if (b.id === bosonId) {
             const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
@@ -499,11 +568,14 @@ export default function BosonFeed({ initialSlug = '' }) {
               image: b.image || generatedImgUrl,
               replies: [...cleanReplies, quarkyReply] 
             };
-            if (addBosonToDataStore) addBosonToDataStore(finalUpdated);
+            targetUpdated = finalUpdated;
             return finalUpdated;
           }
           return b;
         }));
+        if (targetUpdated && addBosonToDataStore) {
+          addBosonToDataStore(targetUpdated);
+        }
       });
     }
   };
@@ -518,12 +590,21 @@ export default function BosonFeed({ initialSlug = '' }) {
     }, 2500);
   };
 
-  const targetedBoson = selectedSlug ? bosons.find(b => {
+  const userCredentialsWithFounder = {
+    ...(notBotIdentity || {}),
+    isHiggsDaoFounder,
+    isAdmin
+  };
+
+  const gatedBosons = useDigContentGate(bosons, userCredentialsWithFounder);
+
+  const targetedBoson = selectedSlug ? gatedBosons.find(b => {
     const slug = slugify(b.content || '');
     return slug === selectedSlug || b.id === selectedSlug;
   }) : null;
 
-  const displayedBosons = targetedBoson ? [targetedBoson] : bosons.filter(b => {
+  const displayedBosons = targetedBoson ? [targetedBoson] : gatedBosons.filter(b => {
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchContent = b.content && b.content.toLowerCase().includes(q);
@@ -547,34 +628,6 @@ export default function BosonFeed({ initialSlug = '' }) {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
-      {/* Feed Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl holographic-panel border-cyan-500/30">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-black text-white tracking-tight flex items-center gap-2.5 font-sans">
-              <Sparkles className="w-6 h-6 text-cyan-400 animate-pulse" />
-              Decentralized Boson Feed
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-cyan-950 text-cyan-300 text-[10px] font-mono font-bold border border-cyan-500/40">
-              P2P DIG DataLayer
-            </span>
-          </div>
-          <p className="text-xs font-mono text-slate-400 mt-1">
-            Real-time feed of short-form particles emitted across sovereign DIG DataStores. Mention @quarky to fact-check or render AI images.
-          </p>
-        </div>
-
-        {selectedSlug && (
-          <button
-            onClick={() => setSelectedSlug('')}
-            className="px-4 py-2 rounded-full bg-violet-950/60 border border-violet-500/40 text-violet-300 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>View All Particles</span>
-          </button>
-        )}
-      </div>
-
       {/* Search Bar */}
       <div className="relative">
         <Search className="w-4 h-4 text-violet-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -585,6 +638,15 @@ export default function BosonFeed({ initialSlug = '' }) {
           placeholder="Scan Boson particles by keyword, author handle, or DataLayer store hash..."
           className="w-full bg-black/60 border border-violet-500/30 rounded-2xl py-3.5 pl-12 pr-4 focus:outline-none focus:border-cyan-400 transition-all text-white placeholder-violet-300/40 font-mono text-xs shadow-[0_0_20px_rgba(139,92,246,0.1)]"
         />
+        {selectedSlug && (
+          <button
+            onClick={() => setSelectedSlug('')}
+            className="absolute right-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-xl bg-violet-950/80 border border-violet-500/40 text-violet-300 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>View All Particles</span>
+          </button>
+        )}
       </div>
 
       {/* Field Filter Pills */}
@@ -786,7 +848,12 @@ export default function BosonFeed({ initialSlug = '' }) {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {boson.contentRating === 'mature_18' && (
+                    <span className="text-[10px] font-mono text-pink-300 bg-pink-950/80 px-2.5 py-0.5 rounded-full border border-pink-500/40 font-bold flex items-center gap-1">
+                      🔞 Adult 18+ (did:julia verified)
+                    </span>
+                  )}
                   <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1">
                     <Database className="w-3 h-3 text-emerald-400" />
                     Merkle: {boson.merkleRoot || '0x4b12...8c90'}
@@ -894,7 +961,38 @@ export default function BosonFeed({ initialSlug = '' }) {
               ) : (
                 /* Particle Content Normal Display */
                 <div className="space-y-3">
-                  <p className="text-sm text-slate-200 leading-relaxed font-sans font-normal">{boson.content}</p>
+                  {boson.isSandboxed ? (
+                    <div className="p-5 rounded-2xl bg-black/80 border border-pink-500/40 backdrop-blur-md font-mono space-y-3">
+                      <div className="flex items-center gap-2 text-pink-400 font-bold text-xs">
+                        <ShieldAlert className="w-4 h-4 text-pink-400" />
+                        <span>Polymorphic DataLayer Age-Gate Active ({boson.requiredThreshold || 'age_over_18'})</span>
+                      </div>
+                      <p className="text-xs text-slate-300 font-sans">
+                        This DataLayer particle contains mature or age-restricted content. Access requires zero-knowledge proof clearance without revealing your legal identity.
+                      </p>
+                      <button
+                        onClick={() => setShowVerifyModal(true)}
+                        className="px-4 py-2 rounded-xl bg-pink-950/80 hover:bg-pink-900 border border-pink-500/50 text-pink-300 font-mono text-xs font-bold flex items-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(236,72,153,0.3)]"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-pink-400" />
+                        <span>Verify not.bot Zero-Knowledge Clearance</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      {boson.supportCard && (
+                        <div className="p-4 rounded-2xl bg-amber-950/80 border border-amber-500/50 text-amber-200 text-xs font-mono space-y-1.5 shadow-[0_0_15px_rgba(245,158,11,0.2)]">
+                          <div className="font-extrabold text-amber-300 flex items-center gap-1.5">
+                            <span>{boson.supportCard.title}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-100/90">{boson.supportCard.message}</p>
+                          <div className="text-[11px] font-bold text-amber-300 pt-1">
+                            <span>Helpline: {boson.supportCard.helpline}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="text-sm text-slate-200 leading-relaxed font-sans font-normal">{boson.content}</p>
 
                   {/* Render Attached Image */}
                   {boson.image && (
@@ -945,6 +1043,8 @@ export default function BosonFeed({ initialSlug = '' }) {
                       </button>
                     </div>
                   )}
+                  </>
+                )}
                 </div>
               )}
 
@@ -992,7 +1092,7 @@ export default function BosonFeed({ initialSlug = '' }) {
               </div>
 
               {/* Inline Reply Drawer */}
-              {activeReplyId === boson.id && (
+              {(activeReplyId === boson.id || (activeReplyId === null && boson.replies && boson.replies.some(r => r.isAi || (r.authorName && r.authorName.includes('@quarky'))))) && (
                 <div className="pt-4 border-t border-cyan-500/20 space-y-4">
                   {boson.replies && boson.replies.length > 0 && (
                     <div className="space-y-2">
@@ -1279,6 +1379,12 @@ export default function BosonFeed({ initialSlug = '' }) {
         isOpen={mintModalOpen}
         onClose={() => setMintModalOpen(false)}
         imageObj={activeMintImage}
+      />
+
+      {/* not.bot Zero-Knowledge Identity Verification Modal */}
+      <NotBotVerifyModal
+        isOpen={showVerifyModal}
+        onClose={() => setShowVerifyModal(false)}
       />
     </div>
   );

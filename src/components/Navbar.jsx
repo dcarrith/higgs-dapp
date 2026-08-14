@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { Hexagon, Wallet, Shield, Home, Database, Users, User, ShoppingBag, FileText, Compass, Server, Bell, PlusCircle, Menu, X, LogOut, Plus, ShieldCheck } from 'lucide-react';
+import { Hexagon, Wallet, Shield, Home, Database, Users, User, ShoppingBag, FileText, Compass, Server, Bell, PlusCircle, Menu, X, LogOut, Plus, ShieldCheck, UserCheck, Sparkles } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
 import { formatDisplayHandle } from '../services/xcHandleService';
+import NotBotVerifyModal from './Identity/NotBotVerifyModal';
 
 export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
-  const { isConnected, address, balances, connectWallet, disconnectWallet, isHiggsDaoFounder, profile } = useWallet();
+  const { isConnected, address, balances, connectWallet, disconnectWallet, isHiggsDaoFounder, profile, notBotIdentity } = useWallet();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isNotBotModalOpen, setIsNotBotModalOpen] = useState(false);
 
   // Reconciled Primary Sidebar Nav Items (Matching web2 boson Layouts/AppLayout.jsx)
   const navItems = [
@@ -216,6 +218,29 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
             </button>
           </div>
 
+          {/* not.bot Zero-Knowledge Identity Status Trigger */}
+          <button
+            type="button"
+            onClick={() => setIsNotBotModalOpen(true)}
+            className={`w-full py-2 px-3 rounded-xl text-[11px] font-mono font-bold flex items-center justify-between transition-all cursor-pointer border ${
+              notBotIdentity?.isHumanVerified
+                ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'
+                : 'bg-cyan-950/60 border-cyan-500/30 text-cyan-300 hover:bg-cyan-900/60'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span className="truncate">
+                {notBotIdentity?.isHumanVerified
+                  ? (notBotIdentity?.isAgeOver18Verified ? 'not.bot Human 🔞 18+' : 'not.bot Human')
+                  : 'Verify Identity (not.bot)'}
+              </span>
+            </span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/60 border border-cyan-500/30 text-cyan-400 font-extrabold shrink-0">
+              did:julia
+            </span>
+          </button>
+
           {/* Logged In User Profile Card Element (Dual Row Layout) */}
           {isConnected ? (
             <div
@@ -288,6 +313,12 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
           )}
         </div>
       </aside>
+
+      {/* not.bot Zero-Knowledge Identity Verification Modal */}
+      <NotBotVerifyModal
+        isOpen={isNotBotModalOpen}
+        onClose={() => setIsNotBotModalOpen(false)}
+      />
     </>
   );
 }

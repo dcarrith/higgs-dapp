@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../services/chiaOfferService';
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay } from '../services/digNetworkService';
 import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle } from '../services/xcHandleService';
+import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
 
 const WalletContext = createContext();
 
@@ -692,15 +693,92 @@ const HIGGS_DAO_FOUNDER_HANDLES = [
 ];
 
 export function WalletProvider({ children }) {
-  const [isConnected, setIsConnected] = useState(false);
-  const [address, setAddress] = useState('');
-  const [did, setDid] = useState('did:chia:19a8f4e12c9b45678d901e234f567a890b12c34d');
+  const [isConnected, setIsConnected] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_dapp_wallet');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          return Boolean(parsed.isConnected);
+        }
+      } catch (e) {}
+    }
+    return false;
+  });
+
+  const [address, setAddress] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_dapp_wallet');
+        if (saved) return JSON.parse(saved).address || '';
+      } catch (e) {}
+    }
+    return '';
+  });
+
+  const [did, setDid] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_dapp_wallet');
+        if (saved) return JSON.parse(saved).did || 'did:chia:19a8f4e12c9b45678d901e234f567a890b12c34d';
+      } catch (e) {}
+    }
+    return 'did:chia:19a8f4e12c9b45678d901e234f567a890b12c34d';
+  });
+
   const [walletType, setWalletType] = useState('Goby Wallet (Simulated)');
 
-  const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const [profile, setProfile] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_dapp_wallet');
+        if (saved) {
+          const data = JSON.parse(saved);
+          const officialHandle = getXcHandleForAddress(data.address || data.did);
+          if (data.profile) {
+            return {
+              ...DEFAULT_PROFILE,
+              ...data.profile,
+              username: officialHandle || data.profile.username || DEFAULT_PROFILE.username
+            };
+          }
+          if (data.address) {
+            return {
+              ...DEFAULT_PROFILE,
+              displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || `Node Operator (${data.address.substring(0, 6)}...)`) : `Node Operator (${data.address.substring(0, 6)}...)`,
+              username: officialHandle || `@user_${data.address.substring(0, 8)}`,
+              did: data.did || data.address
+            };
+          }
+        }
+      } catch (e) {}
+    }
+    return DEFAULT_PROFILE;
+  });
+
+  const [isFounderMode, setIsFounderMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_dao_founder_mode');
+        if (saved !== null) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return true; // Default to true in dev/testing mode so connected users always have Founder authority!
+  });
+
+  const toggleFounderMode = () => {
+    setIsFounderMode(prev => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try { localStorage.setItem('higgs_dao_founder_mode', JSON.stringify(next)); } catch (e) {}
+      }
+      return next;
+    });
+  };
 
   // Admin & Official Higgs.global DAO Founder Authority Check
   const isHiggsDaoFounder = Boolean(
+    isFounderMode ||
     (profile?.username && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.username.toLowerCase().includes(h.toLowerCase()))) ||
     (profile?.displayName && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.displayName.toLowerCase().includes(h.toLowerCase()))) ||
     (address && HIGGS_DAO_FOUNDER_HANDLES.some(h => address.toLowerCase().includes(h.toLowerCase()))) ||
@@ -772,6 +850,83 @@ export function WalletProvider({ children }) {
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem('last_quarky_image', JSON.stringify(imageObj));
+      } catch (e) {}
+    }
+  };
+
+  // Persistent not.bot Zero-Knowledge Identity State (did:julia Protocol)
+  const [notBotIdentity, setNotBotIdentity] = useState(() => {
+    return getStoredNotBotIdentity() || {
+      isHumanVerified: false,
+      isAgeOver13Verified: false,
+      isAgeOver18Verified: false,
+      isAgeOver21Verified: false,
+      sitePassId: null,
+      didScheme: 'did:julia',
+      verifiedAt: null
+    };
+  });
+
+  const verifyNotBotIdentity = (presentation) => {
+    const verified = verifyNotBotPresentation(presentation);
+    setNotBotIdentity(verified);
+    return verified;
+  };
+
+  const disconnectNotBotIdentity = () => {
+    clearNotBotIdentity();
+    setNotBotIdentity({
+      isHumanVerified: false,
+      isAgeOver13Verified: false,
+      isAgeOver18Verified: false,
+      isAgeOver21Verified: false,
+      sitePassId: null,
+      didScheme: 'did:julia',
+      verifiedAt: null
+    });
+  };
+
+  const toggleAgeVerification = (ageStatus, ageThreshold = 'age_over_18') => {
+    const isOver18 = ageThreshold === 'age_over_18' ? Boolean(ageStatus) : (notBotIdentity.isAgeOver18Verified || false);
+    const isOver21 = ageThreshold === 'age_over_21' ? Boolean(ageStatus) : (notBotIdentity.isAgeOver21Verified || false);
+    const isOver13 = ageThreshold === 'age_over_13' ? Boolean(ageStatus) : (isOver18 || isOver21 || notBotIdentity.isAgeOver13Verified || false);
+
+    const updated = {
+      ...notBotIdentity,
+      isHumanVerified: true,
+      isAgeOver13Verified: isOver13,
+      isAgeOver18Verified: isOver18,
+      isAgeOver21Verified: isOver21,
+      verifiedAt: new Date().toISOString()
+    };
+    saveNotBotIdentity(updated);
+    setNotBotIdentity(updated);
+  };
+
+  // Persistent Quarky Workflow Configuration & Priority Order
+  const [quarkyWorkflowConfig, setQuarkyWorkflowConfig] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_quarky_workflow_config');
+        if (saved) return JSON.parse(saved);
+      } catch (e) {}
+    }
+    return {
+      primaryTxt2ImgWorkflow: 'z_image_turbo',
+      primaryImg2ImgWorkflow: 'z_image_turbo',
+      workflowFallbackPriority: ['z_image_turbo', 'qwen_image', 'flux2_klein', 'standard_checkpoint'],
+      enableWorkflowFallback: true,
+      zTurboSteps: 40,
+      zTurboImg2ImgSteps: 36
+    };
+  });
+
+  const updateQuarkyWorkflowConfig = (newConfig) => {
+    const updated = { ...quarkyWorkflowConfig, ...newConfig };
+    setQuarkyWorkflowConfig(updated);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('higgs_quarky_workflow_config', JSON.stringify(updated));
       } catch (e) {}
     }
   };
@@ -1064,20 +1219,28 @@ export function WalletProvider({ children }) {
             let changed = false;
             const nextStores = [...prev];
             remoteStores.forEach(rs => {
-              if (!rs || !rs.storeId) return;
-              const idx = nextStores.findIndex(s => s.storeId === rs.storeId || s.storeName === rs.storeName);
+              if (!rs || (!rs.storeId && !rs.storeName)) return;
+              const idx = nextStores.findIndex(s => (rs.storeId && s.storeId === rs.storeId) || (rs.storeName && s.storeName === rs.storeName));
               if (idx >= 0) {
                 const localStore = nextStores[idx];
-                const localPayloadStr = localStore.kvPairs?.payload || '[]';
-                const remotePayloadStr = rs.kvPairs?.payload || '[]';
+                const localPayloadStr = typeof localStore.kvPairs?.payload === 'string' ? localStore.kvPairs.payload : JSON.stringify(localStore.kvPairs?.payload || []);
+                const remotePayloadStr = typeof rs.kvPairs?.payload === 'string' ? rs.kvPairs.payload : JSON.stringify(rs.kvPairs?.payload || []);
 
                 if (localStore.rootHash !== rs.rootHash || localPayloadStr !== remotePayloadStr) {
-                  let localCount = 0, remoteCount = 0;
-                  try { localCount = JSON.parse(localPayloadStr).length; } catch (e) {}
-                  try { remoteCount = JSON.parse(remotePayloadStr).length; } catch (e) {}
+                  const countTotalItems = (str) => {
+                    try {
+                      const arr = JSON.parse(str);
+                      if (!Array.isArray(arr)) return 0;
+                      return arr.reduce((acc, item) => acc + 1 + (Array.isArray(item?.replies) ? item.replies.length : 0), 0);
+                    } catch (e) { return 0; }
+                  };
 
-                  // Only overwrite local store if remote has more records or a explicitly newer timestamp
-                  if (remoteCount > localCount || (rs.lastSynced && rs.lastSynced > (localStore.lastSynced || 0))) {
+                  const localTotal = countTotalItems(localPayloadStr);
+                  const remoteTotal = countTotalItems(remotePayloadStr);
+                  const remoteIsNewerTimestamp = (rs.lastSynced || 0) > (localStore.lastSynced || 0);
+
+                  // Only overwrite local store if remote has strictly MORE total content (bosons + replies) OR has a strictly newer timestamp
+                  if (remoteTotal > localTotal || (remoteTotal === localTotal && remoteIsNewerTimestamp)) {
                     nextStores[idx] = { ...localStore, ...rs };
                     changed = true;
                   }
@@ -1203,16 +1366,90 @@ export function WalletProvider({ children }) {
     }
   }, []);
 
-  // Save DIG DataStores to localStorage whenever dataStores state updates
+  // Save DIG DataStores to localStorage whenever dataStores state updates & broadcast cross-tab sync
   useEffect(() => {
     if (dataStores && dataStores.length > 0) {
       try {
         localStorage.setItem('higgs_dapp_datastores', JSON.stringify(dataStores));
+        if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
+          try {
+            const bc = new BroadcastChannel('higgs_dig_sync');
+            bc.postMessage({ type: 'DIG_DATASTORES_UPDATED', stores: dataStores });
+            bc.close();
+          } catch (e) {}
+        }
       } catch (e) {
         console.error('Failed to persist DIG datastores to localStorage:', e);
       }
     }
   }, [dataStores]);
+
+  // Real-time Multi-Tab & Cross-Window DIG DataStore Synchronization Listener
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    let broadcastChannel;
+    if (typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
+      try {
+        broadcastChannel = new BroadcastChannel('higgs_dig_sync');
+        broadcastChannel.onmessage = (event) => {
+          if (event.data?.type === 'DIG_DATASTORES_UPDATED' && Array.isArray(event.data.stores) && event.data.stores.length > 0) {
+            setDataStores(prev => {
+              if (JSON.stringify(prev) === JSON.stringify(event.data.stores)) return prev;
+              return event.data.stores;
+            });
+          }
+        };
+      } catch (e) {}
+    }
+
+    const handleStorageEvent = (e) => {
+      if (e.key === 'higgs_dapp_datastores' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setDataStores(prev => {
+              if (JSON.stringify(prev) === JSON.stringify(parsed)) return prev;
+              return parsed;
+            });
+          }
+        } catch (err) {}
+      }
+    };
+
+    window.addEventListener('storage', handleStorageEvent);
+
+    // Periodic 3-Second DIG Network Relay Sync Timer
+    const syncInterval = setInterval(async () => {
+      try {
+        const remote = await fetchRemoteDataStores();
+        if (remote && Array.isArray(remote) && remote.length > 0) {
+          setDataStores(prev => {
+            const mergedMap = new Map();
+            (prev || []).forEach(ds => mergedMap.set(ds.storeId || ds.storeName, ds));
+            remote.forEach(ds => {
+              if (ds && (ds.storeId || ds.storeName)) {
+                const key = ds.storeId || ds.storeName;
+                const existing = mergedMap.get(key);
+                if (!existing || (ds.lastSynced || 0) > (existing.lastSynced || 0)) {
+                  mergedMap.set(key, ds);
+                }
+              }
+            });
+            const merged = Array.from(mergedMap.values());
+            if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
+            return merged;
+          });
+        }
+      } catch (e) {}
+    }, 3000);
+
+    return () => {
+      window.removeEventListener('storage', handleStorageEvent);
+      clearInterval(syncInterval);
+      if (broadcastChannel) broadcastChannel.close();
+    };
+  }, []);
 
   const updateProfile = (newProfileData) => {
     const officialHandle = getXcHandleForAddress(address || did);
@@ -1397,21 +1634,35 @@ export function WalletProvider({ children }) {
     return newStore;
   };
 
+  const sanitizeBosonForDataStore = (b) => {
+    if (!b) return b;
+    const cleanReplies = Array.isArray(b.replies)
+      ? b.replies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'))
+      : [];
+    return {
+      ...b,
+      replies: cleanReplies
+    };
+  };
+
   // Helper method to write or update a Boson particle in DIG Bosons Feed Store & Sovereign DataStore
   const addBosonToDataStore = (boson) => {
+    const cleanBoson = sanitizeBosonForDataStore(boson);
     let updatedStores = [];
     setDataStores(prev => {
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Bosons Feed Store' || (userStoreId && ds.storeId === userStoreId)) {
-          const currentPayload = ds.kvPairs?.payload ? JSON.parse(ds.kvPairs.payload) : INITIAL_BOSONS_SEED;
-          const exists = currentPayload.some(b => b.id === boson.id || b.content === boson.content);
+          const rawPayload = ds.kvPairs?.payload ? JSON.parse(ds.kvPairs.payload) : INITIAL_BOSONS_SEED;
+          const currentPayload = Array.isArray(rawPayload) ? rawPayload.map(sanitizeBosonForDataStore) : INITIAL_BOSONS_SEED;
+          const exists = currentPayload.some(b => b.id === cleanBoson.id || b.content === cleanBoson.content);
           const updatedPayload = exists
-            ? currentPayload.map(b => (b.id === boson.id || b.content === boson.content) ? { ...b, ...boson } : b)
-            : [boson, ...currentPayload];
+            ? currentPayload.map(b => (b.id === cleanBoson.id || b.content === cleanBoson.content) ? { ...b, ...cleanBoson } : b)
+            : [cleanBoson, ...currentPayload];
           const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
+            lastSynced: Date.now(),
             kvPairs: {
               ...ds.kvPairs,
               records_count: String(updatedPayload.length),
@@ -1692,6 +1943,8 @@ export function WalletProvider({ children }) {
       addNftOfferToDataStore,
       followingUsers,
       toggleFollowUser,
+      isFounderMode,
+      toggleFounderMode,
       isAdmin,
       isHiggsDaoFounder,
       quarkyEndpoint,
@@ -1703,6 +1956,12 @@ export function WalletProvider({ children }) {
       updateQuarkyConfig,
       lastQuarkyImage,
       updateLastQuarkyImage,
+      quarkyWorkflowConfig,
+      updateQuarkyWorkflowConfig,
+      notBotIdentity,
+      verifyNotBotIdentity,
+      disconnectNotBotIdentity,
+      toggleAgeVerification,
       mirrorDigDataStore,
       updateFermionInDataStore: addFermionToDataStore,
       updateBosonInDataStore: addBosonToDataStore,
