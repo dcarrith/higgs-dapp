@@ -587,22 +587,6 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
             const viewEndpoint = (targetEndpoint === '/comfyui-api') ? '/comfyui-api' : (comfyUiEndpoint || 'http://quarky.higgs.global:8188');
             const imageUrl = `${viewEndpoint}/view?filename=${encodeURIComponent(outputImageName)}&subfolder=${encodeURIComponent(outputSubfolder)}&type=output`;
 
-            try {
-              const imgRes = await fetch(imageUrl);
-              if (imgRes.ok) {
-                const blob = await imgRes.blob();
-                const base64Data = await new Promise((resolve) => {
-                  const reader = new FileReader();
-                  reader.onloadend = () => resolve(reader.result);
-                  reader.readAsDataURL(blob);
-                });
-
-                return `Here is your generated image for: "${cleanPrompt}"\n\n![Generated Image](${base64Data})\n\n- @quarky`;
-              }
-            } catch (blobErr) {
-              console.warn('Failed to fetch generated image blob from ComfyUI, falling back to direct URL:', blobErr);
-            }
-
             return `Here is your generated image for: "${cleanPrompt}"\n\n![Generated Image](${imageUrl})\n\n- @quarky`;
           }
         }

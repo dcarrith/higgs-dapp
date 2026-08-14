@@ -124,7 +124,16 @@ export default function BosonFeed({ initialSlug = '' }) {
 
   // Dynamically extract initial bosons list from DIG DataStores if available
   const bosonsFeedStore = dataStores?.find(ds => ds.storeName === 'Bosons Feed Store');
-  const initialBosonsFromDig = bosonsFeedStore?.kvPairs?.payload ? JSON.parse(bosonsFeedStore.kvPairs.payload) : [];
+  let initialBosonsFromDig = [];
+  if (bosonsFeedStore?.kvPairs?.payload) {
+    try {
+      initialBosonsFromDig = typeof bosonsFeedStore.kvPairs.payload === 'string'
+        ? JSON.parse(bosonsFeedStore.kvPairs.payload)
+        : (Array.isArray(bosonsFeedStore.kvPairs.payload) ? bosonsFeedStore.kvPairs.payload : []);
+    } catch (e) {
+      initialBosonsFromDig = [];
+    }
+  }
 
   const [bosons, setBosons] = useState(initialBosonsFromDig.length > 0 ? initialBosonsFromDig : [
     {
@@ -184,12 +193,16 @@ export default function BosonFeed({ initialSlug = '' }) {
           );
 
           const repliesMap = new Map();
-          (existing.replies || []).forEach(r => repliesMap.set(r.id || r.text, r));
+          (existing.replies || []).forEach(r => {
+            const rKey = r.id || r.text;
+            if (rKey) repliesMap.set(rKey, r);
+          });
           
           repliesArr.forEach(r => {
             const replyKey = r.id || r.text;
+            if (!replyKey) return;
             const prevReply = repliesMap.get(replyKey);
-            if (!prevReply || (prevReply.isPending && !r.isPending)) {
+            if (!prevReply || (prevReply.isPending && !r.isPending) || (!prevReply.image && r.image)) {
               repliesMap.set(replyKey, r);
             }
           });
@@ -198,7 +211,7 @@ export default function BosonFeed({ initialSlug = '' }) {
           const hasCompletedAiReply = Array.from(repliesMap.values()).some(r => r.isAi && !r.isPending);
           if (!hasCompletedAiReply) {
             existingPendingReplies.forEach(p => {
-              if (!repliesMap.has(p.id)) {
+              if (p.id && !repliesMap.has(p.id)) {
                 repliesMap.set(p.id, p);
               }
             });
@@ -222,20 +235,29 @@ export default function BosonFeed({ initialSlug = '' }) {
     // 2. Process feed store and user sovereign stores
     const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
     if (feedStore?.kvPairs?.payload) {
-      try { processBosonList(JSON.parse(feedStore.kvPairs.payload), true); } catch (e) {}
+      try {
+        const parsed = typeof feedStore.kvPairs.payload === 'string' ? JSON.parse(feedStore.kvPairs.payload) : feedStore.kvPairs.payload;
+        processBosonList(parsed, true);
+      } catch (e) {}
     }
 
-    if (userStoreId) {
+    if (userStoreId && userStoreId !== 'https://data.higgs.global') {
       const userStore = stores?.find(ds => ds.storeId === userStoreId);
       if (userStore?.kvPairs?.payload) {
-        try { processBosonList(JSON.parse(userStore.kvPairs.payload), true); } catch (e) {}
+        try {
+          const parsed = typeof userStore.kvPairs.payload === 'string' ? JSON.parse(userStore.kvPairs.payload) : userStore.kvPairs.payload;
+          processBosonList(parsed, true);
+        } catch (e) {}
       }
     }
 
     if (Array.isArray(stores)) {
       stores.forEach(ds => {
         if (ds.kvPairs?.type === 'social_feed' && ds.storeName !== 'Bosons Feed Store' && ds.storeId !== userStoreId) {
-          try { processBosonList(JSON.parse(ds.kvPairs.payload), true); } catch (e) {}
+          try {
+            const parsed = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
+            processBosonList(parsed, true);
+          } catch (e) {}
         }
       });
     }
@@ -255,19 +277,55 @@ export default function BosonFeed({ initialSlug = '' }) {
     }
   }, [dataStores, userStoreId]);
 
-  // Image Upload Handler
+  // Image Upload Handler with client canvas downscaling to prevent quota issues
   const handleImageFileUpload = (e, isEdit = false) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (evt) => {
-      if (evt.target?.result) {
-        if (isEdit) {
-          setEditImage(evt.target.result);
-        } else {
-          setAttachedImage(evt.target.result);
-          setShowImageModal(false);
-        }
+      const rawData = evt.target?.result;
+      if (!rawData) return;
+
+      if (typeof Image !== 'undefined') {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1000;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            const optimizedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            if (isEdit) {
+              setEditImage(optimizedDataUrl);
+            } else {
+              setAttachedImage(optimizedDataUrl);
+              setShowImageModal(false);
+            }
+            return;
+          }
+          if (isEdit) setEditImage(rawData);
+          else { setAttachedImage(rawData); setShowImageModal(false); }
+        };
+        img.onerror = () => {
+          if (isEdit) setEditImage(rawData);
+          else { setAttachedImage(rawData); setShowImageModal(false); }
+        };
+        img.src = rawData;
+      } else {
+        if (isEdit) setEditImage(rawData);
+        else { setAttachedImage(rawData); setShowImageModal(false); }
       }
     };
     reader.readAsDataURL(file);

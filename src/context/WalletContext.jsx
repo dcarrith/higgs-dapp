@@ -1366,20 +1366,64 @@ export function WalletProvider({ children }) {
     }
   }, []);
 
+function safeSaveDataStoresToLocalStorage(stores) {
+  if (typeof window === 'undefined' || !Array.isArray(stores) || stores.length === 0) return;
+  try {
+    localStorage.setItem('higgs_dapp_datastores', JSON.stringify(stores));
+  } catch (e) {
+    console.warn('LocalStorage quota warning, sanitizing oversized data payloads...', e);
+    try {
+      const sanitized = stores.map(st => {
+        if (st.kvPairs?.payload && typeof st.kvPairs.payload === 'string' && st.kvPairs.payload.length > 200000) {
+          try {
+            const arr = JSON.parse(st.kvPairs.payload);
+            if (Array.isArray(arr)) {
+              const pruned = arr.map(item => {
+                let cleanedImage = item.image;
+                if (typeof cleanedImage === 'string' && cleanedImage.startsWith('data:') && cleanedImage.length > 100000) {
+                  cleanedImage = null;
+                }
+                let cleanedReplies = item.replies;
+                if (Array.isArray(cleanedReplies)) {
+                  cleanedReplies = cleanedReplies.map(r => {
+                    let rImg = r.image;
+                    if (typeof rImg === 'string' && rImg.startsWith('data:') && rImg.length > 100000) {
+                      rImg = null;
+                    }
+                    return { ...r, image: rImg };
+                  });
+                }
+                return { ...item, image: cleanedImage, replies: cleanedReplies };
+              });
+              return {
+                ...st,
+                kvPairs: {
+                  ...st.kvPairs,
+                  payload: JSON.stringify(pruned)
+                }
+              };
+            }
+          } catch (err) {}
+        }
+        return st;
+      });
+      localStorage.setItem('higgs_dapp_datastores', JSON.stringify(sanitized));
+    } catch (finalErr) {
+      console.error('Failed to save DIG datastores to localStorage:', finalErr);
+    }
+  }
+}
+
   // Save DIG DataStores to localStorage whenever dataStores state updates & broadcast cross-tab sync
   useEffect(() => {
     if (dataStores && dataStores.length > 0) {
-      try {
-        localStorage.setItem('higgs_dapp_datastores', JSON.stringify(dataStores));
-        if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
-          try {
-            const bc = new BroadcastChannel('higgs_dig_sync');
-            bc.postMessage({ type: 'DIG_DATASTORES_UPDATED', stores: dataStores });
-            bc.close();
-          } catch (e) {}
-        }
-      } catch (e) {
-        console.error('Failed to persist DIG datastores to localStorage:', e);
+      safeSaveDataStoresToLocalStorage(dataStores);
+      if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
+        try {
+          const bc = new BroadcastChannel('higgs_dig_sync');
+          bc.postMessage({ type: 'DIG_DATASTORES_UPDATED', stores: dataStores });
+          bc.close();
+        } catch (e) {}
       }
     }
   }, [dataStores]);
@@ -1647,13 +1691,7 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('higgs_dapp_datastores', JSON.stringify(nextStores));
-        } catch (e) {
-          console.error('Failed to sync DIG datastores to localStorage:', e);
-        }
-      }
+      safeSaveDataStoresToLocalStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1696,13 +1734,7 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('higgs_dapp_datastores', JSON.stringify(nextStores));
-        } catch (e) {
-          console.error('Failed to sync DIG datastores to localStorage:', e);
-        }
-      }
+      safeSaveDataStoresToLocalStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1740,13 +1772,7 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('higgs_dapp_datastores', JSON.stringify(nextStores));
-        } catch (e) {
-          console.error('Failed to sync DIG datastores to localStorage:', e);
-        }
-      }
+      safeSaveDataStoresToLocalStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1784,13 +1810,7 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('higgs_dapp_datastores', JSON.stringify(nextStores));
-        } catch (e) {
-          console.error('Failed to sync DIG datastores to localStorage:', e);
-        }
-      }
+      safeSaveDataStoresToLocalStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1836,13 +1856,7 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem('higgs_dapp_datastores', JSON.stringify(nextStores));
-        } catch (e) {
-          console.error('Failed to sync DIG datastores to localStorage:', e);
-        }
-      }
+      safeSaveDataStoresToLocalStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
