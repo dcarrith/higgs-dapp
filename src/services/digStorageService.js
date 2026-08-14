@@ -235,7 +235,7 @@ export function getBosonActivityTimestamp(boson) {
 
   let maxTime = 0;
 
-  // 1. Explicit numeric timestamps
+  // 1. Explicit numeric timestamps on the particle itself
   if (boson.updatedAtTimestamp && !isNaN(Number(boson.updatedAtTimestamp))) {
     maxTime = Math.max(maxTime, Number(boson.updatedAtTimestamp));
   }
@@ -246,37 +246,12 @@ export function getBosonActivityTimestamp(boson) {
     const parsed = Date.parse(boson.createdAt);
     if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
   }
-
-  // 2. Parse from numeric ID (e.g. boson_1723650200000)
-  if (boson.id && typeof boson.id === 'string') {
-    const idMatch = boson.id.match(/(\d{10,13})/);
-    if (idMatch) {
-      const idNum = Number(idMatch[1]);
-      const ts = idNum < 10000000000 ? idNum * 1000 : idNum;
-      maxTime = Math.max(maxTime, ts);
-    }
+  if (boson.editedAt) {
+    const parsed = Date.parse(boson.editedAt);
+    if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
   }
 
-  // 3. Parse relative timestamp strings if maxTime is still 0
-  if (maxTime === 0 && boson.timestamp && typeof boson.timestamp === 'string') {
-    const tsStr = boson.timestamp.toLowerCase().trim();
-    if (tsStr.includes('just now') || tsStr.includes('moments ago') || tsStr.includes('second')) {
-      maxTime = Math.max(maxTime, Date.now() - 5000);
-    } else {
-      const minMatch = tsStr.match(/(\d+)\s*(m|min|minute)/);
-      const hourMatch = tsStr.match(/(\d+)\s*(h|hr|hour)/);
-      const dayMatch = tsStr.match(/(\d+)\s*(d|day)/);
-      if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
-      else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
-      else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
-      else {
-        const parsed = Date.parse(boson.timestamp);
-        if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
-      }
-    }
-  }
-
-  // 4. Scan all replies for latest reply timestamp (to bump commented bosons to the top)
+  // 2. Scan all replies for latest reply timestamp (to bring commented bosons to the top)
   if (Array.isArray(boson.replies)) {
     for (const reply of boson.replies) {
       if (!reply) continue;
@@ -295,18 +270,34 @@ export function getBosonActivityTimestamp(boson) {
           maxTime = Math.max(maxTime, rTs);
         }
       }
-      if (reply.timestamp && typeof reply.timestamp === 'string') {
-        const rStr = reply.timestamp.toLowerCase().trim();
-        if (rStr.includes('just now') || rStr.includes('moments ago') || rStr.includes('second')) {
-          maxTime = Math.max(maxTime, Date.now() - 5000);
-        } else {
-          const minMatch = rStr.match(/(\d+)\s*(m|min|minute)/);
-          const hourMatch = rStr.match(/(\d+)\s*(h|hr|hour)/);
-          const dayMatch = rStr.match(/(\d+)\s*(d|day)/);
-          if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
-          else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
-          else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
-        }
+    }
+  }
+
+  // 3. Parse from numeric ID (e.g. boson_1723650200000)
+  if (maxTime === 0 && boson.id && typeof boson.id === 'string') {
+    const idMatch = boson.id.match(/(\d{10,13})/);
+    if (idMatch) {
+      const idNum = Number(idMatch[1]);
+      const ts = idNum < 10000000000 ? idNum * 1000 : idNum;
+      maxTime = Math.max(maxTime, ts);
+    }
+  }
+
+  // 4. Parse relative timestamp strings only if no explicit epoch timestamp exists
+  if (maxTime === 0 && boson.timestamp && typeof boson.timestamp === 'string') {
+    const tsStr = boson.timestamp.toLowerCase().trim();
+    if (tsStr.includes('just now') || tsStr.includes('moments ago') || tsStr.includes('second')) {
+      maxTime = Math.max(maxTime, Date.now() - 5000);
+    } else {
+      const minMatch = tsStr.match(/(\d+)\s*(m|min|minute)/);
+      const hourMatch = tsStr.match(/(\d+)\s*(h|hr|hour)/);
+      const dayMatch = tsStr.match(/(\d+)\s*(d|day)/);
+      if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
+      else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
+      else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
+      else {
+        const parsed = Date.parse(boson.timestamp);
+        if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
       }
     }
   }

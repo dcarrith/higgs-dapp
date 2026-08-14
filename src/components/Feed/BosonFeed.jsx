@@ -237,12 +237,17 @@ export default function BosonFeed({ initialSlug = '' }) {
         if (result.status === 'completed') {
           removeActiveQuarkyJob(promptId);
 
+          const replyNowIso = new Date().toISOString();
+          const replyNowTs = Date.now();
+
           const quarkyReply = {
-            id: `reply_quarky_${Date.now()}`,
+            id: `reply_quarky_${replyNowTs}`,
             author: 'did:chia:quarky_ai_halo',
             authorName: '@quarky',
             text: result.replyMarkdown,
             timestamp: 'Just now',
+            createdAt: replyNowIso,
+            createdAtTimestamp: replyNowTs,
             isAi: true,
             image: result.imageUrl
           };
@@ -253,6 +258,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                 const cleanReplies = (b.replies || []).filter(r => !r.isPending && r.text !== '@quarky is thinking...');
                 const updated = {
                   ...b,
+                  updatedAtTimestamp: replyNowTs,
                   image: b.image || result.imageUrl,
                   replies: [...cleanReplies, quarkyReply]
                 };
@@ -263,7 +269,7 @@ export default function BosonFeed({ initialSlug = '' }) {
               }
               return b;
             });
-            return nextList;
+            return nextList.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
           });
           break;
         } else if (result.status === 'error') {
@@ -459,17 +465,23 @@ export default function BosonFeed({ initialSlug = '' }) {
           const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
           const generatedImgUrl = imgMatch ? imgMatch[1] : null;
 
+          const replyNowIso = new Date().toISOString();
+          const replyNowTs = Date.now();
+
           const quarkyReply = {
-            id: `reply_quarky_${Date.now()}`,
+            id: `reply_quarky_${replyNowTs}`,
             author: 'did:chia:quarky_ai_halo',
             authorName: '@quarky',
             text: quarkyReplyText,
             timestamp: 'Just now',
+            createdAt: replyNowIso,
+            createdAtTimestamp: replyNowTs,
             isAi: true,
             image: generatedImgUrl
           };
           const targetPersisted = {
             ...newBoson,
+            updatedAtTimestamp: replyNowTs,
             image: newBoson.image || generatedImgUrl,
             replies: [quarkyReply]
           };
@@ -480,13 +492,14 @@ export default function BosonFeed({ initialSlug = '' }) {
                 const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
                 return { 
                   ...b, 
+                  updatedAtTimestamp: replyNowTs,
                   image: b.image || generatedImgUrl,
                   replies: [...cleanReplies, quarkyReply] 
                 };
               }
               return b;
             });
-            return nextList;
+            return nextList.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
           });
 
           if (typeof addBosonToDataStore === 'function') {
@@ -627,17 +640,23 @@ export default function BosonFeed({ initialSlug = '' }) {
         const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
         const generatedImgUrl = imgMatch ? imgMatch[1] : null;
 
+        const replyNowIso = new Date().toISOString();
+        const replyNowTs = Date.now();
+
         const quarkyReply = {
-          id: `reply_quarky_${Date.now()}`,
+          id: `reply_quarky_${replyNowTs}`,
           author: 'did:chia:quarky_ai_halo',
           authorName: '@quarky',
           text: quarkyReplyText,
           timestamp: 'Just now',
+          createdAt: replyNowIso,
+          createdAtTimestamp: replyNowTs,
           isAi: true,
           image: generatedImgUrl
         };
         const targetPersisted = {
           ...updated,
+          updatedAtTimestamp: replyNowTs,
           replies: [...(updated.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending), quarkyReply]
         };
 
@@ -647,12 +666,13 @@ export default function BosonFeed({ initialSlug = '' }) {
               const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
               return { 
                 ...b, 
+                updatedAtTimestamp: replyNowTs,
                 replies: [...cleanReplies, quarkyReply] 
               };
             }
             return b;
           });
-          return nextList;
+          return nextList.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
         });
 
         if (typeof addBosonToDataStore === 'function') {
