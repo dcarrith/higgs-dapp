@@ -1,0 +1,256 @@
+/**
+ * DIG DataStore Dual-Layer Storage Service
+ * Provides robust dual-layer persistence (synchronous LocalStorage + asynchronous IndexedDB)
+ * with automated quota management, payload sanitization, and deep particle & reply reconciliation.
+ */
+
+const LOCALSTORAGE_KEY = 'higgs_dapp_datastores';
+const IDB_NAME = 'higgs_dig_idb';
+const IDB_VERSION = 1;
+const IDB_STORE_NAME = 'datastores';
+
+/**
+ * Opens the DIG IndexedDB instance
+ */
+function openDigIndexedDb() {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined' || !('indexedDB' in window)) {
+      return resolve(null);
+    }
+    try {
+      const request = window.indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = (event) => {
+        const db = event.target.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+          db.createObjectStore(IDB_STORE_NAME, { keyPath: 'storeId' });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Sanitizes a single Boson particle to ensure valid structure and strip transient pending states
+ */
+export function sanitizeBoson(boson) {
+  if (!boson || typeof boson !== 'object') return boson;
+  const cleanReplies = Array.isArray(boson.replies)
+    ? boson.replies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'))
+    : [];
+  return {
+    ...boson,
+    replies: cleanReplies
+  };
+}
+
+/**
+ * Deep merges two lists of Boson particles, preserving all unique completed replies and highest counts
+ */
+export function mergeBosonLists(baseList = [], incomingList = [], retainPendingFromBase = false) {
+  const map = new Map();
+
+  const processList = (list, isBase) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || (!item.id && !item.content && !item.text)) continue;
+      const key = String(item.id || item.content || item.text || '').toLowerCase();
+      const existing = map.get(key);
+
+      const itemReplies = Array.isArray(item.replies) ? [...item.replies] : [];
+      const cleanReplies = itemReplies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'));
+
+      if (!existing) {
+        map.set(key, {
+          ...item,
+          replies: isBase && retainPendingFromBase ? itemReplies : cleanReplies
+        });
+      } else {
+        const repliesMap = new Map();
+        (existing.replies || []).forEach(r => {
+          const rKey = r.id || r.text;
+          if (rKey) repliesMap.set(rKey, r);
+        });
+
+        cleanReplies.forEach(r => {
+          const rKey = r.id || r.text;
+          if (!rKey) return;
+          const prev = repliesMap.get(rKey);
+          if (!prev || (prev.isPending && !r.isPending) || (!prev.image && r.image)) {
+            repliesMap.set(rKey, r);
+          }
+        });
+
+        // Retain pending replies only if no completed AI reply exists
+        if (retainPendingFromBase) {
+          const hasCompletedAiReply = Array.from(repliesMap.values()).some(r => r.isAi && !r.isPending);
+          if (!hasCompletedAiReply) {
+            (existing.replies || []).filter(r => r.isPending).forEach(p => {
+              if (p.id && !repliesMap.has(p.id)) {
+                repliesMap.set(p.id, p);
+              }
+            });
+          }
+        }
+
+        const bestImage = (item.image && String(item.image).trim() !== '') ? item.image : existing.image;
+
+        map.set(key, {
+          ...existing,
+          ...item,
+          image: bestImage,
+          likes: Math.max(existing.likes || 0, item.likes || 0),
+          entangles: Math.max(existing.entangles || 0, item.entangles || 0),
+          replies: Array.from(repliesMap.values())
+        });
+      }
+    }
+  };
+
+  processList(baseList, true);
+  processList(incomingList, false);
+
+  return Array.from(map.values());
+}
+
+/**
+ * Sanitizes DataStore payloads to fit safely within browser LocalStorage limits
+ */
+export function sanitizeDataStoresForLocalStorage(stores) {
+  if (!Array.isArray(stores)) return [];
+  return stores.map(store => {
+    if (!store || !store.kvPairs) return store;
+    let payload = store.kvPairs.payload;
+    if (typeof payload === 'string') {
+      try {
+        payload = JSON.parse(payload);
+      } catch (e) {
+        return store;
+      }
+    }
+
+    if (Array.isArray(payload)) {
+      const sanitizedPayload = payload.map(item => {
+        if (!item || typeof item !== 'object') return item;
+        let image = item.image;
+        // If image is a massive uncompressed data URL (> 80KB), omit it from LocalStorage copy
+        if (typeof image === 'string' && image.startsWith('data:') && image.length > 80000) {
+          image = null;
+        }
+
+        let replies = Array.isArray(item.replies) ? item.replies.map(r => {
+          let rImage = r.image;
+          if (typeof rImage === 'string' && rImage.startsWith('data:') && rImage.length > 80000) {
+            rImage = null;
+          }
+          return { ...r, image: rImage };
+        }) : [];
+
+        return {
+          ...item,
+          image,
+          replies: replies.filter(r => !r.isPending && r.text !== '@quarky is thinking...')
+        };
+      });
+
+      return {
+        ...store,
+        kvPairs: {
+          ...store.kvPairs,
+          payload: JSON.stringify(sanitizedPayload)
+        }
+      };
+    }
+
+    return store;
+  });
+}
+
+/**
+ * Synchronously writes stores to LocalStorage with fallback quota cleaning,
+ * and asynchronously saves full stores to IndexedDB.
+ */
+export function saveStoresToPersistentStorage(stores) {
+  if (typeof window === 'undefined' || !Array.isArray(stores) || stores.length === 0) return;
+
+  // 1. LocalStorage Synchronous Save with Quota Protection
+  const sanitized = sanitizeDataStoresForLocalStorage(stores);
+  try {
+    localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(sanitized));
+  } catch (e) {
+    console.warn('[DIG Storage] LocalStorage write failed, purging stale caches...', e);
+    try {
+      // Clear non-essential large keys
+      localStorage.removeItem('last_quarky_image');
+      localStorage.removeItem('quarky_ai_queue');
+      localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(sanitized));
+    } catch (retryErr) {
+      console.error('[DIG Storage] LocalStorage critically full:', retryErr);
+    }
+  }
+
+  // 2. IndexedDB Asynchronous Persistent Save (Unlimited Capacity)
+  openDigIndexedDb().then(db => {
+    if (!db) return;
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      const objectStore = tx.objectStore(IDB_STORE_NAME);
+      stores.forEach(store => {
+        if (store && store.storeId) {
+          objectStore.put(store);
+        }
+      });
+    } catch (idbErr) {
+      console.warn('[DIG Storage] IndexedDB write failed:', idbErr);
+    }
+  }).catch(() => {});
+}
+
+/**
+ * Loads stores synchronously from LocalStorage
+ */
+export function loadStoresFromLocalStorage() {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(LOCALSTORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.error('[DIG Storage] Error reading LocalStorage:', e);
+  }
+  return null;
+}
+
+/**
+ * Loads stores asynchronously from IndexedDB
+ */
+export async function loadStoresFromIndexedDb() {
+  const db = await openDigIndexedDb();
+  if (!db) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      const objectStore = tx.objectStore(IDB_STORE_NAME);
+      const req = objectStore.getAll();
+      req.onsuccess = () => {
+        const results = req.result;
+        if (Array.isArray(results) && results.length > 0) {
+          resolve(results);
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => resolve(null);
+    } catch (e) {
+      resolve(null);
+    }
+  });
+}

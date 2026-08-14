@@ -275,5 +275,66 @@ describe('BosonFeed Component', () => {
 
     vi.restoreAllMocks();
   });
+
+  it('persists Quarky AI replies when emitting a particle with an attached image', async () => {
+    vi.spyOn(QuarkyServiceModule, 'queryQuarkyFactCheck').mockResolvedValue(
+      '![Quarky Generated Hologram](http://quarky.higgs.global:8188/view?filename=hologram.png)\nRendered quantum hologram! - @quarky'
+    );
+
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123456' })
+    );
+
+    const { unmount } = render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    // Open image modal and set image URL
+    const openImgBtn = screen.getByRole('button', { name: /Attach Image/i });
+    fireEvent.click(openImgBtn);
+
+    const imgInput = screen.getByPlaceholderText(/example\.com/i);
+    fireEvent.change(imgInput, { target: { value: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe' } });
+    const attachBtn = screen.getByRole('button', { name: /Attach Image URL/i });
+    fireEvent.click(attachBtn);
+
+    const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
+    fireEvent.change(textarea, { target: { value: '@quarky convert this image to a quantum hologram' } });
+
+    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    await act(async () => {
+      fireEvent.click(submitBtn);
+      await new Promise(r => setTimeout(r, 200));
+    });
+
+    expect(screen.getByText(/@quarky convert this image to a quantum hologram/i)).toBeInTheDocument();
+
+    // Remount to simulate full page refresh
+    unmount();
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    const refreshedCard = screen.getByText(/@quarky convert this image to a quantum hologram/i).closest('.holographic-panel');
+    expect(within(refreshedCard).queryByText(/0 Replies/i)).not.toBeInTheDocument();
+    expect(within(refreshedCard).getByText(/1 Replies/i)).toBeInTheDocument();
+    expect(screen.getByText(/Rendered quantum hologram! - @quarky/i)).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
 });
 

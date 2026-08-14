@@ -9,6 +9,7 @@ import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
+import { mergeBosonLists } from '../../services/digStorageService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -166,78 +167,14 @@ export default function BosonFeed({ initialSlug = '' }) {
     }
   ]);
 
-  const loadMergedBosonsFromDig = (stores, initialSeedFallback = []) => {
-    const map = new Map();
+  const loadMergedBosonsFromDig = (stores) => {
+    let combinedPersistentBosons = [];
 
-    const processBosonList = (list, isPersistentSource = false) => {
-      if (!Array.isArray(list)) return;
-      for (const b of list) {
-        if (!b || (!b.content && !b.text)) continue;
-        const key = (b.id || b.content || b.text || '').toLowerCase();
-        const existing = map.get(key);
-        
-        let repliesArr = Array.isArray(b.replies) ? [...b.replies] : [];
-        if (isPersistentSource) {
-          repliesArr = repliesArr.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'));
-        }
-
-        if (!existing) {
-          map.set(key, { ...b, replies: repliesArr });
-        } else {
-          // Favor valid generated image URL over null/empty values
-          const bestImage = (b.image && b.image.trim() !== '') ? b.image : existing.image;
-
-          // Preserve any active pending replies currently in memory
-          const existingPendingReplies = (existing.replies || []).filter(r => 
-            r.isPending || r.text === '@quarky is thinking...' || String(r.id || '').startsWith('pending_')
-          );
-
-          const repliesMap = new Map();
-          (existing.replies || []).forEach(r => {
-            const rKey = r.id || r.text;
-            if (rKey) repliesMap.set(rKey, r);
-          });
-          
-          repliesArr.forEach(r => {
-            const replyKey = r.id || r.text;
-            if (!replyKey) return;
-            const prevReply = repliesMap.get(replyKey);
-            if (!prevReply || (prevReply.isPending && !r.isPending) || (!prevReply.image && r.image)) {
-              repliesMap.set(replyKey, r);
-            }
-          });
-
-          // Ensure in-memory pending replies are retained only if no completed AI reply exists
-          const hasCompletedAiReply = Array.from(repliesMap.values()).some(r => r.isAi && !r.isPending);
-          if (!hasCompletedAiReply) {
-            existingPendingReplies.forEach(p => {
-              if (p.id && !repliesMap.has(p.id)) {
-                repliesMap.set(p.id, p);
-              }
-            });
-          }
-
-          map.set(key, {
-            ...existing,
-            ...b,
-            image: bestImage,
-            likes: Math.max(existing.likes || 0, b.likes || 0),
-            entangles: Math.max(existing.entangles || 0, b.entangles || 0),
-            replies: Array.from(repliesMap.values())
-          });
-        }
-      }
-    };
-
-    // 1. Process base fallback seed FIRST so persistent sources override defaults
-    processBosonList(initialSeedFallback, true);
-
-    // 2. Process feed store and user sovereign stores
     const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
     if (feedStore?.kvPairs?.payload) {
       try {
         const parsed = typeof feedStore.kvPairs.payload === 'string' ? JSON.parse(feedStore.kvPairs.payload) : feedStore.kvPairs.payload;
-        processBosonList(parsed, true);
+        if (Array.isArray(parsed)) combinedPersistentBosons = mergeBosonLists(combinedPersistentBosons, parsed, false);
       } catch (e) {}
     }
 
@@ -246,7 +183,7 @@ export default function BosonFeed({ initialSlug = '' }) {
       if (userStore?.kvPairs?.payload) {
         try {
           const parsed = typeof userStore.kvPairs.payload === 'string' ? JSON.parse(userStore.kvPairs.payload) : userStore.kvPairs.payload;
-          processBosonList(parsed, true);
+          if (Array.isArray(parsed)) combinedPersistentBosons = mergeBosonLists(combinedPersistentBosons, parsed, false);
         } catch (e) {}
       }
     }
@@ -256,23 +193,19 @@ export default function BosonFeed({ initialSlug = '' }) {
         if (ds.kvPairs?.type === 'social_feed' && ds.storeName !== 'Bosons Feed Store' && ds.storeId !== userStoreId) {
           try {
             const parsed = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
-            processBosonList(parsed, true);
+            if (Array.isArray(parsed)) combinedPersistentBosons = mergeBosonLists(combinedPersistentBosons, parsed, false);
           } catch (e) {}
         }
       });
     }
 
-    // 3. Process active in-memory bosons LAST to retain active pending state
-    if (Array.isArray(bosons) && bosons.length > 0) {
-      processBosonList(bosons, false);
-    }
-
-    return Array.from(map.values());
+    // Merge persistent bosons with current active in-memory bosons (preserving pending thinking states)
+    return mergeBosonLists(bosons, combinedPersistentBosons, true);
   };
 
   useEffect(() => {
     if (dataStores && dataStores.length > 0) {
-      const merged = loadMergedBosonsFromDig(dataStores, initialBosonsFromDig);
+      const merged = loadMergedBosonsFromDig(dataStores);
       setBosons(merged);
     }
   }, [dataStores, userStoreId]);

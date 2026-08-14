@@ -3,6 +3,13 @@ import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../servi
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay } from '../services/digNetworkService';
 import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
+import {
+  sanitizeBoson,
+  mergeBosonLists,
+  saveStoresToPersistentStorage,
+  loadStoresFromLocalStorage,
+  loadStoresFromIndexedDb
+} from '../services/digStorageService';
 
 const WalletContext = createContext();
 
@@ -1087,20 +1094,11 @@ export function WalletProvider({ children }) {
     }
   }, [balances]);
 
-  // Seeded DIG DataStores Master State (lazy initialized from localStorage if available)
+  // Seeded DIG DataStores Master State (lazy initialized from LocalStorage if available)
   const [dataStores, setDataStores] = useState(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const savedStores = localStorage.getItem('higgs_dapp_datastores');
-        if (savedStores) {
-          const parsedStores = JSON.parse(savedStores);
-          if (parsedStores && Array.isArray(parsedStores) && parsedStores.length > 0) {
-            return parsedStores;
-          }
-        }
-      } catch (e) {
-        console.error(e);
-      }
+    const saved = loadStoresFromLocalStorage();
+    if (saved && Array.isArray(saved) && saved.length > 0) {
+      return saved;
     }
     return [
       createDataLayerStore('Bosons Feed Store', {
@@ -1366,58 +1364,30 @@ export function WalletProvider({ children }) {
     }
   }, []);
 
-function safeSaveDataStoresToLocalStorage(stores) {
-  if (typeof window === 'undefined' || !Array.isArray(stores) || stores.length === 0) return;
-  try {
-    localStorage.setItem('higgs_dapp_datastores', JSON.stringify(stores));
-  } catch (e) {
-    console.warn('LocalStorage quota warning, sanitizing oversized data payloads...', e);
-    try {
-      const sanitized = stores.map(st => {
-        if (st.kvPairs?.payload && typeof st.kvPairs.payload === 'string' && st.kvPairs.payload.length > 200000) {
-          try {
-            const arr = JSON.parse(st.kvPairs.payload);
-            if (Array.isArray(arr)) {
-              const pruned = arr.map(item => {
-                let cleanedImage = item.image;
-                if (typeof cleanedImage === 'string' && cleanedImage.startsWith('data:') && cleanedImage.length > 100000) {
-                  cleanedImage = null;
-                }
-                let cleanedReplies = item.replies;
-                if (Array.isArray(cleanedReplies)) {
-                  cleanedReplies = cleanedReplies.map(r => {
-                    let rImg = r.image;
-                    if (typeof rImg === 'string' && rImg.startsWith('data:') && rImg.length > 100000) {
-                      rImg = null;
-                    }
-                    return { ...r, image: rImg };
-                  });
-                }
-                return { ...item, image: cleanedImage, replies: cleanedReplies };
-              });
-              return {
-                ...st,
-                kvPairs: {
-                  ...st.kvPairs,
-                  payload: JSON.stringify(pruned)
-                }
-              };
+  // Synchronize IndexedDB backup on initial startup if IndexedDB has more data
+  useEffect(() => {
+    loadStoresFromIndexedDb().then(idbStores => {
+      if (idbStores && Array.isArray(idbStores) && idbStores.length > 0) {
+        setDataStores(prev => {
+          let hasNewer = false;
+          const merged = prev.map(localStore => {
+            const idbStore = idbStores.find(s => s.storeId === localStore.storeId || s.storeName === localStore.storeName);
+            if (idbStore && idbStore.kvPairs?.payload && (!localStore.kvPairs?.payload || idbStore.kvPairs.payload.length > localStore.kvPairs.payload.length)) {
+              hasNewer = true;
+              return { ...localStore, ...idbStore };
             }
-          } catch (err) {}
-        }
-        return st;
-      });
-      localStorage.setItem('higgs_dapp_datastores', JSON.stringify(sanitized));
-    } catch (finalErr) {
-      console.error('Failed to save DIG datastores to localStorage:', finalErr);
-    }
-  }
-}
+            return localStore;
+          });
+          return hasNewer ? merged : prev;
+        });
+      }
+    }).catch(() => {});
+  }, []);
 
-  // Save DIG DataStores to localStorage whenever dataStores state updates & broadcast cross-tab sync
+  // Save DIG DataStores to LocalStorage & IndexedDB whenever dataStores state updates & broadcast cross-tab sync
   useEffect(() => {
     if (dataStores && dataStores.length > 0) {
-      safeSaveDataStoresToLocalStorage(dataStores);
+      saveStoresToPersistentStorage(dataStores);
       if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
         try {
           const bc = new BroadcastChannel('higgs_dig_sync');
@@ -1624,7 +1594,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
 
   // Helper method to write or update a Boson particle in DIG Bosons Feed Store & Sovereign DataStore
   const addBosonToDataStore = (boson) => {
-    const cleanBoson = sanitizeBosonForDataStore(boson);
+    const cleanBoson = sanitizeBoson(boson);
     setDataStores(prev => {
       const updatedStoresList = [];
       const nextStores = prev.map(ds => {
@@ -1639,40 +1609,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
           }
           if (!Array.isArray(rawPayload)) rawPayload = INITIAL_BOSONS_SEED;
 
-          const currentPayload = rawPayload.map(sanitizeBosonForDataStore);
-          const exists = currentPayload.some(b => b.id === cleanBoson.id || (cleanBoson.content && b.content === cleanBoson.content));
-
-          let updatedPayload;
-          if (exists) {
-            updatedPayload = currentPayload.map(b => {
-              if (b.id === cleanBoson.id || (cleanBoson.content && b.content === cleanBoson.content)) {
-                // Merge existing replies and incoming replies cleanly
-                const repliesMap = new Map();
-                (b.replies || []).forEach(r => {
-                  const rKey = r.id || r.text;
-                  if (rKey) repliesMap.set(rKey, r);
-                });
-                (cleanBoson.replies || []).forEach(r => {
-                  const rKey = r.id || r.text;
-                  if (rKey) repliesMap.set(rKey, r);
-                });
-
-                const mergedReplies = Array.from(repliesMap.values()).filter(r => 
-                  !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_')
-                );
-
-                return {
-                  ...b,
-                  ...cleanBoson,
-                  image: cleanBoson.image || b.image,
-                  replies: mergedReplies
-                };
-              }
-              return b;
-            });
-          } else {
-            updatedPayload = [cleanBoson, ...currentPayload];
-          }
+          const updatedPayload = mergeBosonLists(rawPayload, [cleanBoson], false);
 
           const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
           const updatedStore = {
@@ -1691,7 +1628,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
         return ds;
       });
 
-      safeSaveDataStoresToLocalStorage(nextStores);
+      saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1734,7 +1671,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
         return ds;
       });
 
-      safeSaveDataStoresToLocalStorage(nextStores);
+      saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1772,7 +1709,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
         return ds;
       });
 
-      safeSaveDataStoresToLocalStorage(nextStores);
+      saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1810,7 +1747,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
         return ds;
       });
 
-      safeSaveDataStoresToLocalStorage(nextStores);
+      saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
@@ -1856,7 +1793,7 @@ function safeSaveDataStoresToLocalStorage(stores) {
         return ds;
       });
 
-      safeSaveDataStoresToLocalStorage(nextStores);
+      saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
         pushDataStoreUpdate(st).catch(() => {});
