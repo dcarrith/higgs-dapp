@@ -1384,73 +1384,6 @@ export function WalletProvider({ children }) {
     }
   }, [dataStores]);
 
-  // Real-time Multi-Tab & Cross-Window DIG DataStore Synchronization Listener
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    let broadcastChannel;
-    if (typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
-      try {
-        broadcastChannel = new BroadcastChannel('higgs_dig_sync');
-        broadcastChannel.onmessage = (event) => {
-          if (event.data?.type === 'DIG_DATASTORES_UPDATED' && Array.isArray(event.data.stores) && event.data.stores.length > 0) {
-            setDataStores(prev => {
-              if (JSON.stringify(prev) === JSON.stringify(event.data.stores)) return prev;
-              return event.data.stores;
-            });
-          }
-        };
-      } catch (e) {}
-    }
-
-    const handleStorageEvent = (e) => {
-      if (e.key === 'higgs_dapp_datastores' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setDataStores(prev => {
-              if (JSON.stringify(prev) === JSON.stringify(parsed)) return prev;
-              return parsed;
-            });
-          }
-        } catch (err) {}
-      }
-    };
-
-    window.addEventListener('storage', handleStorageEvent);
-
-    // Periodic 3-Second DIG Network Relay Sync Timer
-    const syncInterval = setInterval(async () => {
-      try {
-        const remote = await fetchRemoteDataStores();
-        if (remote && Array.isArray(remote) && remote.length > 0) {
-          setDataStores(prev => {
-            const mergedMap = new Map();
-            (prev || []).forEach(ds => mergedMap.set(ds.storeId || ds.storeName, ds));
-            remote.forEach(ds => {
-              if (ds && (ds.storeId || ds.storeName)) {
-                const key = ds.storeId || ds.storeName;
-                const existing = mergedMap.get(key);
-                if (!existing || (ds.lastSynced || 0) > (existing.lastSynced || 0)) {
-                  mergedMap.set(key, ds);
-                }
-              }
-            });
-            const merged = Array.from(mergedMap.values());
-            if (JSON.stringify(prev) === JSON.stringify(merged)) return prev;
-            return merged;
-          });
-        }
-      } catch (e) {}
-    }, 3000);
-
-    return () => {
-      window.removeEventListener('storage', handleStorageEvent);
-      clearInterval(syncInterval);
-      if (broadcastChannel) broadcastChannel.close();
-    };
-  }, []);
-
   const updateProfile = (newProfileData) => {
     const officialHandle = getXcHandleForAddress(address || did);
 
@@ -1648,16 +1581,55 @@ export function WalletProvider({ children }) {
   // Helper method to write or update a Boson particle in DIG Bosons Feed Store & Sovereign DataStore
   const addBosonToDataStore = (boson) => {
     const cleanBoson = sanitizeBosonForDataStore(boson);
-    let updatedStores = [];
     setDataStores(prev => {
+      const updatedStoresList = [];
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Bosons Feed Store' || (userStoreId && ds.storeId === userStoreId)) {
-          const rawPayload = ds.kvPairs?.payload ? JSON.parse(ds.kvPairs.payload) : INITIAL_BOSONS_SEED;
-          const currentPayload = Array.isArray(rawPayload) ? rawPayload.map(sanitizeBosonForDataStore) : INITIAL_BOSONS_SEED;
-          const exists = currentPayload.some(b => b.id === cleanBoson.id || b.content === cleanBoson.content);
-          const updatedPayload = exists
-            ? currentPayload.map(b => (b.id === cleanBoson.id || b.content === cleanBoson.content) ? { ...b, ...cleanBoson } : b)
-            : [cleanBoson, ...currentPayload];
+          let rawPayload = INITIAL_BOSONS_SEED;
+          if (ds.kvPairs?.payload) {
+            try {
+              rawPayload = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
+            } catch (e) {
+              rawPayload = INITIAL_BOSONS_SEED;
+            }
+          }
+          if (!Array.isArray(rawPayload)) rawPayload = INITIAL_BOSONS_SEED;
+
+          const currentPayload = rawPayload.map(sanitizeBosonForDataStore);
+          const exists = currentPayload.some(b => b.id === cleanBoson.id || (cleanBoson.content && b.content === cleanBoson.content));
+
+          let updatedPayload;
+          if (exists) {
+            updatedPayload = currentPayload.map(b => {
+              if (b.id === cleanBoson.id || (cleanBoson.content && b.content === cleanBoson.content)) {
+                // Merge existing replies and incoming replies cleanly
+                const repliesMap = new Map();
+                (b.replies || []).forEach(r => {
+                  const rKey = r.id || r.text;
+                  if (rKey) repliesMap.set(rKey, r);
+                });
+                (cleanBoson.replies || []).forEach(r => {
+                  const rKey = r.id || r.text;
+                  if (rKey) repliesMap.set(rKey, r);
+                });
+
+                const mergedReplies = Array.from(repliesMap.values()).filter(r => 
+                  !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_')
+                );
+
+                return {
+                  ...b,
+                  ...cleanBoson,
+                  image: cleanBoson.image || b.image,
+                  replies: mergedReplies
+                };
+              }
+              return b;
+            });
+          } else {
+            updatedPayload = [cleanBoson, ...currentPayload];
+          }
+
           const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
           const updatedStore = {
             ...ds,
@@ -1669,7 +1641,7 @@ export function WalletProvider({ children }) {
               payload: JSON.stringify(updatedPayload)
             }
           };
-          updatedStores.push(updatedStore);
+          updatedStoresList.push(updatedStore);
           return updatedStore;
         }
         return ds;
@@ -1683,18 +1655,18 @@ export function WalletProvider({ children }) {
         }
       }
 
-      return nextStores;
-    });
+      updatedStoresList.forEach(st => {
+        pushDataStoreUpdate(st).catch(() => {});
+      });
 
-    updatedStores.forEach(st => {
-      pushDataStoreUpdate(st).catch(() => {});
+      return nextStores;
     });
   };
 
   // Helper method to remove a Boson particle from DIG Bosons Feed Store & Sovereign DataStore
   const deleteBosonFromDataStore = (bosonId) => {
-    let updatedStores = [];
     setDataStores(prev => {
+      const updatedStoresList = [];
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Bosons Feed Store' || (userStoreId && ds.storeId === userStoreId)) {
           let currentPayload = INITIAL_BOSONS_SEED;
@@ -1711,13 +1683,14 @@ export function WalletProvider({ children }) {
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
+            lastSynced: Date.now(),
             kvPairs: {
               ...ds.kvPairs,
               records_count: String(updatedPayload.length),
               payload: JSON.stringify(updatedPayload)
             }
           };
-          updatedStores.push(updatedStore);
+          updatedStoresList.push(updatedStore);
           return updatedStore;
         }
         return ds;
@@ -1731,18 +1704,18 @@ export function WalletProvider({ children }) {
         }
       }
 
-      return nextStores;
-    });
+      updatedStoresList.forEach(st => {
+        pushDataStoreUpdate(st).catch(() => {});
+      });
 
-    updatedStores.forEach(st => {
-      pushDataStoreUpdate(st).catch(() => {});
+      return nextStores;
     });
   };
 
   // Helper method to write or update a Group in DIG Quantum Groups & DAO Registry & Sovereign DataStore
   const addGroupToDataStore = (group) => {
-    let updatedStores = [];
     setDataStores(prev => {
+      const updatedStoresList = [];
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Quantum Groups & DAO Registry' || (userStoreId && ds.storeId === userStoreId)) {
           const currentPayload = ds.kvPairs?.payload ? JSON.parse(ds.kvPairs.payload) : INITIAL_GROUPS_SEED;
@@ -1754,13 +1727,14 @@ export function WalletProvider({ children }) {
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
+            lastSynced: Date.now(),
             kvPairs: {
               ...ds.kvPairs,
               records_count: String(updatedPayload.length),
               payload: JSON.stringify(updatedPayload)
             }
           };
-          updatedStores.push(updatedStore);
+          updatedStoresList.push(updatedStore);
           return updatedStore;
         }
         return ds;
@@ -1774,18 +1748,18 @@ export function WalletProvider({ children }) {
         }
       }
 
-      return nextStores;
-    });
+      updatedStoresList.forEach(st => {
+        pushDataStoreUpdate(st).catch(() => {});
+      });
 
-    updatedStores.forEach(st => {
-      pushDataStoreUpdate(st).catch(() => {});
+      return nextStores;
     });
   };
 
   // Helper method to write or update a Fermion paper in DIG Fermions Scientific Library & Sovereign DataStore
   const addFermionToDataStore = (fermion) => {
-    let updatedStores = [];
     setDataStores(prev => {
+      const updatedStoresList = [];
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Fermions Scientific Library' || (userStoreId && ds.storeId === userStoreId)) {
           const currentPayload = ds.kvPairs?.payload ? JSON.parse(ds.kvPairs.payload) : INITIAL_FERMIONS_SEED;
@@ -1797,13 +1771,14 @@ export function WalletProvider({ children }) {
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
+            lastSynced: Date.now(),
             kvPairs: {
               ...ds.kvPairs,
               records_count: String(updatedPayload.length),
               payload: JSON.stringify(updatedPayload)
             }
           };
-          updatedStores.push(updatedStore);
+          updatedStoresList.push(updatedStore);
           return updatedStore;
         }
         return ds;
@@ -1817,18 +1792,18 @@ export function WalletProvider({ children }) {
         }
       }
 
-      return nextStores;
-    });
+      updatedStoresList.forEach(st => {
+        pushDataStoreUpdate(st).catch(() => {});
+      });
 
-    updatedStores.forEach(st => {
-      pushDataStoreUpdate(st).catch(() => {});
+      return nextStores;
     });
   };
 
   // Helper method to write or update an NFT Offer in DIG Higgs NFT Provenance Ledger & Sovereign DataStore
   const addNftOfferToDataStore = (offer) => {
-    let updatedStores = [];
     setDataStores(prev => {
+      const updatedStoresList = [];
       const nextStores = prev.map(ds => {
         if (ds.storeName === 'Higgs NFT Provenance Ledger' || (userStoreId && ds.storeId === userStoreId)) {
           let currentPayload = balances.nfts || [];
@@ -1855,7 +1830,7 @@ export function WalletProvider({ children }) {
               payload: JSON.stringify(updatedPayload)
             }
           };
-          updatedStores.push(updatedStore);
+          updatedStoresList.push(updatedStore);
           return updatedStore;
         }
         return ds;
@@ -1869,11 +1844,11 @@ export function WalletProvider({ children }) {
         }
       }
 
-      return nextStores;
-    });
+      updatedStoresList.forEach(st => {
+        pushDataStoreUpdate(st).catch(() => {});
+      });
 
-    updatedStores.forEach(st => {
-      pushDataStoreUpdate(st).catch(() => {});
+      return nextStores;
     });
   };
 

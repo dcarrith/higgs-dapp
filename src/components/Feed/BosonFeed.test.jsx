@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 import BosonFeed from './BosonFeed';
 import { WalletProvider } from '../../context/WalletContext';
 import * as WalletContextModule from '../../context/WalletContext';
+import * as QuarkyServiceModule from '../../services/quarkyFactCheckService';
 
 describe('BosonFeed Component', () => {
   it('renders default bosons list and feed header', () => {
@@ -214,4 +215,65 @@ describe('BosonFeed Component', () => {
 
     expect(screen.queryByText('Updated Merkle state reconciliation rule!')).not.toBeInTheDocument();
   });
+
+  it('persists Quarky AI replies and generated images across page reloads/remounts without losing replies', async () => {
+    vi.spyOn(QuarkyServiceModule, 'queryQuarkyFactCheck').mockResolvedValue(
+      '![Quarky Generated Image](http://quarky.higgs.global:8188/view?filename=cyber_cat.png)\nHere is your generated cybernetic quantum cat! - @quarky'
+    );
+
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123456' })
+    );
+
+    // Render initial component
+    const { unmount } = render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
+    fireEvent.change(textarea, { target: { value: '@quarky generate a cybernetic quantum cat' } });
+
+    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+
+    await act(async () => {
+      fireEvent.click(submitBtn);
+      // Wait for AI response promise to resolve and save to dataStores
+      await new Promise(r => setTimeout(r, 200));
+    });
+
+    // Check that particle and reply exist
+    expect(screen.getByText(/@quarky generate a cybernetic quantum cat/i)).toBeInTheDocument();
+
+    // Now simulate full page reload / remount by unmounting and rendering fresh component from localStorage
+    unmount();
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    // Verify particle is still there after remount
+    expect(screen.getByText(/@quarky generate a cybernetic quantum cat/i)).toBeInTheDocument();
+
+    // Verify replies are preserved (not 0 replies!)
+    const savedCard = screen.getByText(/@quarky generate a cybernetic quantum cat/i).closest('.holographic-panel');
+    expect(within(savedCard).queryByText(/0 Replies/i)).not.toBeInTheDocument();
+    expect(within(savedCard).getByText(/1 Replies/i)).toBeInTheDocument();
+    expect(screen.getByText(/Here is your generated cybernetic quantum cat! - @quarky/i)).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
 });
+

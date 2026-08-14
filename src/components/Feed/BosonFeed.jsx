@@ -405,22 +405,32 @@ export default function BosonFeed({ initialSlug = '' }) {
             isAi: true,
             image: generatedImgUrl
           };
-          let targetUpdated = null;
-          setBosons(prev => prev.map(b => {
-            if (b.id === newBoson.id) {
-              const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
-              const updated = { 
-                ...b, 
-                image: b.image || generatedImgUrl,
-                replies: [...cleanReplies, quarkyReply] 
-              };
-              targetUpdated = updated;
-              return updated;
-            }
-            return b;
-          }));
-          if (targetUpdated && typeof addBosonToDataStore === 'function') {
-            addBosonToDataStore(targetUpdated);
+          let completedBoson = null;
+          setBosons(prev => {
+            const nextList = prev.map(b => {
+              if (b.id === newBoson.id) {
+                const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
+                const updated = { 
+                  ...b, 
+                  image: b.image || generatedImgUrl,
+                  replies: [...cleanReplies, quarkyReply] 
+                };
+                completedBoson = updated;
+                return updated;
+              }
+              return b;
+            });
+            return nextList;
+          });
+
+          const targetPersisted = completedBoson || {
+            ...newBoson,
+            image: newBoson.image || generatedImgUrl,
+            replies: [quarkyReply]
+          };
+
+          if (typeof addBosonToDataStore === 'function') {
+            addBosonToDataStore(targetPersisted);
           }
         });
       }
@@ -559,22 +569,32 @@ export default function BosonFeed({ initialSlug = '' }) {
           isAi: true,
           image: generatedImgUrl
         };
-        let targetUpdated = null;
-        setBosons(prev => prev.map(b => {
-          if (b.id === bosonId) {
-            const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId);
-            const finalUpdated = { 
-              ...b, 
-              image: b.image || generatedImgUrl,
-              replies: [...cleanReplies, quarkyReply] 
-            };
-            targetUpdated = finalUpdated;
-            return finalUpdated;
-          }
-          return b;
-        }));
-        if (targetUpdated && addBosonToDataStore) {
-          addBosonToDataStore(targetUpdated);
+        let completedBoson = null;
+        setBosons(prev => {
+          const nextList = prev.map(b => {
+            if (b.id === bosonId) {
+              const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
+              const finalUpdated = { 
+                ...b, 
+                image: b.image || generatedImgUrl,
+                replies: [...cleanReplies, quarkyReply] 
+              };
+              completedBoson = finalUpdated;
+              return finalUpdated;
+            }
+            return b;
+          });
+          return nextList;
+        });
+
+        const targetPersisted = completedBoson || {
+          ...updated,
+          image: updated.image || generatedImgUrl,
+          replies: [...(updated.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending), quarkyReply]
+        };
+
+        if (typeof addBosonToDataStore === 'function') {
+          addBosonToDataStore(targetPersisted);
         }
       });
     }
