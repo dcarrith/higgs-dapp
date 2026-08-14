@@ -135,11 +135,11 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
 
                   <button
                     onClick={disconnectWallet}
-                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 transition-colors cursor-pointer flex items-center gap-1 text-[10px]"
+                    className="p-1.5 rounded-lg text-gray-400 hover:text-red-400 hover:bg-white/5 transition-colors cursor-pointer flex items-center justify-center"
                     title="Disconnect Wallet"
+                    aria-label="Disconnect Wallet"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>Disconnect</span>
                   </button>
                 </div>
               </div>
@@ -294,11 +294,11 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
 
                 <button
                   onClick={disconnectWallet}
-                  className="text-gray-400 hover:text-red-400 transition-colors p-1.5 rounded-lg cursor-pointer flex items-center gap-1 text-[10px]"
+                  className="text-gray-400 hover:text-red-400 hover:bg-white/5 transition-colors p-1.5 rounded-lg cursor-pointer flex items-center justify-center"
                   title="Disconnect Wallet"
+                  aria-label="Disconnect Wallet"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>Disconnect</span>
                 </button>
               </div>
             </div>

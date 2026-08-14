@@ -506,7 +506,7 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
                   className="flex items-center gap-1.5 text-cyan-400 font-bold hover:text-cyan-300 transition-colors cursor-pointer"
                   title="Reply / View Discussion"
                 >
-                  <MessageSquare className="w-3.5 h-3.5" /> {tb.replies} Replies
+                  <MessageSquare className="w-3.5 h-3.5" /> <span>{tb.replies}</span>
                 </button>
               </div>
             </div>

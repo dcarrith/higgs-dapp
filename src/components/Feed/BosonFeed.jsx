@@ -865,8 +865,8 @@ export default function BosonFeed({ initialSlug = '' }) {
 
                 <div className="flex flex-wrap items-center gap-2">
                   {boson.contentRating === 'mature_18' && (
-                    <span className="text-[10px] font-mono text-pink-300 bg-pink-950/80 px-2.5 py-0.5 rounded-full border border-pink-500/40 font-bold flex items-center gap-1">
-                      🔞 Adult 18+ (did:julia verified)
+                    <span className="text-[10px] font-mono text-pink-300 bg-pink-950/80 px-2 py-0.5 rounded-full border border-pink-500/40 font-bold flex items-center gap-1">
+                      🔞 18+
                     </span>
                   )}
                   <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1">
@@ -1091,9 +1091,11 @@ export default function BosonFeed({ initialSlug = '' }) {
                   <button
                     onClick={() => setActiveReplyId(activeReplyId === boson.id ? null : boson.id)}
                     className="flex items-center gap-1.5 hover:text-cyan-300 transition-colors cursor-pointer"
+                    title="Replies"
+                    aria-label="Replies"
                   >
                     <MessageSquare className="w-4 h-4 text-violet-400" />
-                    <span>{boson.replies ? boson.replies.length : 0} Replies</span>
+                    <span>{boson.replies ? boson.replies.length : 0}</span>
                   </button>
                 </div>
 
