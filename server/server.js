@@ -178,14 +178,26 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
           }
         });
 
+        const maxUpdatedAt = Math.max(
+          existing.updatedAtTimestamp || 0,
+          item.updatedAtTimestamp || 0,
+          existing.createdAtTimestamp || 0,
+          item.createdAtTimestamp || 0
+        );
+        const maxCreatedAt = Math.max(
+          existing.createdAtTimestamp || 0,
+          item.createdAtTimestamp || 0
+        );
         const bestImage = (item.image && String(item.image).trim() !== '') ? item.image : existing.image;
+
         map.set(key, {
           ...existing,
           ...item,
           image: bestImage,
           likes: Math.max(existing.likes || 0, item.likes || 0),
           entangles: Math.max(existing.entangles || 0, item.entangles || 0),
-          updatedAtTimestamp: Math.max(existing.updatedAtTimestamp || 0, item.updatedAtTimestamp || 0, Date.now()),
+          createdAtTimestamp: maxCreatedAt > 0 ? maxCreatedAt : (item.createdAtTimestamp || existing.createdAtTimestamp),
+          updatedAtTimestamp: maxUpdatedAt > 0 ? maxUpdatedAt : (item.updatedAtTimestamp || existing.updatedAtTimestamp),
           replies: Array.from(repliesMap.values())
         });
       }
@@ -198,7 +210,9 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
   return Array.from(map.values()).sort((a, b) => {
     const tB = Math.max(b.updatedAtTimestamp || 0, b.createdAtTimestamp || 0, Date.parse(b.createdAt) || 0);
     const tA = Math.max(a.updatedAtTimestamp || 0, a.createdAtTimestamp || 0, Date.parse(a.createdAt) || 0);
-    return tB - tA;
+    const diff = tB - tA;
+    if (diff !== 0) return diff;
+    return String(b.id || '').localeCompare(String(a.id || ''));
   });
 }
 

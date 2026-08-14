@@ -9,7 +9,7 @@ import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck, getActiveQuarkyJobs, removeActiveQuarkyJob, checkComfyUiPromptResult } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
-import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp } from '../../services/digStorageService';
+import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp, sortBosonsByActivity, INITIAL_BOSONS_SEED } from '../../services/digStorageService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -147,38 +147,12 @@ export default function BosonFeed({ initialSlug = '' }) {
     }
   }
 
-  const [bosons, setBosons] = useState(initialBosonsFromDig.length > 0 ? initialBosonsFromDig : [
-    {
-      id: 'boson_102',
-      author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
-      authorName: 'Dr. Quantum',
-      content: 'Just deployed the Merkle state reconciliation rule for DIG node #142 on testnet11. Superposition latency reduced to 18ms!',
-      timestamp: '10 minutes ago',
-      likes: 42,
-      entangles: 12,
-      signature: '0x8f2a...99e1',
-      merkleRoot: '0x4b12...8c90',
-      synced: true,
-      replies: [
-        { id: 'r1', author: 'xch1v7u6...p8', authorName: 'ChiaBuilder_99', text: 'Verified on DataLayer DIG node! Impressive speed.', timestamp: '5 mins ago' }
-      ]
-    },
-    {
-      id: 'boson_101',
-      author: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
-      authorName: 'ChiaBuilder_99',
-      content: 'Published non-custodial .offer file for Quantum Entanglement NFT #007. Zero escrow, zero contract risk. Inspect on NFT marketplace tab!',
-      timestamp: '2 hours ago',
-      likes: 89,
-      entangles: 31,
-      signature: '0x1c3a...44b2',
-      merkleRoot: '0x7a89...1e23',
-      synced: true,
-      replies: []
-    }
-  ].filter(b => !isBosonRetracted(b)));
+  const [bosons, setBosons] = useState(() => {
+    if (initialBosonsFromDig.length > 0) return initialBosonsFromDig;
+    return INITIAL_BOSONS_SEED.filter(b => !isBosonRetracted(b));
+  });
 
-  const loadMergedBosonsFromDig = (stores) => {
+  const loadMergedBosonsFromDig = (stores, currentBosons = []) => {
     let combinedPersistentBosons = [];
 
     const feedStore = stores?.find(ds => ds.storeName === 'Bosons Feed Store');
@@ -211,13 +185,12 @@ export default function BosonFeed({ initialSlug = '' }) {
     }
 
     // Merge persistent bosons with current active in-memory bosons (preserving pending thinking states)
-    return mergeBosonLists(bosons, combinedPersistentBosons, true);
+    return mergeBosonLists(currentBosons, combinedPersistentBosons, true);
   };
 
   useEffect(() => {
     if (dataStores && dataStores.length > 0) {
-      const merged = loadMergedBosonsFromDig(dataStores);
-      setBosons(merged);
+      setBosons(prev => loadMergedBosonsFromDig(dataStores, prev));
     }
   }, [dataStores, userStoreId]);
 
@@ -727,7 +700,7 @@ export default function BosonFeed({ initialSlug = '' }) {
     return true;
   });
 
-  const displayedBosons = targetedBoson ? [targetedBoson] : filteredBosons.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
+  const displayedBosons = targetedBoson ? [targetedBoson] : [...filteredBosons].sort(sortBosonsByActivity);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">

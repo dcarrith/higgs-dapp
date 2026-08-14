@@ -11,6 +11,60 @@ const IDB_STORE_NAME = 'datastores';
 
 const RETRACTED_BOSONS_KEY = 'higgs_dapp_retracted_bosons';
 
+// Initial Seeded DIG DataStores Payload Records with historical static dates
+export const INITIAL_BOSONS_SEED = [
+  {
+    id: 'boson_102',
+    author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+    authorName: 'Dr. Quantum',
+    content: 'Just deployed the Merkle state reconciliation rule for DIG node #142 on testnet11. Superposition latency reduced to 18ms!',
+    timestamp: 'Aug 1, 2026',
+    createdAt: '2026-08-01T12:00:00.000Z',
+    createdAtTimestamp: 1785585600000,
+    updatedAtTimestamp: 1785585900000,
+    likes: 42,
+    entangles: 12,
+    signature: '0x8f2a...99e1',
+    merkleRoot: '0x4b12...8c90',
+    synced: true,
+    replies: [
+      { id: 'r1', author: 'xch1v7u6...p8', authorName: 'ChiaBuilder_99', text: 'Verified on DataLayer DIG node! Impressive speed.', timestamp: 'Aug 1, 2026', createdAt: '2026-08-01T12:05:00.000Z', createdAtTimestamp: 1785585900000 }
+    ]
+  },
+  {
+    id: 'boson_101',
+    author: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+    authorName: 'ChiaBuilder_99',
+    content: 'Published non-custodial .offer file for Quantum Entanglement NFT #007. Zero escrow, zero contract risk. Inspect on NFT marketplace tab!',
+    timestamp: 'Aug 1, 2026',
+    createdAt: '2026-08-01T10:00:00.000Z',
+    createdAtTimestamp: 1785578400000,
+    updatedAtTimestamp: 1785578400000,
+    likes: 89,
+    entangles: 31,
+    signature: '0x1c3a...44b2',
+    merkleRoot: '0x7a89...1e23',
+    synced: true,
+    replies: []
+  },
+  {
+    id: 'boson_100',
+    author: 'xch1m2n3b4v5c6x7z8a9s0d1f2g3h4j5k6l7p8o9',
+    authorName: 'Prof. DarkEnergy',
+    content: 'Observing anomalous sub-atomic particle spin alignment across DIG Mirror Node 04. DataLayer tree hash updated.',
+    timestamp: 'Jul 31, 2026',
+    createdAt: '2026-07-31T18:00:00.000Z',
+    createdAtTimestamp: 1785520800000,
+    updatedAtTimestamp: 1785520800000,
+    likes: 64,
+    entangles: 19,
+    signature: '0x9d4e...11a2',
+    merkleRoot: '0x3c12...9f88',
+    synced: true,
+    replies: []
+  }
+];
+
 let inMemoryRetractedIds = new Set();
 if (typeof window !== 'undefined') {
   try {
@@ -205,6 +259,16 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
           }
         }
 
+        const maxUpdatedAt = Math.max(
+          existing.updatedAtTimestamp || 0,
+          item.updatedAtTimestamp || 0,
+          existing.createdAtTimestamp || 0,
+          item.createdAtTimestamp || 0
+        );
+        const maxCreatedAt = Math.max(
+          existing.createdAtTimestamp || 0,
+          item.createdAtTimestamp || 0
+        );
         const bestImage = (item.image && String(item.image).trim() !== '') ? item.image : existing.image;
 
         map.set(targetKey, {
@@ -213,6 +277,8 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
           image: bestImage,
           likes: Math.max(existing.likes || 0, item.likes || 0),
           entangles: Math.max(existing.entangles || 0, item.entangles || 0),
+          createdAtTimestamp: maxCreatedAt > 0 ? maxCreatedAt : (item.createdAtTimestamp || existing.createdAtTimestamp),
+          updatedAtTimestamp: maxUpdatedAt > 0 ? maxUpdatedAt : (item.updatedAtTimestamp || existing.updatedAtTimestamp),
           replies: Array.from(repliesMap.values())
         });
       }
@@ -223,7 +289,17 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
   processList(incomingList, false);
 
   const merged = Array.from(map.values());
-  return merged.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
+  return merged.sort(sortBosonsByActivity);
+}
+
+/**
+ * Deterministic sort comparator for ordering Boson particles by activity date descending
+ * Includes secondary ID tie-breaker to prevent browser rendering jitter / sort flip-flopping.
+ */
+export function sortBosonsByActivity(a, b) {
+  const diff = getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a);
+  if (diff !== 0) return diff;
+  return String(b?.id || '').localeCompare(String(a?.id || ''));
 }
 
 /**
@@ -283,22 +359,11 @@ export function getBosonActivityTimestamp(boson) {
     }
   }
 
-  // 4. Parse relative timestamp strings only if no explicit epoch timestamp exists
+  // 4. Parse static ISO/RFC date strings
   if (maxTime === 0 && boson.timestamp && typeof boson.timestamp === 'string') {
-    const tsStr = boson.timestamp.toLowerCase().trim();
-    if (tsStr.includes('just now') || tsStr.includes('moments ago') || tsStr.includes('second')) {
-      maxTime = Math.max(maxTime, Date.now() - 5000);
-    } else {
-      const minMatch = tsStr.match(/(\d+)\s*(m|min|minute)/);
-      const hourMatch = tsStr.match(/(\d+)\s*(h|hr|hour)/);
-      const dayMatch = tsStr.match(/(\d+)\s*(d|day)/);
-      if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
-      else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
-      else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
-      else {
-        const parsed = Date.parse(boson.timestamp);
-        if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
-      }
+    const parsed = Date.parse(boson.timestamp);
+    if (!isNaN(parsed)) {
+      maxTime = parsed;
     }
   }
 
