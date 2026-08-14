@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../services/chiaOfferService';
-import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay } from '../services/digNetworkService';
+import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay, subscribeToStreamableRelay } from '../services/digNetworkService';
 import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
 import {
@@ -1167,14 +1167,35 @@ export function WalletProvider({ children }) {
     ];
   });
 
-  // Subscribe to real-time P2P DIG DataStore mutations across multi-tab channel, storage events, & HTTP relay polling
+  // Subscribe to real-time P2P DIG DataStore mutations across Streamable HTTP, BroadcastChannel, & storage events
   useEffect(() => {
     const handleRemoteUpdate = (incomingStore) => {
-      if (!incomingStore || !incomingStore.storeId) return;
+      if (!incomingStore) return;
+      if (incomingStore.type === 'PARTICLE_RETRACTED' && incomingStore.id) {
+        recordRetractedBosonId(incomingStore.id);
+        setDataStores(prev => prev.map(ds => {
+          if (ds.kvPairs?.payload) {
+            try {
+              const arr = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
+              if (Array.isArray(arr)) {
+                const filtered = arr.filter(b => b.id !== incomingStore.id);
+                return {
+                  ...ds,
+                  kvPairs: { ...ds.kvPairs, payload: JSON.stringify(filtered), records_count: String(filtered.length) }
+                };
+              }
+            } catch (e) {}
+          }
+          return ds;
+        }));
+        return;
+      }
+      if (!incomingStore.storeId) return;
       setDataStores(prev => mergeDataStores(prev, [incomingStore]));
     };
 
-    const unsubscribe = subscribeToDigRelay(handleRemoteUpdate);
+    const unsubscribeLocal = subscribeToDigRelay(handleRemoteUpdate);
+    const unsubscribeStream = subscribeToStreamableRelay(handleRemoteUpdate);
 
     // Real-time synchronization for cross-tab and cross-window events via localStorage
     const handleStorageChange = (e) => {
@@ -1210,7 +1231,7 @@ export function WalletProvider({ children }) {
       window.addEventListener('storage', handleStorageChange);
     }
 
-    // Periodic remote P2P relay polling every 3 seconds for cross-device/cross-browser syncing
+    // Periodic remote P2P relay polling every 3 seconds for cross-device/cross-browser syncing fallback
     const pollRemoteRelay = async () => {
       try {
         const remoteStores = await fetchRemoteDataStores();
@@ -1224,7 +1245,8 @@ export function WalletProvider({ children }) {
     const intervalId = setInterval(pollRemoteRelay, 3000);
 
     return () => {
-      unsubscribe();
+      unsubscribeLocal();
+      unsubscribeStream();
       if (typeof window !== 'undefined') {
         window.removeEventListener('storage', handleStorageChange);
       }

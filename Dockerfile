@@ -11,16 +11,18 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# Stage 2: Serve static assets with Nginx
-FROM nginx:alpine
+# Stage 2: Serve static assets with Nginx + DIG DataLayer Gateway
+FROM node:20-alpine
 
-# Remove default nginx config and replace with custom SPA config
-RUN rm /etc/nginx/conf.d/default.conf
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+RUN apk add --no-cache nginx
 
-# Copy build artifacts from builder stage
+WORKDIR /app
+
+# Copy server files and built static assets
+COPY server ./server
+COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 
-EXPOSE 80
+EXPOSE 80 3001
 
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["sh", "-c", "node server/server.js & nginx -g 'daemon off;'"]

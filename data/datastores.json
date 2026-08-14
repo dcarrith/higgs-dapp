@@ -1,0 +1,26 @@
+[
+  {
+    "storeId": "00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f",
+    "storeName": "Bosons Feed Store",
+    "rootHash": "0x957251c58478bc551a01dc15ec72dd53d26d2965d7c18244a9ea4d06acf0ba91",
+    "lastSynced": 1786744929869,
+    "kvPairs": {
+      "type": "social_feed",
+      "category": "Community Feed",
+      "description": "Public community feed anchored to live Chia DataLayer DIG Node",
+      "records_count": "3",
+      "retracted_ids": "[]",
+      "payload": "[{\"id\":\"boson_102\",\"author\":\"xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0\",\"authorName\":\"Dr. Quantum\",\"content\":\"Just deployed the Merkle state reconciliation rule for DIG node #142 on testnet11. Superposition latency reduced to 18ms!\",\"timestamp\":\"Aug 1, 2026\",\"createdAt\":\"2026-08-01T12:00:00.000Z\",\"createdAtTimestamp\":1785585600000,\"updatedAtTimestamp\":1785585900000,\"likes\":42,\"entangles\":12,\"signature\":\"0x8f2a...99e1\",\"merkleRoot\":\"0x4b12...8c90\",\"synced\":true,\"replies\":[{\"id\":\"r1\",\"author\":\"xch1v7u6...p8\",\"authorName\":\"ChiaBuilder_99\",\"text\":\"Verified on DataLayer DIG node! Impressive speed.\",\"timestamp\":\"Aug 1, 2026\",\"createdAt\":\"2026-08-01T12:05:00.000Z\",\"createdAtTimestamp\":1785585900000}]},{\"id\":\"boson_101\",\"author\":\"xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8\",\"authorName\":\"ChiaBuilder_99\",\"content\":\"Published non-custodial .offer file for Quantum Entanglement NFT #007. Zero escrow, zero contract risk. Inspect on NFT marketplace tab!\",\"timestamp\":\"Aug 1, 2026\",\"createdAt\":\"2026-08-01T10:00:00.000Z\",\"createdAtTimestamp\":1785578400000,\"updatedAtTimestamp\":1785578400000,\"likes\":89,\"entangles\":31,\"signature\":\"0x1c3a...44b2\",\"merkleRoot\":\"0x7a89...1e23\",\"synced\":true,\"replies\":[]},{\"id\":\"boson_100\",\"author\":\"xch1m2n3b4v5c6x7z8a9s0d1f2g3h4j5k6l7p8o9\",\"authorName\":\"Prof. DarkEnergy\",\"content\":\"Observing anomalous sub-atomic particle spin alignment across DIG Mirror Node 04. DataLayer tree hash updated.\",\"timestamp\":\"Jul 31, 2026\",\"createdAt\":\"2026-07-31T18:00:00.000Z\",\"createdAtTimestamp\":1785520800000,\"updatedAtTimestamp\":1785520800000,\"likes\":64,\"entangles\":19,\"signature\":\"0x9d4e...11a2\",\"merkleRoot\":\"0x3c12...9f88\",\"synced\":true,\"replies\":[]}]"
+    }
+  },
+  {
+    "storeId": "0xsovereign_123",
+    "storeName": "Alice Sovereign Store",
+    "kvPairs": {
+      "payload": "[{\"id\":\"b_alice_1\",\"content\":\"Hello Alice\",\"createdAtTimestamp\":5000,\"likes\":0,\"entangles\":0,\"updatedAtTimestamp\":1786744986205,\"replies\":[]}]",
+      "records_count": "1"
+    },
+    "rootHash": "0xd0a031ccf956889d405fb3d38f402044",
+    "lastSynced": 1786744986205
+  }
+]
