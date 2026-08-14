@@ -53,18 +53,34 @@ export function sanitizeBoson(boson) {
 export function mergeBosonLists(baseList = [], incomingList = [], retainPendingFromBase = false) {
   const map = new Map();
 
+  const findExistingKey = (item) => {
+    if (!item) return null;
+    const directIdKey = item.id ? String(item.id).toLowerCase() : null;
+    if (directIdKey && map.has(directIdKey)) return directIdKey;
+
+    if (item.content && String(item.content).trim() !== '') {
+      const contentLower = String(item.content).trim().toLowerCase();
+      for (const [key, val] of map.entries()) {
+        if (val.content && String(val.content).trim().toLowerCase() === contentLower) {
+          return key;
+        }
+      }
+    }
+    return directIdKey || (item.content ? String(item.content).toLowerCase() : null);
+  };
+
   const processList = (list, isBase) => {
     if (!Array.isArray(list)) return;
     for (const item of list) {
       if (!item || (!item.id && !item.content && !item.text)) continue;
-      const key = String(item.id || item.content || item.text || '').toLowerCase();
-      const existing = map.get(key);
+      const targetKey = findExistingKey(item) || String(item.id || item.content || item.text || '').toLowerCase();
+      const existing = map.get(targetKey);
 
       const itemReplies = Array.isArray(item.replies) ? [...item.replies] : [];
       const cleanReplies = itemReplies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'));
 
       if (!existing) {
-        map.set(key, {
+        map.set(targetKey, {
           ...item,
           replies: isBase && retainPendingFromBase ? itemReplies : cleanReplies
         });
@@ -98,7 +114,7 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
 
         const bestImage = (item.image && String(item.image).trim() !== '') ? item.image : existing.image;
 
-        map.set(key, {
+        map.set(targetKey, {
           ...existing,
           ...item,
           image: bestImage,
@@ -114,6 +130,68 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
   processList(incomingList, false);
 
   return Array.from(map.values());
+}
+
+/**
+ * Deep merges two arrays of DIG DataStores, reconciling social feed payloads and metadata
+ */
+export function mergeDataStores(baseStores = [], incomingStores = []) {
+  if (!Array.isArray(baseStores)) baseStores = [];
+  if (!Array.isArray(incomingStores)) incomingStores = [];
+
+  const storeMap = new Map();
+  const getStoreKey = (s) => (s?.storeId || s?.storeName || '').toLowerCase();
+
+  baseStores.forEach(s => {
+    if (s) storeMap.set(getStoreKey(s), s);
+  });
+
+  incomingStores.forEach(inc => {
+    if (!inc) return;
+    const key = getStoreKey(inc);
+    const existing = storeMap.get(key);
+
+    if (!existing) {
+      storeMap.set(key, inc);
+    } else {
+      let mergedPayload = inc.kvPairs?.payload || existing.kvPairs?.payload;
+
+      // Reconcile social feed arrays
+      const isSocialFeed = existing.kvPairs?.type === 'social_feed' || inc.kvPairs?.type === 'social_feed' || existing.storeName === 'Bosons Feed Store' || inc.storeName === 'Bosons Feed Store';
+
+      if (isSocialFeed) {
+        let arr1 = [];
+        let arr2 = [];
+        try {
+          arr1 = typeof existing.kvPairs?.payload === 'string' ? JSON.parse(existing.kvPairs.payload) : (Array.isArray(existing.kvPairs?.payload) ? existing.kvPairs.payload : []);
+        } catch (e) {}
+        try {
+          arr2 = typeof inc.kvPairs?.payload === 'string' ? JSON.parse(inc.kvPairs.payload) : (Array.isArray(inc.kvPairs?.payload) ? inc.kvPairs.payload : []);
+        } catch (e) {}
+
+        const mergedBosons = mergeBosonLists(arr1, arr2, false);
+        mergedPayload = JSON.stringify(mergedBosons);
+      }
+
+      const calculatedRecordsCount = (isSocialFeed && mergedPayload)
+        ? String(JSON.parse(mergedPayload).length)
+        : (inc.kvPairs?.records_count || existing.kvPairs?.records_count || '0');
+
+      storeMap.set(key, {
+        ...existing,
+        ...inc,
+        lastSynced: Math.max(existing.lastSynced || 0, inc.lastSynced || 0, Date.now()),
+        kvPairs: {
+          ...existing.kvPairs,
+          ...inc.kvPairs,
+          payload: mergedPayload,
+          records_count: calculatedRecordsCount
+        }
+      });
+    }
+  });
+
+  return Array.from(storeMap.values());
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   sanitizeBoson,
   mergeBosonLists,
+  mergeDataStores,
   sanitizeDataStoresForLocalStorage,
   saveStoresToPersistentStorage,
   loadStoresFromLocalStorage
@@ -101,5 +102,41 @@ describe('DIG DataStore Storage Service', () => {
     const payload = JSON.parse(loaded[0].kvPairs.payload);
     expect(payload[0].replies).toHaveLength(1);
     expect(payload[0].replies[0].text).toBe('hi');
+  });
+
+  it('mergeDataStores deeply reconciles replicated DIG DataStores without dropping replies', () => {
+    const localStores = [
+      {
+        storeId: '0xfeed',
+        storeName: 'Bosons Feed Store',
+        kvPairs: {
+          type: 'social_feed',
+          payload: JSON.stringify([
+            { id: 'b1', content: 'hello @quarky', replies: [{ id: 'r1', text: 'reply 1' }] }
+          ])
+        }
+      }
+    ];
+
+    const remoteStores = [
+      {
+        storeId: '0xfeed',
+        storeName: 'Bosons Feed Store',
+        kvPairs: {
+          type: 'social_feed',
+          payload: JSON.stringify([
+            { id: 'b1', content: 'hello @quarky', replies: [{ id: 'r2', text: 'reply 2' }] },
+            { id: 'b2', content: 'particle 2', replies: [] }
+          ])
+        }
+      }
+    ];
+
+    const merged = mergeDataStores(localStores, remoteStores);
+    expect(merged).toHaveLength(1);
+    const parsed = JSON.parse(merged[0].kvPairs.payload);
+    expect(parsed).toHaveLength(2);
+    const b1 = parsed.find(b => b.id === 'b1');
+    expect(b1.replies).toHaveLength(2);
   });
 });

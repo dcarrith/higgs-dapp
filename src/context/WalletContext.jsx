@@ -6,6 +6,7 @@ import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verif
 import {
   sanitizeBoson,
   mergeBosonLists,
+  mergeDataStores,
   saveStoresToPersistentStorage,
   loadStoresFromLocalStorage,
   loadStoresFromIndexedDb
@@ -1163,13 +1164,7 @@ export function WalletProvider({ children }) {
   useEffect(() => {
     const handleRemoteUpdate = (incomingStore) => {
       if (!incomingStore || !incomingStore.storeId) return;
-      setDataStores(prev => {
-        const exists = prev.some(ds => ds.storeId === incomingStore.storeId || ds.storeName === incomingStore.storeName);
-        if (exists) {
-          return prev.map(ds => (ds.storeId === incomingStore.storeId || ds.storeName === incomingStore.storeName) ? { ...ds, ...incomingStore } : ds);
-        }
-        return [...prev, incomingStore];
-      });
+      setDataStores(prev => mergeDataStores(prev, [incomingStore]));
     };
 
     const unsubscribe = subscribeToDigRelay(handleRemoteUpdate);
@@ -1180,7 +1175,7 @@ export function WalletProvider({ children }) {
         try {
           const parsed = JSON.parse(e.newValue);
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setDataStores(parsed);
+            setDataStores(prev => mergeDataStores(prev, parsed));
           }
         } catch (err) {}
       }
@@ -1213,43 +1208,7 @@ export function WalletProvider({ children }) {
       try {
         const remoteStores = await fetchRemoteDataStores();
         if (Array.isArray(remoteStores) && remoteStores.length > 0) {
-          setDataStores(prev => {
-            let changed = false;
-            const nextStores = [...prev];
-            remoteStores.forEach(rs => {
-              if (!rs || (!rs.storeId && !rs.storeName)) return;
-              const idx = nextStores.findIndex(s => (rs.storeId && s.storeId === rs.storeId) || (rs.storeName && s.storeName === rs.storeName));
-              if (idx >= 0) {
-                const localStore = nextStores[idx];
-                const localPayloadStr = typeof localStore.kvPairs?.payload === 'string' ? localStore.kvPairs.payload : JSON.stringify(localStore.kvPairs?.payload || []);
-                const remotePayloadStr = typeof rs.kvPairs?.payload === 'string' ? rs.kvPairs.payload : JSON.stringify(rs.kvPairs?.payload || []);
-
-                if (localStore.rootHash !== rs.rootHash || localPayloadStr !== remotePayloadStr) {
-                  const countTotalItems = (str) => {
-                    try {
-                      const arr = JSON.parse(str);
-                      if (!Array.isArray(arr)) return 0;
-                      return arr.reduce((acc, item) => acc + 1 + (Array.isArray(item?.replies) ? item.replies.length : 0), 0);
-                    } catch (e) { return 0; }
-                  };
-
-                  const localTotal = countTotalItems(localPayloadStr);
-                  const remoteTotal = countTotalItems(remotePayloadStr);
-                  const remoteIsNewerTimestamp = (rs.lastSynced || 0) > (localStore.lastSynced || 0);
-
-                  // Only overwrite local store if remote has strictly MORE total content (bosons + replies) OR has a strictly newer timestamp
-                  if (remoteTotal > localTotal || (remoteTotal === localTotal && remoteIsNewerTimestamp)) {
-                    nextStores[idx] = { ...localStore, ...rs };
-                    changed = true;
-                  }
-                }
-              } else {
-                nextStores.push(rs);
-                changed = true;
-              }
-            });
-            return changed ? nextStores : prev;
-          });
+          setDataStores(prev => mergeDataStores(prev, remoteStores));
         }
       } catch (e) {}
     };
@@ -1368,18 +1327,7 @@ export function WalletProvider({ children }) {
   useEffect(() => {
     loadStoresFromIndexedDb().then(idbStores => {
       if (idbStores && Array.isArray(idbStores) && idbStores.length > 0) {
-        setDataStores(prev => {
-          let hasNewer = false;
-          const merged = prev.map(localStore => {
-            const idbStore = idbStores.find(s => s.storeId === localStore.storeId || s.storeName === localStore.storeName);
-            if (idbStore && idbStore.kvPairs?.payload && (!localStore.kvPairs?.payload || idbStore.kvPairs.payload.length > localStore.kvPairs.payload.length)) {
-              hasNewer = true;
-              return { ...localStore, ...idbStore };
-            }
-            return localStore;
-          });
-          return hasNewer ? merged : prev;
-        });
+        setDataStores(prev => mergeDataStores(prev, idbStores));
       }
     }).catch(() => {});
   }, []);

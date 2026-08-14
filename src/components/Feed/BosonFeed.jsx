@@ -13,7 +13,7 @@ import { mergeBosonLists } from '../../services/digStorageService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
-function renderMarkdownText(text = '', onImageClick = null) {
+function renderMarkdownText(text = '', onImageClick = null, omitImageUrl = null) {
   if (!text) return null;
   const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
   const parts = [];
@@ -24,7 +24,11 @@ function renderMarkdownText(text = '', onImageClick = null) {
     if (match.index > lastIndex) {
       parts.push({ type: 'text', content: text.substring(lastIndex, match.index) });
     }
-    parts.push({ type: 'image', alt: match[1], url: match[2] });
+    const imgUrl = match[2];
+    // Omit rendering duplicate image if it is already displayed on the parent boson card
+    if (!omitImageUrl || omitImageUrl !== imgUrl) {
+      parts.push({ type: 'image', alt: match[1], url: imgUrl });
+    }
     lastIndex = match.index + match[0].length;
   }
 
@@ -32,13 +36,19 @@ function renderMarkdownText(text = '', onImageClick = null) {
     parts.push({ type: 'text', content: text.substring(lastIndex) });
   }
 
-  if (parts.length === 1 && parts[0].type === 'text') {
-    return <p className="text-slate-200 font-sans whitespace-pre-wrap">{text}</p>;
+  const visibleParts = parts.filter(p => p.type === 'image' || (p.type === 'text' && p.content.trim() !== ''));
+
+  if (visibleParts.length === 1 && visibleParts[0].type === 'text') {
+    return <p className="text-slate-200 font-sans whitespace-pre-wrap">{visibleParts[0].content.trim()}</p>;
+  }
+
+  if (visibleParts.length === 0) {
+    return null;
   }
 
   return (
     <div className="space-y-2 text-slate-200 font-sans">
-      {parts.map((part, idx) => {
+      {visibleParts.map((part, idx) => {
         if (part.type === 'image') {
           return (
             <div key={idx} className="relative rounded-2xl overflow-hidden border border-cyan-500/40 bg-black/80 max-h-96 group my-2">
@@ -61,7 +71,7 @@ function renderMarkdownText(text = '', onImageClick = null) {
         }
         return (
           <p key={idx} className="whitespace-pre-wrap">
-            {part.content}
+            {part.content.trim()}
           </p>
         );
       })}
@@ -567,7 +577,6 @@ export default function BosonFeed({ initialSlug = '' }) {
               const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
               const finalUpdated = { 
                 ...b, 
-                image: b.image || generatedImgUrl,
                 replies: [...cleanReplies, quarkyReply] 
               };
               completedBoson = finalUpdated;
@@ -580,7 +589,6 @@ export default function BosonFeed({ initialSlug = '' }) {
 
         const targetPersisted = completedBoson || {
           ...updated,
-          image: updated.image || generatedImgUrl,
           replies: [...(updated.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending), quarkyReply]
         };
 
@@ -1132,7 +1140,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                               <span>{reply.text}</span>
                             </div>
                           ) : (
-                            renderMarkdownText(reply.text, setLightboxImageUrl)
+                            renderMarkdownText(reply.text, setLightboxImageUrl, boson.image)
                           )}
                         </div>
                       ))}
