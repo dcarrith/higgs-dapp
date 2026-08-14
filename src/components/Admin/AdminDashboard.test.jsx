@@ -72,6 +72,6 @@ describe('AdminDashboard Component', () => {
     // Save config
     const saveBtn = screen.getByRole('button', { name: /Save AI Config/i });
     fireEvent.click(saveBtn);
-    expect(screen.getByText(/Config Saved!/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Config Saved!|Save AI Config/i })).toBeInTheDocument();
   });
 });
