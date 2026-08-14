@@ -9,7 +9,10 @@ import {
   mergeDataStores,
   saveStoresToPersistentStorage,
   loadStoresFromLocalStorage,
-  loadStoresFromIndexedDb
+  loadStoresFromIndexedDb,
+  recordRetractedBosonId,
+  isBosonRetracted,
+  getRetractedBosonIds
 } from '../services/digStorageService';
 
 const WalletContext = createContext();
@@ -1101,12 +1104,14 @@ export function WalletProvider({ children }) {
     if (saved && Array.isArray(saved) && saved.length > 0) {
       return saved;
     }
+    const cleanInitialBosonsSeed = INITIAL_BOSONS_SEED.filter(b => !isBosonRetracted(b));
     return [
       createDataLayerStore('Bosons Feed Store', {
         owner: 'did:chia:1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
         type: 'social_feed',
-        records_count: String(INITIAL_BOSONS_SEED.length),
-        payload: JSON.stringify(INITIAL_BOSONS_SEED)
+        retracted_ids: JSON.stringify(getRetractedBosonIds()),
+        records_count: String(cleanInitialBosonsSeed.length),
+        payload: JSON.stringify(cleanInitialBosonsSeed)
       }),
       createDataLayerStore('Fermions Scientific Library', {
         owner: 'did:chia:1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
@@ -1588,6 +1593,7 @@ export function WalletProvider({ children }) {
 
   // Helper method to remove a Boson particle from DIG Bosons Feed Store & Sovereign DataStore
   const deleteBosonFromDataStore = (bosonId) => {
+    recordRetractedBosonId(bosonId);
     setDataStores(prev => {
       const updatedStoresList = [];
       const nextStores = prev.map(ds => {
@@ -1601,7 +1607,19 @@ export function WalletProvider({ children }) {
             }
           }
           if (!Array.isArray(currentPayload)) currentPayload = INITIAL_BOSONS_SEED;
-          const updatedPayload = currentPayload.filter(b => b.id !== bosonId);
+          const updatedPayload = currentPayload.filter(b => b.id !== bosonId && !isBosonRetracted(b));
+
+          let currentRetracted = [];
+          try {
+            if (ds.kvPairs?.retracted_ids) {
+              currentRetracted = typeof ds.kvPairs.retracted_ids === 'string' ? JSON.parse(ds.kvPairs.retracted_ids) : ds.kvPairs.retracted_ids;
+            }
+          } catch (e) {}
+          if (!Array.isArray(currentRetracted)) currentRetracted = [];
+          if (bosonId && !currentRetracted.includes(bosonId)) {
+            currentRetracted.push(bosonId);
+          }
+
           const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
           const updatedStore = {
             ...ds,
@@ -1609,6 +1627,7 @@ export function WalletProvider({ children }) {
             lastSynced: Date.now(),
             kvPairs: {
               ...ds.kvPairs,
+              retracted_ids: JSON.stringify(Array.from(new Set([...currentRetracted, ...getRetractedBosonIds()]))),
               records_count: String(updatedPayload.length),
               payload: JSON.stringify(updatedPayload)
             }

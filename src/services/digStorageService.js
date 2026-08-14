@@ -9,6 +9,73 @@ const IDB_NAME = 'higgs_dig_idb';
 const IDB_VERSION = 1;
 const IDB_STORE_NAME = 'datastores';
 
+const RETRACTED_BOSONS_KEY = 'higgs_dapp_retracted_bosons';
+
+let inMemoryRetractedIds = new Set();
+if (typeof window !== 'undefined') {
+  try {
+    const raw = localStorage.getItem(RETRACTED_BOSONS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach(id => inMemoryRetractedIds.add(String(id).toLowerCase()));
+      }
+    }
+  } catch (e) {}
+}
+
+/**
+ * Returns all currently retracted Boson particle IDs
+ */
+export function getRetractedBosonIds() {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(RETRACTED_BOSONS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          parsed.forEach(id => inMemoryRetractedIds.add(String(id).toLowerCase()));
+        }
+      }
+    } catch (e) {}
+  }
+  return Array.from(inMemoryRetractedIds);
+}
+
+/**
+ * Permanently records a particle ID or content hash as retracted (CRDT tombstone)
+ */
+export function recordRetractedBosonId(id) {
+  if (!id) return;
+  const idStr = String(id).toLowerCase();
+  inMemoryRetractedIds.add(idStr);
+  if (typeof window !== 'undefined') {
+    try {
+      localStorage.setItem(RETRACTED_BOSONS_KEY, JSON.stringify(Array.from(inMemoryRetractedIds)));
+    } catch (e) {}
+  }
+}
+
+/**
+ * Checks if a particle or ID has been retracted/deleted
+ */
+export function isBosonRetracted(itemOrId, customRetractedSet = null) {
+  if (!itemOrId) return false;
+  const id = typeof itemOrId === 'string' ? itemOrId.toLowerCase() : (itemOrId.id ? String(itemOrId.id).toLowerCase() : null);
+  const isFlagged = typeof itemOrId === 'object' && (itemOrId.isRetracted === true || itemOrId.deleted === true);
+  if (isFlagged) return true;
+
+  if (id && inMemoryRetractedIds.has(id)) return true;
+  if (id && customRetractedSet && customRetractedSet.has(id)) return true;
+
+  if (typeof itemOrId === 'object' && itemOrId.content) {
+    const contentLower = String(itemOrId.content).trim().toLowerCase();
+    if (inMemoryRetractedIds.has(contentLower)) return true;
+    if (customRetractedSet && customRetractedSet.has(contentLower)) return true;
+  }
+  return false;
+}
+
 /**
  * Opens the DIG IndexedDB instance
  */
@@ -48,10 +115,16 @@ export function sanitizeBoson(boson) {
 }
 
 /**
- * Deep merges two lists of Boson particles, preserving all unique completed replies and highest counts
+ * Deep merges two lists of Boson particles, preserving all unique completed replies and highest counts,
+ * while strictly excluding retracted/deleted particles (tombstones).
  */
-export function mergeBosonLists(baseList = [], incomingList = [], retainPendingFromBase = false) {
+export function mergeBosonLists(baseList = [], incomingList = [], retainPendingFromBase = false, additionalRetractedIds = []) {
   const map = new Map();
+
+  const retractedSet = new Set([
+    ...getRetractedBosonIds(),
+    ...(Array.isArray(additionalRetractedIds) ? additionalRetractedIds.map(id => String(id).toLowerCase()) : [])
+  ]);
 
   const findExistingKey = (item) => {
     if (!item) return null;
@@ -73,6 +146,7 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
     if (!Array.isArray(list)) return;
     for (const item of list) {
       if (!item || (!item.id && !item.content && !item.text)) continue;
+      if (isBosonRetracted(item, retractedSet)) continue; // Never resurrect retracted particles
       const targetKey = findExistingKey(item) || String(item.id || item.content || item.text || '').toLowerCase();
       const existing = map.get(targetKey);
 
@@ -205,6 +279,23 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
       // Reconcile social feed arrays
       const isSocialFeed = existing.kvPairs?.type === 'social_feed' || inc.kvPairs?.type === 'social_feed' || existing.storeName === 'Bosons Feed Store' || inc.storeName === 'Bosons Feed Store';
 
+      // Collect retracted IDs across both stores
+      let storeRetractedIds = [];
+      try {
+        if (existing.kvPairs?.retracted_ids) {
+          const parsed = typeof existing.kvPairs.retracted_ids === 'string' ? JSON.parse(existing.kvPairs.retracted_ids) : existing.kvPairs.retracted_ids;
+          if (Array.isArray(parsed)) storeRetractedIds.push(...parsed);
+        }
+      } catch (e) {}
+      try {
+        if (inc.kvPairs?.retracted_ids) {
+          const parsed = typeof inc.kvPairs.retracted_ids === 'string' ? JSON.parse(inc.kvPairs.retracted_ids) : inc.kvPairs.retracted_ids;
+          if (Array.isArray(parsed)) storeRetractedIds.push(...parsed);
+        }
+      } catch (e) {}
+
+      storeRetractedIds.forEach(id => recordRetractedBosonId(id));
+
       if (isSocialFeed) {
         let arr1 = [];
         let arr2 = [];
@@ -215,7 +306,7 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
           arr2 = typeof inc.kvPairs?.payload === 'string' ? JSON.parse(inc.kvPairs.payload) : (Array.isArray(inc.kvPairs?.payload) ? inc.kvPairs.payload : []);
         } catch (e) {}
 
-        const mergedBosons = mergeBosonLists(arr1, arr2, false);
+        const mergedBosons = mergeBosonLists(arr1, arr2, false, storeRetractedIds);
         mergedPayload = JSON.stringify(mergedBosons);
       }
 
@@ -232,6 +323,7 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
         kvPairs: {
           ...existing.kvPairs,
           ...inc.kvPairs,
+          retracted_ids: storeRetractedIds.length > 0 ? JSON.stringify(Array.from(new Set(storeRetractedIds))) : (inc.kvPairs?.retracted_ids || existing.kvPairs?.retracted_ids),
           payload: mergedPayload,
           records_count: calculatedRecordsCount
         }

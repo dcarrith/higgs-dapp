@@ -9,7 +9,7 @@ import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
-import { mergeBosonLists } from '../../services/digStorageService';
+import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId } from '../../services/digStorageService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -138,9 +138,10 @@ export default function BosonFeed({ initialSlug = '' }) {
   let initialBosonsFromDig = [];
   if (bosonsFeedStore?.kvPairs?.payload) {
     try {
-      initialBosonsFromDig = typeof bosonsFeedStore.kvPairs.payload === 'string'
+      const rawParsed = typeof bosonsFeedStore.kvPairs.payload === 'string'
         ? JSON.parse(bosonsFeedStore.kvPairs.payload)
         : (Array.isArray(bosonsFeedStore.kvPairs.payload) ? bosonsFeedStore.kvPairs.payload : []);
+      initialBosonsFromDig = (rawParsed || []).filter(b => !isBosonRetracted(b));
     } catch (e) {
       initialBosonsFromDig = [];
     }
@@ -175,7 +176,7 @@ export default function BosonFeed({ initialSlug = '' }) {
       synced: true,
       replies: []
     }
-  ]);
+  ].filter(b => !isBosonRetracted(b)));
 
   const loadMergedBosonsFromDig = (stores) => {
     let combinedPersistentBosons = [];
@@ -466,7 +467,8 @@ export default function BosonFeed({ initialSlug = '' }) {
   };
 
   const handleConfirmDelete = (bosonId) => {
-    setBosons(prev => prev.filter(b => b.id !== bosonId));
+    recordRetractedBosonId(bosonId);
+    setBosons(prev => prev.filter(b => b.id !== bosonId && !isBosonRetracted(b)));
     if (typeof deleteBosonFromDataStore === 'function') {
       deleteBosonFromDataStore(bosonId);
     }

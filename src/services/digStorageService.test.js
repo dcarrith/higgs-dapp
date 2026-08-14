@@ -5,7 +5,10 @@ import {
   mergeDataStores,
   sanitizeDataStoresForLocalStorage,
   saveStoresToPersistentStorage,
-  loadStoresFromLocalStorage
+  loadStoresFromLocalStorage,
+  recordRetractedBosonId,
+  isBosonRetracted,
+  getRetractedBosonIds
 } from './digStorageService';
 
 describe('DIG DataStore Storage Service', () => {
@@ -244,5 +247,63 @@ describe('DIG DataStore Storage Service', () => {
     expect(loadedPayload[0].replies[1].authorName).toBe('@quarky');
     expect(loadedPayload[0].replies[1].isAi).toBe(true);
     expect(loadedPayload[0].replies[1].text).toContain('Quarky Fact-Check Verification');
+  });
+
+  it('permanently excludes retracted particles and prevents resurrection across merges and seed deployments', () => {
+    // Record particle as retracted
+    recordRetractedBosonId('boson_deleted_101');
+    expect(isBosonRetracted('boson_deleted_101')).toBe(true);
+
+    const baseList = [];
+    const incomingFromOldDeploymentOrRelay = [
+      {
+        id: 'boson_deleted_101',
+        content: 'This particle was deleted by author',
+        replies: []
+      },
+      {
+        id: 'boson_active_102',
+        content: 'This particle is active',
+        replies: []
+      }
+    ];
+
+    const merged = mergeBosonLists(baseList, incomingFromOldDeploymentOrRelay, false);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].id).toBe('boson_active_102');
+    expect(merged.some(b => b.id === 'boson_deleted_101')).toBe(false);
+  });
+
+  it('mergeDataStores reconciles retracted_ids and strips deleted particles from social feed', () => {
+    const localStore = {
+      storeId: '0x1000000000000000000000000000000000000000000000000000000000000001',
+      storeName: 'Bosons Feed Store',
+      kvPairs: {
+        type: 'social_feed',
+        retracted_ids: JSON.stringify(['boson_retracted_777']),
+        payload: JSON.stringify([
+          { id: 'boson_active_888', content: 'Active particle', replies: [] }
+        ])
+      }
+    };
+
+    const remoteStoreWithOldUnretractedCopy = {
+      storeId: '0x1000000000000000000000000000000000000000000000000000000000000001',
+      storeName: 'Bosons Feed Store',
+      kvPairs: {
+        type: 'social_feed',
+        payload: JSON.stringify([
+          { id: 'boson_retracted_777', content: 'Old particle to be removed', replies: [] },
+          { id: 'boson_active_888', content: 'Active particle', replies: [] }
+        ])
+      }
+    };
+
+    const mergedStores = mergeDataStores([localStore], [remoteStoreWithOldUnretractedCopy]);
+    expect(mergedStores).toHaveLength(1);
+    const parsedPayload = JSON.parse(mergedStores[0].kvPairs.payload);
+    expect(parsedPayload).toHaveLength(1);
+    expect(parsedPayload[0].id).toBe('boson_active_888');
+    expect(parsedPayload.some(b => b.id === 'boson_retracted_777')).toBe(false);
   });
 });
