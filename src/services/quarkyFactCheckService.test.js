@@ -203,4 +203,18 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
     expect(submittedPromptBody.prompt["14"]).toBeDefined();
     expect(submittedPromptBody.prompt["14"].inputs.unet_name).toBe("qwen_image_fp8_e4m3fn.safetensors");
   });
+
+  it('answers scientific physics inquiries about the Higgs field with substantive, articulate explanations', async () => {
+    global.fetch = vi.fn().mockImplementation(() => Promise.reject(new Error('Endpoint offline')));
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: '@quarky what is the the higgs field?',
+      postAuthor: 'Researcher_Quantum'
+    });
+
+    expect(reply).toContain('Higgs field');
+    expect(reply).toContain('Brout-Englert-Higgs');
+    expect(reply).toContain('invariant rest mass');
+    expect(reply).toContain('- @quarky');
+  });
 });
