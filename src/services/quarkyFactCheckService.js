@@ -66,6 +66,8 @@ export async function checkComfyUiPromptResult(targetEndpoint, promptId, comfyUi
   return { status: 'processing' };
 }
 
+export const DEFAULT_QUARKY_NEGATIVE_PROMPT = "deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated";
+
 /**
  * Detects if a post content is requesting image generation via full phrases or shortcut acronyms.
  * Supported shortcuts: gai, gai bot, txt2img, t2i, img, gen, draw, mnft, gai nft, mintnft
@@ -265,7 +267,8 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
     userCredentials?.isAgeOver18Verified ||
     userCredentials?.isAgeOver21Verified
   );
-  const safetyNegativePrompt = isVerifiedAdult ? "" : ", nsfw, nude, adult content, suggestive, mature, violence, self-harm";
+  const baseNegativePrompt = workflowConfig?.negativePrompt || DEFAULT_QUARKY_NEGATIVE_PROMPT;
+  const negativePrompt = isVerifiedAdult ? baseNegativePrompt : `${baseNegativePrompt}, nsfw, nude, adult content, suggestive, mature, violence, self-harm`;
   let cleanPrompt = rawPrompt;
   if (isVerifiedAdult && /remove\s+(her\s+)?(top|shirt|clothes|tank\s+top|bra)/i.test(rawPrompt)) {
     cleanPrompt = `${rawPrompt}, topless woman, bare chest, nude upper body`;
@@ -344,7 +347,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
           "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["19", 1] }, "class_type": "CLIPTextEncode" },
-          "16": { "inputs": { "text": "", "clip": ["19", 1] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "text": negativePrompt, "clip": ["19", 1] }, "class_type": "CLIPTextEncode" },
           "3": {
             "inputs": {
               "seed": randomSeed,
@@ -372,7 +375,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "10": { "inputs": { "vae_name": targetQwenVae }, "class_type": "VAELoader" },
           "11": { "inputs": { "clip_name": targetQwenClip, "type": "stable_diffusion", "device": "cpu" }, "class_type": "CLIPLoader" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
-          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "text": negativePrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
           "7": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptySD3LatentImage" },
           "3": {
             "inputs": {
@@ -406,7 +409,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "12": { "inputs": { "image": ["2", 0], "upscale_method": "nearest-exact", "megapixels": 1, "resolution_steps": 1 }, "class_type": "ImageScaleToTotalPixels" },
           "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
-          "16": { "inputs": { "conditioning": ["5", 0] }, "class_type": "ConditioningZeroOut" },
+          "16": { "inputs": { "text": negativePrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
           "3": {
             "inputs": {
               "seed": randomSeed,
@@ -435,7 +438,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "3": { "inputs": { "vae_name": targetZVae }, "class_type": "VAELoader" },
           "4": { "inputs": { "model": ["1", 0], "shift": 3 }, "class_type": "ModelSamplingAuraFlow" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["2", 0] }, "class_type": "CLIPTextEncode" },
-          "6": { "inputs": { "conditioning": ["5", 0] }, "class_type": "ConditioningZeroOut" },
+          "6": { "inputs": { "text": negativePrompt, "clip": ["2", 0] }, "class_type": "CLIPTextEncode" },
           "7": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptySD3LatentImage" },
           "8": {
             "inputs": {
@@ -469,7 +472,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "4": { "inputs": { "pixels": ["12", 0], "vae": ["10", 0] }, "class_type": "VAEEncode" },
           "5": { "inputs": { "text": cleanPrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
           "15": { "inputs": { "conditioning": ["5", 0], "guidance": customCfg ?? 3.5 }, "class_type": "FluxGuidance" },
-          "16": { "inputs": { "text": "", "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
+          "16": { "inputs": { "text": negativePrompt, "clip": ["11", 0] }, "class_type": "CLIPTextEncode" },
           "3": {
             "inputs": {
               "seed": randomSeed,
@@ -497,7 +500,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           "71": { "inputs": { "clip_name": targetFlux2Clip, "type": "stable_diffusion", "device": "default" }, "class_type": "CLIPLoader" },
           "72": { "inputs": { "vae_name": targetFlux2Vae }, "class_type": "VAELoader" },
           "74": { "inputs": { "text": cleanPrompt, "clip": ["71", 0] }, "class_type": "CLIPTextEncode" },
-          "67": { "inputs": { "text": "", "clip": ["71", 0] }, "class_type": "CLIPTextEncode" },
+          "67": { "inputs": { "text": negativePrompt, "clip": ["71", 0] }, "class_type": "CLIPTextEncode" },
           "66": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptySD3LatentImage" },
           "64": {
             "inputs": {
@@ -525,7 +528,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
         prompt: {
           "4": { "inputs": { "ckpt_name": ckptList[0] }, "class_type": "CheckpointLoaderSimple" },
           "6": { "inputs": { "text": cleanPrompt, "clip": ["4", 1] }, "class_type": "CLIPTextEncode" },
-          "7": { "inputs": { "text": "", "clip": ["4", 1] }, "class_type": "CLIPTextEncode" },
+          "7": { "inputs": { "text": negativePrompt, "clip": ["4", 1] }, "class_type": "CLIPTextEncode" },
           "5": { "inputs": { "width": 1024, "height": 1024, "batch_size": 1 }, "class_type": "EmptyLatentImage" },
           "3": {
             "inputs": {

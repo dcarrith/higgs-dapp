@@ -217,4 +217,52 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
     expect(reply).toContain('invariant rest mass');
     expect(reply).toContain('- @quarky');
   });
+
+  it('includes standard negative prompts in ComfyUI image generation payloads', async () => {
+    let capturedPayload = null;
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      if (url.includes('/object_info')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ CheckpointLoaderSimple: { input: { required: { ckpt_name: [["flux2-klein-9b.safetensors"]] } } } })
+        });
+      }
+      if (url.includes('/prompt')) {
+        capturedPayload = JSON.parse(opts.body);
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ prompt_id: 'test_prompt_neg_123' })
+        });
+      }
+      if (url.includes('/history')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            test_prompt_neg_123: {
+              outputs: {
+                "9": { images: [{ filename: "neg_test.png", subfolder: "" }] }
+              }
+            }
+          })
+        });
+      }
+      if (url.includes('/view')) {
+        return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['dummy'])) });
+      }
+      return Promise.resolve({ ok: false });
+    });
+
+    await queryComfyUiImageGeneration({
+      prompt: '@quarky generate a high resolution landscape',
+      comfyUiEndpoint: 'http://quarky.higgs.global:8188'
+    });
+
+    expect(capturedPayload).not.toBeNull();
+    const promptNodes = capturedPayload.prompt;
+    // Find node with class_type CLIPTextEncode that contains negative prompt text
+    const textEncodeNodes = Object.values(promptNodes).filter(n => n.class_type === 'CLIPTextEncode');
+    const negativeNode = textEncodeNodes.find(n => n.inputs.text && n.inputs.text.includes('deformed, bad anatomy:1.4'));
+    expect(negativeNode).toBeDefined();
+    expect(negativeNode.inputs.text).toContain('deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated');
+  });
 });
