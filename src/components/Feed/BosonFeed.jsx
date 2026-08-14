@@ -9,7 +9,7 @@ import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck, getActiveQuarkyJobs, removeActiveQuarkyJob, checkComfyUiPromptResult } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
-import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId } from '../../services/digStorageService';
+import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp } from '../../services/digStorageService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -383,14 +383,20 @@ export default function BosonFeed({ initialSlug = '' }) {
         author: authorDisplayName
       });
 
+      const nowIso = new Date().toISOString();
+      const nowTs = Date.now();
+
       const newBoson = {
-        id: `boson_${Date.now()}`,
+        id: `boson_${nowTs}`,
         author: address,
         authorName: authorDisplayName,
         content: textToSubmit,
         image: attachedImage || null,
         nft: attachedNft || null,
         timestamp: 'Just now',
+        createdAt: nowIso,
+        createdAtTimestamp: nowTs,
+        updatedAtTimestamp: nowTs,
         likes: 0,
         entangles: 0,
         signature: sigData.signature.substring(0, 10) + '...',
@@ -556,16 +562,22 @@ export default function BosonFeed({ initialSlug = '' }) {
     if (!current) return;
 
     const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Node Operator');
+    const replyNowIso = new Date().toISOString();
+    const replyNowTs = Date.now();
+
     const newReply = {
-      id: `reply_${Date.now()}`,
+      id: `reply_${replyNowTs}`,
       author: address,
       authorName: authorDisplayName,
       text: replyText.trim(),
-      timestamp: 'Just now'
+      timestamp: 'Just now',
+      createdAt: replyNowIso,
+      createdAtTimestamp: replyNowTs
     };
 
     const updated = {
       ...current,
+      updatedAtTimestamp: replyNowTs,
       replies: [...(current.replies || []), newReply]
     };
 
@@ -673,8 +685,7 @@ export default function BosonFeed({ initialSlug = '' }) {
     return slug === selectedSlug || b.id === selectedSlug;
   }) : null;
 
-  const displayedBosons = targetedBoson ? [targetedBoson] : gatedBosons.filter(b => {
-
+  const filteredBosons = targetedBoson ? [targetedBoson] : gatedBosons.filter(b => {
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
       const matchContent = b.content && b.content.toLowerCase().includes(q);
@@ -695,6 +706,8 @@ export default function BosonFeed({ initialSlug = '' }) {
     if (activeFilter === 'Synced') return b.synced === true;
     return true;
   });
+
+  const displayedBosons = targetedBoson ? [targetedBoson] : filteredBosons.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">

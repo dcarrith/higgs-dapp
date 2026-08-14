@@ -306,4 +306,39 @@ describe('DIG DataStore Storage Service', () => {
     expect(parsedPayload[0].id).toBe('boson_active_888');
     expect(parsedPayload.some(b => b.id === 'boson_retracted_777')).toBe(false);
   });
+
+  it('mergeBosonLists sorts bosons with most recent creation date first', () => {
+    const older = { id: 'boson_1700000000000', content: 'Older post', createdAtTimestamp: 1700000000000, replies: [] };
+    const newer = { id: 'boson_1720000000000', content: 'Newer post', createdAtTimestamp: 1720000000000, replies: [] };
+
+    const merged = mergeBosonLists([older], [newer], false);
+    expect(merged).toHaveLength(2);
+    expect(merged[0].id).toBe('boson_1720000000000');
+    expect(merged[1].id).toBe('boson_1700000000000');
+  });
+
+  it('mergeBosonLists resurfaces an older boson when it receives a new comment/reply', () => {
+    const olderWithNewReply = {
+      id: 'boson_1700000000000',
+      content: 'Older post that just got commented on',
+      createdAtTimestamp: 1700000000000,
+      replies: [
+        { id: 'reply_1730000000000', text: 'Fresh comment!', createdAtTimestamp: 1730000000000 }
+      ]
+    };
+
+    const mediumNewerWithoutReplies = {
+      id: 'boson_1720000000000',
+      content: 'Medium post without comments',
+      createdAtTimestamp: 1720000000000,
+      replies: []
+    };
+
+    const merged = mergeBosonLists([mediumNewerWithoutReplies], [olderWithNewReply], false);
+    expect(merged).toHaveLength(2);
+    // The older boson with the newer reply should be sorted first!
+    expect(merged[0].id).toBe('boson_1700000000000');
+    expect(merged[1].id).toBe('boson_1720000000000');
+  });
 });
+

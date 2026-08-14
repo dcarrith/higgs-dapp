@@ -222,7 +222,96 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
   processList(baseList, true);
   processList(incomingList, false);
 
-  return Array.from(map.values());
+  const merged = Array.from(map.values());
+  return merged.sort((a, b) => getBosonActivityTimestamp(b) - getBosonActivityTimestamp(a));
+}
+
+/**
+ * Calculates the most recent activity timestamp for a Boson particle,
+ * taking into account creation date, edit date, and the date of the latest reply.
+ */
+export function getBosonActivityTimestamp(boson) {
+  if (!boson || typeof boson !== 'object') return 0;
+
+  let maxTime = 0;
+
+  // 1. Explicit numeric timestamps
+  if (boson.updatedAtTimestamp && !isNaN(Number(boson.updatedAtTimestamp))) {
+    maxTime = Math.max(maxTime, Number(boson.updatedAtTimestamp));
+  }
+  if (boson.createdAtTimestamp && !isNaN(Number(boson.createdAtTimestamp))) {
+    maxTime = Math.max(maxTime, Number(boson.createdAtTimestamp));
+  }
+  if (boson.createdAt) {
+    const parsed = Date.parse(boson.createdAt);
+    if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
+  }
+
+  // 2. Parse from numeric ID (e.g. boson_1723650200000)
+  if (boson.id && typeof boson.id === 'string') {
+    const idMatch = boson.id.match(/(\d{10,13})/);
+    if (idMatch) {
+      const idNum = Number(idMatch[1]);
+      const ts = idNum < 10000000000 ? idNum * 1000 : idNum;
+      maxTime = Math.max(maxTime, ts);
+    }
+  }
+
+  // 3. Parse relative timestamp strings if maxTime is still 0
+  if (maxTime === 0 && boson.timestamp && typeof boson.timestamp === 'string') {
+    const tsStr = boson.timestamp.toLowerCase().trim();
+    if (tsStr.includes('just now') || tsStr.includes('moments ago') || tsStr.includes('second')) {
+      maxTime = Math.max(maxTime, Date.now() - 5000);
+    } else {
+      const minMatch = tsStr.match(/(\d+)\s*(m|min|minute)/);
+      const hourMatch = tsStr.match(/(\d+)\s*(h|hr|hour)/);
+      const dayMatch = tsStr.match(/(\d+)\s*(d|day)/);
+      if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
+      else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
+      else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
+      else {
+        const parsed = Date.parse(boson.timestamp);
+        if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
+      }
+    }
+  }
+
+  // 4. Scan all replies for latest reply timestamp (to bump commented bosons to the top)
+  if (Array.isArray(boson.replies)) {
+    for (const reply of boson.replies) {
+      if (!reply) continue;
+      if (reply.createdAtTimestamp && !isNaN(Number(reply.createdAtTimestamp))) {
+        maxTime = Math.max(maxTime, Number(reply.createdAtTimestamp));
+      }
+      if (reply.createdAt) {
+        const parsed = Date.parse(reply.createdAt);
+        if (!isNaN(parsed)) maxTime = Math.max(maxTime, parsed);
+      }
+      if (reply.id && typeof reply.id === 'string') {
+        const rMatch = reply.id.match(/(\d{10,13})/);
+        if (rMatch) {
+          const rNum = Number(rMatch[1]);
+          const rTs = rNum < 10000000000 ? rNum * 1000 : rNum;
+          maxTime = Math.max(maxTime, rTs);
+        }
+      }
+      if (reply.timestamp && typeof reply.timestamp === 'string') {
+        const rStr = reply.timestamp.toLowerCase().trim();
+        if (rStr.includes('just now') || rStr.includes('moments ago') || rStr.includes('second')) {
+          maxTime = Math.max(maxTime, Date.now() - 5000);
+        } else {
+          const minMatch = rStr.match(/(\d+)\s*(m|min|minute)/);
+          const hourMatch = rStr.match(/(\d+)\s*(h|hr|hour)/);
+          const dayMatch = rStr.match(/(\d+)\s*(d|day)/);
+          if (minMatch) maxTime = Math.max(maxTime, Date.now() - Number(minMatch[1]) * 60 * 1000);
+          else if (hourMatch) maxTime = Math.max(maxTime, Date.now() - Number(hourMatch[1]) * 3600 * 1000);
+          else if (dayMatch) maxTime = Math.max(maxTime, Date.now() - Number(dayMatch[1]) * 86400 * 1000);
+        }
+      }
+    }
+  }
+
+  return maxTime;
 }
 
 /**
