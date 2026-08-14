@@ -1,8 +1,70 @@
-/**
- * Service & Queue State Manager for @quarky AI Fact-Checker
- * Queries local AMD Ryzen Stryx AI HALO LLM Endpoint at http://192.168.1.70:1234/v1/chat/completions
- * and routes image generation requests to local ComfyUI API at http://192.168.1.70:8188.
- */
+const ACTIVE_JOBS_STORAGE_KEY = 'higgs_active_quarky_jobs';
+
+export function getActiveQuarkyJobs() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(ACTIVE_JOBS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        const now = Date.now();
+        // Keep active jobs within 15 minutes
+        return parsed.filter(j => j && j.promptId && (now - (j.timestamp || 0) < 900000));
+      }
+    }
+  } catch (e) {}
+  return [];
+}
+
+export function registerActiveQuarkyJob(job) {
+  if (typeof window === 'undefined' || !job || !job.promptId) return;
+  try {
+    const current = getActiveQuarkyJobs().filter(j => j.promptId !== job.promptId);
+    const updated = [...current, { ...job, timestamp: job.timestamp || Date.now() }];
+    localStorage.setItem(ACTIVE_JOBS_STORAGE_KEY, JSON.stringify(updated));
+  } catch (e) {}
+}
+
+export function removeActiveQuarkyJob(promptId) {
+  if (typeof window === 'undefined' || !promptId) return;
+  try {
+    const current = getActiveQuarkyJobs().filter(j => j.promptId !== promptId && j.jobId !== promptId);
+    localStorage.setItem(ACTIVE_JOBS_STORAGE_KEY, JSON.stringify(current));
+  } catch (e) {}
+}
+
+export async function checkComfyUiPromptResult(targetEndpoint, promptId, comfyUiEndpoint = null, cleanPrompt = '') {
+  if (!targetEndpoint || !promptId) return null;
+  try {
+    const histRes = await fetch(`${targetEndpoint}/history/${promptId}`);
+    if (histRes.ok) {
+      const histData = await histRes.json();
+      const item = histData[promptId];
+
+      if (item && item.status && item.status.status_str === 'error') {
+        const execMsg = item.status.messages?.[0]?.[1]?.exception_message
+          || item.status.messages?.[0]?.[1]?.exception_type
+          || 'ComfyUI execution error';
+        return { status: 'error', error: execMsg };
+      }
+
+      if (item && item.outputs) {
+        for (const nodeKey of Object.keys(item.outputs)) {
+          const nodeOutput = item.outputs[nodeKey];
+          if (nodeOutput && Array.isArray(nodeOutput.images) && nodeOutput.images.length > 0) {
+            const outputImageName = nodeOutput.images[0].filename;
+            const outputSubfolder = nodeOutput.images[0].subfolder || '';
+            const viewEndpoint = (targetEndpoint === '/comfyui-api') ? '/comfyui-api' : (comfyUiEndpoint || 'http://quarky.higgs.global:8188');
+            const imageUrl = `${viewEndpoint}/view?filename=${encodeURIComponent(outputImageName)}&subfolder=${encodeURIComponent(outputSubfolder)}&type=output`;
+            const replyMarkdown = `Here is your generated image for: "${cleanPrompt}"\n\n![Generated Image](${imageUrl})\n\n- @quarky`;
+            return { status: 'completed', imageUrl, replyMarkdown, outputImageName };
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return { status: 'processing' };
+}
 
 /**
  * Detects if a post content is requesting image generation via full phrases or shortcut acronyms.
@@ -218,9 +280,9 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
   // 1. Discover models installed on target ComfyUI server
   const { ckptList = [], unetList = [], clipList = [], vaeList = [] } = await discoverComfyUiModels(targetEndpoint);
 
-  // Categorize Z-Image-Turbo models (Workflow #1)
+  // Categorize Z-Image-Turbo models (Workflow #1 - strictly 2560-dim Qwen 3B / Lumina)
   const zUnet = unetList.find(name => /z_image_turbo|z-image|turbo/i.test(name));
-  const zClip = clipList.find(name => /qwen_3_4b|qwen/i.test(name));
+  const zClip = clipList.find(name => /qwen_3_4b|qwen.*3(\.4)?b|lumina/i.test(name));
   const zVae = vaeList.find(name => /^ae\.safetensors$/i.test(name) || (name.toLowerCase().startsWith('ae') && !name.toLowerCase().includes('flux')));
 
   const targetZUnet = zUnet || "z_image_turbo_bf16.safetensors";
@@ -229,16 +291,16 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
 
   // Categorize FLUX.2 Klein 9B models for img2img (Workflow #2)
   const flux2Unet = unetList.find(name => /flux-2-klein-base-9b|flux-2-klein/i.test(name)) || unetList.find(name => /flux/i.test(name));
-  const flux2Clip = clipList.find(name => /flux2-klein-9b-uncensored|flux2-klein/i.test(name)) || clipList.find(name => /klein/i.test(name));
+  const flux2Clip = clipList.find(name => /flux2-klein-9b-uncensored|flux2-klein/i.test(name)) || clipList.find(name => /klein/i.test(name)) || clipList.find(name => /t5xxl|clip_l/i.test(name));
   const flux2Vae = vaeList.find(name => /vae-text-encoder-for-flux-klein-9b\.safetensors/i.test(name)) || vaeList.find(name => /vae-text-encoder-for-flux/i.test(name));
 
   const targetFlux2Unet = flux2Unet || "flux-2-klein-base-9b-fp8.safetensors";
   const targetFlux2Clip = flux2Clip || "flux2-klein-9b-uncensored-text-encoder.safetensors";
   const targetFlux2Vae = flux2Vae || "vae-text-encoder-for-flux-klein-9b.safetensors";
 
-  // Categorize Official Qwen-Image Pipeline models
+  // Categorize Official Qwen-Image Pipeline models (strictly 3584-dim Qwen 2.5 7B VL)
   const qwenUnet = unetList.find(name => /qwen_image/i.test(name));
-  const qwenClip = clipList.find(name => /qwen_2\.5_vl/i.test(name));
+  const qwenClip = clipList.find(name => /qwen_2\.5_vl|qwen.*7b|qwen_2\.5/i.test(name));
   const qwenVae = vaeList.find(name => /qwen_image_vae/i.test(name));
 
   const targetQwenUnet = qwenUnet || "qwen_image_fp8_e4m3fn.safetensors";
@@ -538,6 +600,17 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
           let outputImageName = null;
           let outputSubfolder = '';
 
+          // Register in persistent active jobs queue for refresh auto-recovery
+          registerActiveQuarkyJob({
+            promptId,
+            targetEndpoint,
+            comfyUiEndpoint,
+            cleanPrompt,
+            bosonId: workflowConfig?.bosonId,
+            replyId: workflowConfig?.replyId,
+            timestamp: Date.now()
+          });
+
           onProgress?.(`🎨 **Rendering image on ComfyUI pipeline (${candidate.name})...**`);
 
           // Poll /history/{prompt_id} for up to 600 seconds (10 mins) for generation to complete
@@ -559,6 +632,7 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
                     || 'ComfyUI execution error';
                   console.warn(`[Quarky ComfyUI] Candidate payload '${candidate.name}' failed on prompt ID ${promptId}: ${execMsg}`);
                   lastComfyError = execMsg;
+                  removeActiveQuarkyJob(promptId);
                   break; // Stop polling this candidate and immediately proceed to next candidate payload!
                 }
 
@@ -577,11 +651,13 @@ export async function queryComfyUiImageGeneration({ prompt, comfyUiEndpoint, att
 
             if (outputImageName) {
               lastComfyError = null;
+              removeActiveQuarkyJob(promptId);
               break;
             }
           }
 
           if (outputImageName) {
+            removeActiveQuarkyJob(promptId);
             onProgress?.(`🖼️ **Streaming image data into DataLayer particle card...**`);
 
             const viewEndpoint = (targetEndpoint === '/comfyui-api') ? '/comfyui-api' : (comfyUiEndpoint || 'http://quarky.higgs.global:8188');

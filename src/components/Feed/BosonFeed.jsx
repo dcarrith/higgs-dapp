@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify } from '../../utils/urlUtils';
-import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import { queryQuarkyFactCheck, getActiveQuarkyJobs, removeActiveQuarkyJob, checkComfyUiPromptResult } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
 import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId } from '../../services/digStorageService';
@@ -221,6 +221,61 @@ export default function BosonFeed({ initialSlug = '' }) {
     }
   }, [dataStores, userStoreId]);
 
+  // Auto-recovery for in-flight Quarky ComfyUI generation jobs across browser reloads
+  useEffect(() => {
+    const activeJobs = getActiveQuarkyJobs();
+    if (activeJobs.length === 0) return;
+
+    activeJobs.forEach(async (job) => {
+      const { promptId, targetEndpoint, comfyUiEndpoint, bosonId, cleanPrompt } = job;
+      if (!promptId) return;
+
+      for (let i = 0; i < 90; i++) {
+        const result = await checkComfyUiPromptResult(targetEndpoint, promptId, comfyUiEndpoint, cleanPrompt);
+        if (!result) break;
+
+        if (result.status === 'completed') {
+          removeActiveQuarkyJob(promptId);
+
+          const quarkyReply = {
+            id: `reply_quarky_${Date.now()}`,
+            author: 'did:chia:quarky_ai_halo',
+            authorName: '@quarky',
+            text: result.replyMarkdown,
+            timestamp: 'Just now',
+            isAi: true,
+            image: result.imageUrl
+          };
+
+          setBosons(prev => {
+            const nextList = prev.map(b => {
+              if (b.id === bosonId) {
+                const cleanReplies = (b.replies || []).filter(r => !r.isPending && r.text !== '@quarky is thinking...');
+                const updated = {
+                  ...b,
+                  image: b.image || result.imageUrl,
+                  replies: [...cleanReplies, quarkyReply]
+                };
+                if (typeof addBosonToDataStore === 'function') {
+                  addBosonToDataStore(updated);
+                }
+                return updated;
+              }
+              return b;
+            });
+            return nextList;
+          });
+          break;
+        } else if (result.status === 'error') {
+          removeActiveQuarkyJob(promptId);
+          break;
+        }
+
+        await new Promise(r => setTimeout(r, 2000));
+      }
+    });
+  }, []);
+
   // Image Upload Handler with client canvas downscaling to prevent quota issues
   const handleImageFileUpload = (e, isEdit = false) => {
     const file = e.target.files?.[0];
@@ -392,7 +447,7 @@ export default function BosonFeed({ initialSlug = '' }) {
           postType: 'Boson Particle',
           attachedImage: newBoson.image,
           onProgress: handleProgress,
-          workflowConfig: quarkyWorkflowConfig,
+          workflowConfig: { ...quarkyWorkflowConfig, bosonId: newBoson.id, replyId: pendingReplyId },
           userCredentials: userCredentialsWithFounder
         }).then(quarkyReplyText => {
           const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
@@ -554,7 +609,7 @@ export default function BosonFeed({ initialSlug = '' }) {
         postType: 'Boson Particle Reply',
         attachedImage: current.image,
         onProgress: handleReplyProgress,
-        workflowConfig: quarkyWorkflowConfig,
+        workflowConfig: { ...quarkyWorkflowConfig, bosonId, replyId: pendingReplyId },
         userCredentials: userCredentialsWithFounder
       }).then(quarkyReplyText => {
         const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
