@@ -148,7 +148,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
   const [bosons, setBosons] = useState(initialBosonsFromDig.length > 0 ? initialBosonsFromDig : [
     {
-      id: 'boson_101',
+      id: 'boson_102',
       author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
       authorName: 'Dr. Quantum',
       content: 'Just deployed the Merkle state reconciliation rule for DIG node #142 on testnet11. Superposition latency reduced to 18ms!',
@@ -163,7 +163,7 @@ export default function BosonFeed({ initialSlug = '' }) {
       ]
     },
     {
-      id: 'boson_100',
+      id: 'boson_101',
       author: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
       authorName: 'ChiaBuilder_99',
       content: 'Published non-custodial .offer file for Quantum Entanglement NFT #007. Zero escrow, zero contract risk. Inspect on NFT marketplace tab!',
@@ -406,29 +406,26 @@ export default function BosonFeed({ initialSlug = '' }) {
             isAi: true,
             image: generatedImgUrl
           };
-          let completedBoson = null;
+          const targetPersisted = {
+            ...newBoson,
+            image: newBoson.image || generatedImgUrl,
+            replies: [quarkyReply]
+          };
+
           setBosons(prev => {
             const nextList = prev.map(b => {
               if (b.id === newBoson.id) {
                 const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
-                const updated = { 
+                return { 
                   ...b, 
                   image: b.image || generatedImgUrl,
                   replies: [...cleanReplies, quarkyReply] 
                 };
-                completedBoson = updated;
-                return updated;
               }
               return b;
             });
             return nextList;
           });
-
-          const targetPersisted = completedBoson || {
-            ...newBoson,
-            image: newBoson.image || generatedImgUrl,
-            replies: [quarkyReply]
-          };
 
           if (typeof addBosonToDataStore === 'function') {
             addBosonToDataStore(targetPersisted);
@@ -570,27 +567,24 @@ export default function BosonFeed({ initialSlug = '' }) {
           isAi: true,
           image: generatedImgUrl
         };
-        let completedBoson = null;
+        const targetPersisted = {
+          ...updated,
+          replies: [...(updated.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending), quarkyReply]
+        };
+
         setBosons(prev => {
           const nextList = prev.map(b => {
             if (b.id === bosonId) {
               const cleanReplies = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
-              const finalUpdated = { 
+              return { 
                 ...b, 
                 replies: [...cleanReplies, quarkyReply] 
               };
-              completedBoson = finalUpdated;
-              return finalUpdated;
             }
             return b;
           });
           return nextList;
         });
-
-        const targetPersisted = completedBoson || {
-          ...updated,
-          replies: [...(updated.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending), quarkyReply]
-        };
 
         if (typeof addBosonToDataStore === 'function') {
           addBosonToDataStore(targetPersisted);

@@ -336,5 +336,59 @@ describe('BosonFeed Component', () => {
 
     vi.restoreAllMocks();
   });
+
+  it('persists standard Quarky text fact-check replies on posts across page reloads', async () => {
+    vi.spyOn(QuarkyServiceModule, 'queryQuarkyFactCheck').mockResolvedValue(
+      '🔬 **Quarky Fact-Check Verification**\n\nQuantum state reconciliation uptime is verified at 99.98% across DIG nodes. - @quarky'
+    );
+
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123456' })
+    );
+
+    const { unmount } = render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
+    fireEvent.change(textarea, { target: { value: 'Is the Merkle latency actually 18ms? @quarky' } });
+
+    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    await act(async () => {
+      fireEvent.click(submitBtn);
+      await new Promise(r => setTimeout(r, 200));
+    });
+
+    expect(screen.getByText(/Is the Merkle latency actually 18ms\? @quarky/i)).toBeInTheDocument();
+
+    // Reload page by unmounting and rendering afresh
+    unmount();
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    // Verify post and standard fact-check reply persist
+    expect(screen.getByText(/Is the Merkle latency actually 18ms\? @quarky/i)).toBeInTheDocument();
+    const factCard = screen.getByText(/Is the Merkle latency actually 18ms\? @quarky/i).closest('.holographic-panel');
+    expect(within(factCard).queryByText(/0 Replies/i)).not.toBeInTheDocument();
+    expect(within(factCard).getByText(/1 Replies/i)).toBeInTheDocument();
+    expect(screen.getByText(/Quantum state reconciliation uptime is verified at 99.98%/i)).toBeInTheDocument();
+
+    vi.restoreAllMocks();
+  });
 });
 

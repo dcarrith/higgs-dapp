@@ -86,6 +86,19 @@ export function acceptChiaOffer(offerString, takerAddress) {
   };
 }
 
+const SYSTEM_STORE_IDS = {
+  'Bosons Feed Store': '0x1000000000000000000000000000000000000000000000000000000000000001',
+  'Fermions Scientific Library': '0x1000000000000000000000000000000000000000000000000000000000000002',
+  'Quantum Groups & DAO Registry': '0x1000000000000000000000000000000000000000000000000000000000000003',
+  'Higgs NFT Provenance Ledger': '0x1000000000000000000000000000000000000000000000000000000000000004',
+  'DIG P2P Mirror Network Store': '0x1000000000000000000000000000000000000000000000000000000000000005',
+  'Dark Matter N-Body Simulation Store': '0x1000000000000000000000000000000000000000000000000000000000000006',
+  'Chialisp Smart Coin Registry': '0x1000000000000000000000000000000000000000000000000000000000000007',
+  'Sub-Atomic Particle Collision Archive': '0x1000000000000000000000000000000000000000000000000000000000000008',
+  'Decentralized Identity Indexer': '0x1000000000000000000000000000000000000000000000000000000000000009',
+  'Testnet11 Spend Height Telemetry': '0x1000000000000000000000000000000000000000000000000000000000000010'
+};
+
 /**
  * Creates a DataLayer store record with Merkle tree root hash
  * @param {string} label
@@ -93,7 +106,7 @@ export function acceptChiaOffer(offerString, takerAddress) {
  * @returns {Object} dataStore
  */
 export function createDataLayerStore(label, kvPairs = {}) {
-  const storeId = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+  const storeId = SYSTEM_STORE_IDS[label] || ('0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
   const rootHash = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
   
   return {

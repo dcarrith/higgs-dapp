@@ -139,4 +139,110 @@ describe('DIG DataStore Storage Service', () => {
     const b1 = parsed.find(b => b.id === 'b1');
     expect(b1.replies).toHaveLength(2);
   });
+
+  it('mergeDataStores matches stores by storeName even if storeId differs across sessions', () => {
+    const session1Stores = [
+      {
+        storeId: '0xrandom_session_1',
+        storeName: 'Bosons Feed Store',
+        kvPairs: {
+          type: 'social_feed',
+          payload: JSON.stringify([
+            {
+              id: 'b_fact_1',
+              content: 'Is quantum decoherence preventable? @quarky',
+              replies: [
+                {
+                  id: 'reply_quarky_123',
+                  authorName: '@quarky',
+                  text: '🔬 Quarky Fact Check: Decoherence is governed by environmental coupling...',
+                  isAi: true
+                }
+              ]
+            }
+          ])
+        }
+      }
+    ];
+
+    const session2Stores = [
+      {
+        storeId: '0xrandom_session_2',
+        storeName: 'Bosons Feed Store',
+        kvPairs: {
+          type: 'social_feed',
+          payload: JSON.stringify([
+            {
+              id: 'b_fact_1',
+              content: 'Is quantum decoherence preventable? @quarky',
+              replies: []
+            }
+          ])
+        }
+      }
+    ];
+
+    const merged = mergeDataStores(session1Stores, session2Stores);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].storeName).toBe('Bosons Feed Store');
+    const payload = JSON.parse(merged[0].kvPairs.payload);
+    expect(payload).toHaveLength(1);
+    expect(payload[0].replies).toHaveLength(1);
+    expect(payload[0].replies[0].authorName).toBe('@quarky');
+    expect(payload[0].replies[0].text).toContain('Quarky Fact Check');
+  });
+
+  it('persists standard Quarky fact-check replies across persistent storage serialization and reload', () => {
+    const factCheckParticle = {
+      id: 'boson_fact_check_99',
+      author: 'xch1testuser',
+      authorName: 'PhysicsExplorer',
+      content: 'Can Chia DataLayer replicate Merkle trees at 18ms latency? @quarky',
+      timestamp: 'Just now',
+      likes: 5,
+      entangles: 2,
+      replies: [
+        {
+          id: 'reply_user_1',
+          author: 'xch1testuser',
+          authorName: 'PhysicsExplorer',
+          text: '@quarky please verify',
+          timestamp: 'Just now'
+        },
+        {
+          id: 'reply_quarky_standard',
+          author: 'did:chia:quarky_ai_halo',
+          authorName: '@quarky',
+          text: '🔬 **Quarky Fact-Check Verification**\n\nVerified 32-byte Merkle tree root hash across DIG P2P nodes. Superposition delta confirms state reconciliation uptime at 99.98%. - @quarky',
+          timestamp: 'Just now',
+          isAi: true
+        }
+      ]
+    };
+
+    const initialDataStores = [
+      {
+        storeId: '0x1000000000000000000000000000000000000000000000000000000000000001',
+        storeName: 'Bosons Feed Store',
+        kvPairs: {
+          type: 'social_feed',
+          records_count: '1',
+          payload: JSON.stringify([factCheckParticle])
+        }
+      }
+    ];
+
+    saveStoresToPersistentStorage(initialDataStores);
+    const loadedStores = loadStoresFromLocalStorage();
+    expect(loadedStores).not.toBeNull();
+    expect(loadedStores).toHaveLength(1);
+
+    const loadedPayload = JSON.parse(loadedStores[0].kvPairs.payload);
+    expect(loadedPayload).toHaveLength(1);
+    expect(loadedPayload[0].id).toBe('boson_fact_check_99');
+    expect(loadedPayload[0].replies).toHaveLength(2);
+    expect(loadedPayload[0].replies[1].authorName).toBe('@quarky');
+    expect(loadedPayload[0].replies[1].isAi).toBe(true);
+    expect(loadedPayload[0].replies[1].text).toContain('Quarky Fact-Check Verification');
+  });
 });

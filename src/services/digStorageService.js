@@ -86,17 +86,36 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
         });
       } else {
         const repliesMap = new Map();
+
+        const findReplyKey = (reply) => {
+          if (!reply) return null;
+          const directRId = reply.id ? String(reply.id).toLowerCase() : null;
+          if (directRId && repliesMap.has(directRId)) return directRId;
+
+          if (reply.text && String(reply.text).trim() !== '') {
+            const textLower = String(reply.text).trim().toLowerCase();
+            for (const [rk, rv] of repliesMap.entries()) {
+              if (rv.text && String(rv.text).trim().toLowerCase() === textLower) {
+                return rk;
+              }
+            }
+          }
+          return directRId || (reply.text ? String(reply.text).toLowerCase() : null);
+        };
+
         (existing.replies || []).forEach(r => {
-          const rKey = r.id || r.text;
+          if (!r) return;
+          const rKey = findReplyKey(r) || String(r.id || r.text || '');
           if (rKey) repliesMap.set(rKey, r);
         });
 
         cleanReplies.forEach(r => {
-          const rKey = r.id || r.text;
+          if (!r) return;
+          const rKey = findReplyKey(r) || String(r.id || r.text || '');
           if (!rKey) return;
           const prev = repliesMap.get(rKey);
           if (!prev || (prev.isPending && !r.isPending) || (!prev.image && r.image)) {
-            repliesMap.set(rKey, r);
+            repliesMap.set(rKey, { ...prev, ...r });
           }
         });
 
@@ -140,15 +159,42 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
   if (!Array.isArray(incomingStores)) incomingStores = [];
 
   const storeMap = new Map();
-  const getStoreKey = (s) => (s?.storeId || s?.storeName || '').toLowerCase();
+
+  const findMatchingStoreKey = (store) => {
+    if (!store) return null;
+    const nameLower = store.storeName ? String(store.storeName).toLowerCase().trim() : null;
+    const idLower = store.storeId ? String(store.storeId).toLowerCase().trim() : null;
+
+    // Match by storeName first if available
+    if (nameLower) {
+      for (const [key, existing] of storeMap.entries()) {
+        if (existing.storeName && String(existing.storeName).toLowerCase().trim() === nameLower) {
+          return key;
+        }
+      }
+    }
+
+    // Match by storeId
+    if (idLower) {
+      for (const [key, existing] of storeMap.entries()) {
+        if (existing.storeId && String(existing.storeId).toLowerCase().trim() === idLower) {
+          return key;
+        }
+      }
+    }
+
+    return idLower || nameLower || String(Math.random());
+  };
 
   baseStores.forEach(s => {
-    if (s) storeMap.set(getStoreKey(s), s);
+    if (!s) return;
+    const key = findMatchingStoreKey(s);
+    storeMap.set(key, s);
   });
 
   incomingStores.forEach(inc => {
     if (!inc) return;
-    const key = getStoreKey(inc);
+    const key = findMatchingStoreKey(inc);
     const existing = storeMap.get(key);
 
     if (!existing) {
@@ -180,6 +226,8 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
       storeMap.set(key, {
         ...existing,
         ...inc,
+        storeId: existing.storeId || inc.storeId,
+        storeName: existing.storeName || inc.storeName,
         lastSynced: Math.max(existing.lastSynced || 0, inc.lastSynced || 0, Date.now()),
         kvPairs: {
           ...existing.kvPairs,
