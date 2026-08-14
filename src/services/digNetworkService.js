@@ -25,11 +25,13 @@ const inMemoryStoreRelay = new Map();
 export async function pushDataStoreUpdate(store) {
   if (!store || !store.storeId) return false;
 
-  // 1. Save to in-memory local relay
-  inMemoryStoreRelay.set(store.storeId, {
+  // 1. Save to in-memory local relay (keyed by both storeId and storeName)
+  const updatedStoreWithTs = {
     ...store,
-    lastSynced: Date.now()
-  });
+    lastSynced: store.lastSynced || Date.now()
+  };
+  if (store.storeId) inMemoryStoreRelay.set(store.storeId, updatedStoreWithTs);
+  if (store.storeName) inMemoryStoreRelay.set(store.storeName, updatedStoreWithTs);
 
   // 2. Broadcast to other open browser tabs on same host
   if (broadcastChannel) {
