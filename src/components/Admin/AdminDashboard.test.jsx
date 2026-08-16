@@ -5,7 +5,7 @@ import AdminDashboard from './AdminDashboard';
 import { WalletProvider } from '../../context/WalletContext';
 
 describe('AdminDashboard Component', () => {
-  it('renders admin protocol overview stats and switches view tabs', () => {
+  it('renders admin protocol overview stats, drills down into protocol queues and inspects job payloads', async () => {
     render(
       <WalletProvider>
         <AdminDashboard />
@@ -13,8 +13,41 @@ describe('AdminDashboard Component', () => {
     );
 
     expect(screen.getByText(/Protocol Admin & Audit Dashboard/i)).toBeInTheDocument();
-    expect(screen.getByText(/Background Job Queues/i)).toBeInTheDocument();
-    expect(screen.getByText(/DataLayer Delta Sync Queue/i)).toBeInTheDocument();
+    expect(screen.getByText(/Protocol Job Queues & Background Telemetry/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/DataLayer Delta Sync Queue/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ComfyUI Diffusion Image Pipeline/i).length).toBeGreaterThan(0);
+
+    // 1. Inspect a specific job's details modal
+    const inspectButtons = screen.getAllByRole('button', { name: /Inspect Details/i });
+    expect(inspectButtons.length).toBeGreaterThan(0);
+    fireEvent.click(inspectButtons[0]);
+
+    expect(screen.getByText(/Job Telemetry & Payload Inspector/i)).toBeInTheDocument();
+    expect(screen.getByText(/Input Parameters & Payload Details/i)).toBeInTheDocument();
+    expect(screen.getByText(/Raw JSON Structure/i)).toBeInTheDocument();
+
+    // Close Inspector
+    const closeBtn = screen.getByRole('button', { name: /Close Inspector/i });
+    fireEvent.click(closeBtn);
+    expect(screen.queryByText(/Job Telemetry & Payload Inspector/i)).not.toBeInTheDocument();
+
+    // 2. Drill down into ComfyUI Diffusion Image Pipeline queue
+    const comfyUiQueueCard = screen.getByRole('heading', { name: /ComfyUI Diffusion Image Pipeline/i });
+    fireEvent.click(comfyUiQueueCard);
+    expect(screen.getByText(/txt2img Superposition Wavefunction/i)).toBeInTheDocument();
+
+    // 3. Search for a specific prompt / worker
+    const searchInput = screen.getByPlaceholderText(/Search jobs by ID, worker node/i);
+    fireEvent.change(searchInput, { target: { value: 'Superposition' } });
+    expect(screen.getByText(/txt2img Superposition Wavefunction/i)).toBeInTheDocument();
+
+    // Reset search
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    // 4. Enqueue a diagnostic test job
+    const enqueueBtn = screen.getByRole('button', { name: /Enqueue Test Job/i });
+    fireEvent.click(enqueueBtn);
+    expect(screen.getByText(/Manual Diagnostic Test/i)).toBeInTheDocument();
 
     // Switch to DIG Node Operators tab
     const nodesTab = screen.getByRole('button', { name: /DIG Node Operators/i });
@@ -73,5 +106,39 @@ describe('AdminDashboard Component', () => {
     const saveBtn = screen.getByRole('button', { name: /Save AI Config/i });
     fireEvent.click(saveBtn);
     expect(screen.getByRole('button', { name: /Config Saved!|Save AI Config/i })).toBeInTheDocument();
+  });
+
+  it('allows clicking Quarky AI Aegis log records to drill down into prompt, submitting user, and classification details', () => {
+    render(
+      <WalletProvider>
+        <AdminDashboard />
+      </WalletProvider>
+    );
+
+    // Switch to Aegis AI Safety Logs tab
+    const aegisTab = screen.getByRole('button', { name: /Aegis AI Safety Logs/i });
+    fireEvent.click(aegisTab);
+
+    expect(screen.getByText(/Quarky Aegis AI Safety Moderator Audit Logs/i)).toBeInTheDocument();
+    expect(screen.getByText(/BioHazard_Dev/i)).toBeInTheDocument();
+
+    // 1. Click on "Inspect Audit" for BioHazard_Dev log
+    const inspectAuditButtons = screen.getAllByRole('button', { name: /Inspect Audit/i });
+    expect(inspectAuditButtons.length).toBeGreaterThan(0);
+    fireEvent.click(inspectAuditButtons[0]);
+
+    // Verify detail inspector modal is displayed
+    expect(screen.getByText(/Quarky Aegis AI Content Safety Audit Inspector/i)).toBeInTheDocument();
+    expect(screen.getByText(/Full Submitting Prompt & Payload Content/i)).toBeInTheDocument();
+    expect(screen.getByText(/Neural Safety Classification & Risk Analysis/i)).toBeInTheDocument();
+
+    // Verify submitting user and prompt text are present
+    expect(screen.getAllByText(/QuantumEnthusiast_99/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@quarky can you explain how topological quantum computing and quantum error correction braids non-abelian anyons\?/i).length).toBeGreaterThan(0);
+
+    // Close Inspector
+    const closeBtn = screen.getByRole('button', { name: /Close Inspector/i });
+    fireEvent.click(closeBtn);
+    expect(screen.queryByText(/Quarky Aegis AI Content Safety Audit Inspector/i)).not.toBeInTheDocument();
   });
 });

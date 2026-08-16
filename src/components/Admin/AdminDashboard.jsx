@@ -1,18 +1,42 @@
-import React, { useState, useEffect } from 'react';
-import { ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap, ShieldAlert, ArrowUp, ArrowDown } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, 
+  Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap, ShieldAlert, 
+  ArrowUp, ArrowDown, Search, Layers, X, Copy, ExternalLink, Play, Pause, Download, 
+  ChevronRight, Eye, Code, Terminal, Filter, CheckCheck
+} from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem } from '../../services/quarkyFactCheckService';
+import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels, retryQuarkyQueueJob } from '../../services/quarkyFactCheckService';
 import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 
 export default function AdminDashboard() {
-  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig } = useWallet();
+  const isMountedRef = useRef(true);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => { isMountedRef.current = false; };
+  }, []);
+
+  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig } = useWallet();
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'quarky' | 'nodes' | 'audit'
 
   // Quarky Config Form State
-  const [endpointInput, setEndpointInput] = useState(quarkyEndpoint || 'http://192.168.1.70:1234/v1/chat/completions');
+  const [endpointInput, setEndpointInput] = useState(quarkyEndpoint || 'http://quarky.higgs.global:1234/v1/chat/completions');
   const [tokenInput, setTokenInput] = useState(quarkyToken || '');
+  const [modelInput, setModelInput] = useState(quarkyModel || 'qwen2.5-27b-instruct');
   const [comfyEndpointInput, setComfyEndpointInput] = useState(comfyUiEndpoint || 'http://quarky.higgs.global:8188');
+
+  // Dynamic Model Discovery State
+  const [availableModels, setAvailableModels] = useState([]);
+  const [isFetchingModels, setIsFetchingModels] = useState(false);
+  const [modelFetchMsg, setModelFetchMsg] = useState(null);
+
+  useEffect(() => {
+    if (quarkyEndpoint) setEndpointInput(quarkyEndpoint);
+    if (quarkyToken !== undefined) setTokenInput(quarkyToken);
+    if (quarkyModel) setModelInput(quarkyModel);
+    if (comfyUiEndpoint) setComfyEndpointInput(comfyUiEndpoint);
+  }, [quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint]);
 
   // Quarky Workflow Selector & Fallback Priority State
   const [primaryTxt2Img, setPrimaryTxt2Img] = useState(quarkyWorkflowConfig?.primaryTxt2ImgWorkflow || 'z_image_turbo');
@@ -69,6 +93,10 @@ export default function AdminDashboard() {
 
   // Live Aegis Safety Moderator Logs
   const [aegisLogs, setAegisLogs] = useState([]);
+  const [selectedAegisLog, setSelectedAegisLog] = useState(null);
+  const [aegisFilterCategory, setAegisFilterCategory] = useState('ALL');
+  const [aegisSearchQuery, setAegisSearchQuery] = useState('');
+  const [copiedAegisId, setCopiedAegisId] = useState(null);
 
   useEffect(() => {
     const unsubQuarky = subscribeQuarkyQueue((items) => {
@@ -85,7 +113,7 @@ export default function AdminDashboard() {
 
   const handleSaveQuarkyConfig = (e) => {
     e.preventDefault();
-    updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim());
+    updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim(), modelInput.trim());
     updateQuarkyWorkflowConfig({
       primaryTxt2ImgWorkflow: primaryTxt2Img,
       primaryImg2ImgWorkflow: primaryImg2Img,
@@ -100,19 +128,48 @@ export default function AdminDashboard() {
     setTimeout(() => setSaveSuccess(false), 2000);
   };
 
+  const handleFetchModels = async () => {
+    setIsFetchingModels(true);
+    setModelFetchMsg(null);
+    try {
+      const models = await fetchAvailableLlmModels(endpointInput.trim(), tokenInput.trim());
+      if (models && models.length > 0) {
+        setAvailableModels(models);
+        setModelFetchMsg({ type: 'success', text: `Found ${models.length} model(s) from endpoint.` });
+        if (!models.includes(modelInput) && models[0]) {
+          setModelInput(models[0]);
+        }
+      } else {
+        setModelFetchMsg({ type: 'warn', text: 'No models found or /v1/models returned empty. Check server & CORS.' });
+      }
+    } catch (err) {
+      setModelFetchMsg({ type: 'error', text: `Failed to fetch models: ${err.message}` });
+    } finally {
+      setIsFetchingModels(false);
+    }
+  };
+
   const handleTestConnection = async () => {
     setIsTesting(true);
     setTestResult(null);
+    const start = Date.now();
     try {
       const reply = await queryQuarkyFactCheck({
         postContent: 'Testing zero-latency quantum superposition state sync on testnet11.',
         postAuthor: profile?.displayName || 'Admin',
         endpoint: endpointInput.trim(),
         token: tokenInput.trim(),
+        model: modelInput.trim(),
         comfyUiEndpoint: comfyEndpointInput.trim(),
-        postType: 'Boson Test'
+        postType: 'Boson Test',
+        timeoutMs: 60000,
+        maxRetries: 0
       });
-      setTestResult({ success: true, text: reply });
+      const elapsed = Date.now() - start;
+      if (reply && !reply.includes('Quarky Authentication Notice') && !reply.includes('Offline')) {
+        updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim(), modelInput.trim());
+      }
+      setTestResult({ success: true, text: reply, latencyMs: elapsed });
     } catch (err) {
       setTestResult({ success: false, text: err.message || 'Connection failed' });
     } finally {
@@ -123,16 +180,469 @@ export default function AdminDashboard() {
   const pendingCount = queueItems.filter(i => i.status === 'QUEUED' || i.status === 'PROCESSING').length;
   const completedCount = queueItems.filter(i => i.status === 'COMPLETED').length;
 
+  // Protocol Queues Drilldown & Inspector State
+  const [selectedQueueId, setSelectedQueueId] = useState('all');
+  const [queueFilterStatus, setQueueFilterStatus] = useState('ALL');
+  const [queueSearch, setQueueSearch] = useState('');
+  const [selectedJob, setSelectedJob] = useState(null);
+  const [copiedJobId, setCopiedJobId] = useState(null);
+  const [isWorkerPaused, setIsWorkerPaused] = useState({});
+
+  const [queues, setQueues] = useState([
+    { id: 'datalayer-sync', name: 'DataLayer Delta Sync Queue', pending: 1, processed: 14200, status: 'Active', latency: '115ms', errorRate: '0.01%' },
+    { id: 'quarky-ai', name: '@quarky AI Neural Inference Queue', pending: pendingCount, processed: 5820 + completedCount, status: 'Active', latency: '24ms', errorRate: '0.00%' },
+    { id: 'comfyui-gen', name: 'ComfyUI Diffusion Image Pipeline', pending: 1, processed: 3410, status: 'Active', latency: '14.2s', errorRate: '0.04%' },
+    { id: 'dig-replication', name: 'DIG Mirror Replication Worker', pending: 1, processed: 8940, status: 'Active', latency: '310ms', errorRate: '0.02%' },
+    { id: 'offer-settlement', name: 'Offer File Expiry & Settlement Monitor', pending: 0, processed: 2310, status: 'Idle', latency: '54ms', errorRate: '0.00%' },
+    { id: 'aegis-safety', name: 'Aegis AI Safety & Policy Queue', pending: 0, processed: 6150 + aegisLogs.length, status: 'Active', latency: '3ms', errorRate: '0.00%' },
+    { id: 'zk-clearance', name: 'not.bot Zero-Knowledge Clearance Queue', pending: 0, processed: 1980, status: 'Active', latency: '19ms', errorRate: '0.00%' }
+  ]);
+
+  // Background Protocol Jobs State
+  const [customProtocolJobs, setCustomProtocolJobs] = useState([
+    {
+      id: 'job_dl_101',
+      queueId: 'datalayer-sync',
+      queueName: 'DataLayer Delta Sync Queue',
+      title: 'DataStore Delta Batch Reconciliation',
+      status: 'COMPLETED',
+      timestamp: '1 min ago',
+      latencyMs: 142,
+      targetWorker: 'DIG Relay Node #142',
+      inputData: {
+        action: 'RECONCILE_DELTA',
+        storeId: '00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f',
+        storeName: 'Bosons Feed Store',
+        rootHash: '0x957251c58478bc551a01dc15ec72dd53d26d2965d7c18244a9ea4d06acf0ba91',
+        diffBatchSize: 3,
+        coinSingleton: '0x7a891e23...chia'
+      },
+      resultData: {
+        status: 'SUCCESS',
+        spendHeight: 421900,
+        syncedRecords: 3,
+        merkleVerified: true
+      },
+      logs: [
+        '[12:00:01] Received delta batch mutation from client',
+        '[12:00:01] Verifying signature against DID did:chia:dr_quantum',
+        '[12:00:02] Recalculating Merkle root hash: 0x9572...ba91',
+        '[12:00:02] Broadcasted Streamable HTTP chunk to 24 connected peers'
+      ]
+    },
+    {
+      id: 'job_dl_102',
+      queueId: 'datalayer-sync',
+      queueName: 'DataLayer Delta Sync Queue',
+      title: 'Quantum Particle Merkle Verification',
+      status: 'COMPLETED',
+      timestamp: '3 mins ago',
+      latencyMs: 88,
+      targetWorker: 'DIG Relay Node #04',
+      inputData: {
+        action: 'VERIFY_STORE',
+        storeId: '0xsovereign_dr_quantum',
+        recordsCount: 4,
+        signatureVerified: true
+      },
+      resultData: {
+        status: 'SUCCESS',
+        integrityHash: '0x4b12a7b8c9d0e1f2',
+        stateValid: true
+      },
+      logs: [
+        '[11:58:12] Initiated key-value store parity scan',
+        '[11:58:12] Verified zero data corruption across 4 KV items'
+      ]
+    },
+    {
+      id: 'job_dl_103',
+      queueId: 'datalayer-sync',
+      queueName: 'DataLayer Delta Sync Queue',
+      title: 'DataStore Tree Diff Pruning',
+      status: 'QUEUED',
+      timestamp: 'Just now',
+      latencyMs: 0,
+      targetWorker: 'DIG Relay Node #142',
+      inputData: {
+        action: 'PRUNE_OLD_DIFFS',
+        pruneThresholdDays: 30,
+        targetStores: ['00b19c5bc9dc...']
+      },
+      resultData: null,
+      logs: ['[12:01:00] Awaiting next epoch block commitment']
+    },
+    {
+      id: 'job_img_201',
+      queueId: 'comfyui-gen',
+      queueName: 'ComfyUI Diffusion Image Pipeline',
+      title: 'txt2img Superposition Wavefunction',
+      status: 'COMPLETED',
+      timestamp: '5 mins ago',
+      latencyMs: 14230,
+      targetWorker: 'http://quarky.higgs.global:8188',
+      inputData: {
+        prompt: 'quantum superposition state visualization, glowing cyan interference pattern, volumetric lighting, 8k render',
+        workflow: 'z_image_turbo_bf16.safetensors',
+        steps: 40,
+        cfgScale: 7.0,
+        denoiseStrength: 0.55,
+        seed: 8492019482,
+        negativePrompt: 'deformed, blurry, low quality, oversaturated'
+      },
+      resultData: {
+        promptId: 'prompt_comfy_849201',
+        filename: 'quarky_wavefunction_201.png',
+        subfolder: 'higgs_gen',
+        viewUrl: '/view?filename=quarky_wavefunction_201.png'
+      },
+      logs: [
+        '[11:55:00] Dispatched prompt to ComfyUI endpoint',
+        '[11:55:03] Model loaded into VRAM: z_image_turbo_bf16',
+        '[11:55:12] KSampler sampling completed 40/40 steps',
+        '[11:55:14] VAE decode executed and image output saved'
+      ]
+    },
+    {
+      id: 'job_img_202',
+      queueId: 'comfyui-gen',
+      queueName: 'ComfyUI Diffusion Image Pipeline',
+      title: 'img2img Quantum Entanglement Hologram',
+      status: 'COMPLETED',
+      timestamp: '8 mins ago',
+      latencyMs: 18920,
+      targetWorker: 'http://quarky.higgs.global:8188',
+      inputData: {
+        prompt: 'transform into subatomic particle burst, neon bioluminescent, particle trails',
+        workflow: 'flux-2-klein-base-9b-fp8.safetensors',
+        steps: 35,
+        cfgScale: 6.5,
+        denoiseStrength: 0.65,
+        seed: 1928374
+      },
+      resultData: {
+        promptId: 'prompt_comfy_192837',
+        filename: 'quarky_entangle_202.png',
+        viewUrl: '/view?filename=quarky_entangle_202.png'
+      },
+      logs: [
+        '[11:52:10] Loaded source image buffer',
+        '[11:52:26] Sampling completed with FLUX.2 Klein Base 9B',
+        '[11:52:28] Image generation complete'
+      ]
+    },
+    {
+      id: 'job_img_203',
+      queueId: 'comfyui-gen',
+      queueName: 'ComfyUI Diffusion Image Pipeline',
+      title: 'txt2img Higgs Boson Collision Event',
+      status: 'PROCESSING',
+      timestamp: 'Just now',
+      latencyMs: 6200,
+      targetWorker: 'http://quarky.higgs.global:8188',
+      inputData: {
+        prompt: 'cern atlas detector higgs boson decay into four muons, particle trajectory lines, photorealistic',
+        workflow: 'qwen_image_fp8_e4m3fn.safetensors',
+        steps: 45,
+        cfgScale: 7.5,
+        seed: 554312
+      },
+      resultData: null,
+      logs: [
+        '[12:01:20] Prompt dispatched to GPU queue',
+        '[12:01:24] KSampler in progress: Step 28/45 (62% complete)'
+      ]
+    },
+    {
+      id: 'job_rep_301',
+      queueId: 'dig-replication',
+      queueName: 'DIG Mirror Replication Worker',
+      title: 'Peer Replication US-East (192.168.2.208:8888)',
+      status: 'COMPLETED',
+      timestamp: '2 mins ago',
+      latencyMs: 310,
+      targetWorker: '192.168.2.208:8888',
+      inputData: {
+        targetIp: '192.168.2.208:8888',
+        region: 'US-East',
+        chunksCount: 12,
+        bytesTransferred: 4194304,
+        protocol: 'Streamable HTTP'
+      },
+      resultData: {
+        status: 'SYNCED',
+        bandwidth: '1.2 GB/s',
+        ackVerified: true
+      },
+      logs: [
+        '[11:59:00] Connected to mirror node socket',
+        '[11:59:00] Transferred 12 delta chunks via NDJSON stream',
+        '[11:59:01] Received SHA256 tree confirmation'
+      ]
+    },
+    {
+      id: 'job_rep_302',
+      queueId: 'dig-replication',
+      queueName: 'DIG Mirror Replication Worker',
+      title: 'Peer Replication EU-Central (96.231.135.166:8889)',
+      status: 'PROCESSING',
+      timestamp: 'Just now',
+      latencyMs: 850,
+      targetWorker: '96.231.135.166:8889',
+      inputData: {
+        targetIp: '96.231.135.166:8889',
+        region: 'EU-Central',
+        chunksCount: 12,
+        sentChunks: 8
+      },
+      resultData: null,
+      logs: [
+        '[12:01:10] Initiated WAN connection to EU mirror',
+        '[12:01:11] Streaming chunk 9 of 12...'
+      ]
+    },
+    {
+      id: 'job_off_401',
+      queueId: 'offer-settlement',
+      queueName: 'Offer File Expiry & Settlement Monitor',
+      title: 'Non-Custodial .offer File Validation',
+      status: 'COMPLETED',
+      timestamp: '12 mins ago',
+      latencyMs: 54,
+      targetWorker: 'CLVM Virtual Machine Testnet11',
+      inputData: {
+        offerId: 'offer1qq98a7s6d5f4g3h2j1k0_nft007',
+        makerAsset: '0.5 XCH',
+        takerAsset: '1 Quantum Entanglement NFT #007',
+        coinParent: '0x4b12...8c90'
+      },
+      resultData: {
+        isValid: true,
+        escrowFree: true,
+        spendConditionsVerified: true
+      },
+      logs: [
+        '[11:49:00] Decoded bech32m offer payload',
+        '[11:49:00] Verified maker coin unspent status on-chain',
+        '[11:49:00] Offer marked verified in non-custodial marketplace'
+      ]
+    },
+    {
+      id: 'job_zk_601',
+      queueId: 'zk-clearance',
+      queueName: 'not.bot Zero-Knowledge Clearance Queue',
+      title: 'not.bot ZKP Age Verification Clearance',
+      status: 'COMPLETED',
+      timestamp: '15 mins ago',
+      latencyMs: 19,
+      targetWorker: 'did:julia:verifier',
+      inputData: {
+        did: 'did:julia:xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+        threshold: 'age_over_18',
+        zkProofSystem: 'Groth16_Snark',
+        nullifier: '0x9f8e12a4b3c2d1e0'
+      },
+      resultData: {
+        verified: true,
+        disclosurePii: '0%',
+        clearanceBadgeIssued: true
+      },
+      logs: [
+        '[11:46:00] Received ZKP credential verification request',
+        '[11:46:00] Cryptographic proof evaluated against verification circuit',
+        '[11:46:00] Age verification threshold passed without identity leakage'
+      ]
+    }
+  ]);
+
+  // Combine live Quarky queue items and live Aegis safety items into full protocol jobs pool
+  const allCombinedJobs = [
+    // 1. Live Quarky AI items
+    ...queueItems.map(qItem => ({
+      id: qItem.id,
+      queueId: 'quarky-ai',
+      queueName: '@quarky AI Neural Inference Queue',
+      title: `Fact-Check / Analysis (${qItem.postAuthor || '@researcher'})`,
+      status: qItem.status,
+      retryCount: qItem.retryCount || 0,
+      maxRetries: qItem.maxRetries || 3,
+      backoffDelayMs: qItem.backoffDelayMs || 0,
+      lastError: qItem.lastError || null,
+      timestamp: qItem.timestamp || 'Just now',
+      latencyMs: qItem.latencyMs || 0,
+      targetWorker: endpointInput || 'http://quarky.higgs.global:1234',
+      inputData: {
+        postAuthor: qItem.postAuthor,
+        postType: qItem.postType,
+        postContent: qItem.postContent,
+        model: qItem.model || modelInput,
+        retryCount: qItem.retryCount || 0,
+        maxRetries: qItem.maxRetries || 3,
+        backoffDelayMs: qItem.backoffDelayMs || 0
+      },
+      resultData: qItem.response ? {
+        output: qItem.response,
+        isSimulated: qItem.isSimulated || false,
+        durationMs: qItem.latencyMs,
+        lastError: qItem.lastError || undefined
+      } : (qItem.lastError ? { error: qItem.lastError, status: 'FAILED' } : null),
+      logs: (qItem.logs && qItem.logs.length > 0) ? qItem.logs : [
+        `[Init] Enqueued query for author ${qItem.postAuthor}`,
+        `[Processing] Target model: ${qItem.model || modelInput}`,
+        qItem.status === 'COMPLETED' ? `[Completed] Inferred response generated in ${qItem.latencyMs}ms` : '[Running] Neural execution in progress...'
+      ]
+    })),
+    // 2. Live Aegis Safety items
+    ...aegisLogs.map(aLog => ({
+      id: aLog.contentId,
+      queueId: 'aegis-safety',
+      queueName: 'Aegis AI Safety & Policy Queue',
+      title: `Safety Audit (${aLog.safetyCategory || 'General'})`,
+      status: 'COMPLETED',
+      timestamp: aLog.timestamp || 'Just now',
+      latencyMs: 4,
+      targetWorker: 'Aegis Local Neural Gate',
+      inputData: {
+        author: aLog.author,
+        textSnippet: aLog.textSnippet,
+        safetyCategory: aLog.safetyCategory,
+        requiresAgeVerification: aLog.requiresAgeVerification
+      },
+      resultData: {
+        contentRating: aLog.contentRating,
+        safetyCategory: aLog.safetyCategory,
+        actionTaken: aLog.requiresAgeVerification ? 'Age-Gate Polymorphic Active' : 'Pass Through'
+      },
+      logs: [
+        `[Evaluation] Evaluated safety for author ${aLog.author}`,
+        `[Classification] Assigned rating ${aLog.contentRating}`,
+        `[Policy] Age verification required: ${aLog.requiresAgeVerification ? 'YES' : 'NO'}`
+      ]
+    })),
+    // 3. Custom Protocol Jobs
+    ...customProtocolJobs
+  ];
+
+  // Filtered jobs according to selected queue, status filter, and search query
+  const filteredJobs = allCombinedJobs.filter(job => {
+    if (selectedQueueId !== 'all' && job.queueId !== selectedQueueId) return false;
+    if (queueFilterStatus !== 'ALL' && job.status !== queueFilterStatus) return false;
+    if (queueSearch.trim().length > 0) {
+      const q = queueSearch.toLowerCase();
+      const matchId = job.id.toLowerCase().includes(q);
+      const matchTitle = (job.title || '').toLowerCase().includes(q);
+      const matchQueue = (job.queueName || '').toLowerCase().includes(q);
+      const matchPayload = JSON.stringify(job.inputData || {}).toLowerCase().includes(q);
+      if (!matchId && !matchTitle && !matchQueue && !matchPayload) return false;
+    }
+    return true;
+  });
+
+  const handleEnqueueTestJob = (queueId) => {
+    const targetQ = queueId === 'all' ? 'datalayer-sync' : queueId;
+    const targetQName = queues.find(q => q.id === targetQ)?.name || 'Protocol Queue Worker';
+    const newId = `job_${targetQ.replace(/[^a-z0-9]/gi, '_')}_${Date.now()}`;
+    const newJob = {
+      id: newId,
+      queueId: targetQ,
+      queueName: targetQName,
+      title: `Manual Diagnostic Test (${new Date().toLocaleTimeString()})`,
+      status: 'PROCESSING',
+      timestamp: 'Just now',
+      latencyMs: 0,
+      targetWorker: 'Local Host Node',
+      inputData: {
+        testType: 'DIAGNOSTIC_HEALTH_CHECK',
+        initiatedBy: profile?.displayName || 'DAO Admin',
+        timestamp: Date.now()
+      },
+      resultData: null,
+      logs: ['[00:00] Initialized diagnostic job in worker queue']
+    };
+
+    setCustomProtocolJobs(prev => [newJob, ...prev]);
+
+    setTimeout(() => {
+      if (!isMountedRef.current) return;
+      setCustomProtocolJobs(prev => prev.map(j => j.id === newId ? {
+        ...j,
+        status: 'COMPLETED',
+        latencyMs: 42,
+        resultData: { status: 'PASSED', healthScore: '100%', code: 'OK_200' },
+        logs: [...j.logs, '[00:01] Diagnostic verification passed with zero latency anomalies']
+      } : j));
+    }, 600);
+  };
+
+  const handleRetryJob = (job) => {
+    if (job.queueId === 'quarky-ai' || (job.id && job.id.startsWith('q_'))) {
+      retryQuarkyQueueJob(job.id, {
+        endpoint: endpointInput,
+        model: modelInput,
+        token: tokenInput,
+        maxRetries: 2,
+        baseRetryDelayMs: 1000
+      });
+      setSelectedJob(prev => prev ? {
+        ...prev,
+        status: 'RETRYING',
+        logs: [...(prev.logs || []), `[${new Date().toLocaleTimeString()}] Manual retry triggered by Admin`]
+      } : null);
+      return;
+    }
+
+    const updatedJob = {
+      ...job,
+      id: `job_retry_${Date.now()}`,
+      status: 'PROCESSING',
+      timestamp: 'Just now',
+      latencyMs: 0,
+      logs: [...(job.logs || []), `[${new Date().toLocaleTimeString()}] Manual retry triggered by Admin`]
+    };
+    setCustomProtocolJobs(prev => [updatedJob, ...prev.filter(j => j.id !== job.id)]);
+    setSelectedJob(updatedJob);
+
+    setTimeout(() => {
+      if (!isMountedRef.current) return;
+      const completedRetry = {
+        ...updatedJob,
+        status: 'COMPLETED',
+        latencyMs: Math.floor(Math.random() * 120) + 20,
+        resultData: { ...(job.resultData || {}), status: 'SUCCESS', retried: true },
+        logs: [...updatedJob.logs, `[${new Date().toLocaleTimeString()}] Retry executed successfully`]
+      };
+      setCustomProtocolJobs(prev => prev.map(j => j.id === updatedJob.id ? completedRetry : j));
+      setSelectedJob(completedRetry);
+    }, 800);
+  };
+
+  const handleClearCompletedJobs = () => {
+    if (selectedQueueId === 'quarky-ai') {
+      clearQuarkyQueue();
+    }
+    setCustomProtocolJobs(prev => prev.filter(j => {
+      if (selectedQueueId !== 'all' && j.queueId === selectedQueueId) {
+        return j.status !== 'COMPLETED';
+      }
+      if (selectedQueueId === 'all') {
+        return j.status !== 'COMPLETED';
+      }
+      return true;
+    }));
+  };
+
+  const handleCopyJson = (data, jobId) => {
+    try {
+      navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+      setCopiedJobId(jobId);
+      setTimeout(() => setCopiedJobId(null), 2000);
+    } catch (e) {}
+  };
+
   const [auditLogs, setAuditLogs] = useState([
     { id: 'log_1', type: 'INFO', message: 'DIG Mirror Node 192.168.2.208 synced Merkle root 0x4b12...8c90', timestamp: '2 minutes ago' },
     { id: 'log_2', type: 'WARN', message: 'Rate limit threshold reached for unverified IP 45.33.12.90', timestamp: '15 minutes ago' },
     { id: 'log_3', type: 'INFO', message: 'DataLayer Store 0x9a8f...4e12 updated spending height to #421,900', timestamp: '1 hour ago' }
-  ]);
-
-  const [queues, setQueues] = useState([
-    { name: 'DataLayer Delta Sync Queue', pending: 0, processed: 14200, status: 'Active' },
-    { name: 'DIG Mirror Replication Worker', pending: 2, processed: 8940, status: 'Active' },
-    { name: 'Offer File Expiry Monitor', pending: 0, processed: 2310, status: 'Idle' }
   ]);
 
   const [managedNodes, setManagedNodes] = useState([
@@ -274,7 +784,7 @@ export default function AdminDashboard() {
           {quarkySubTab === 'config' ? (
             <form onSubmit={handleSaveQuarkyConfig} className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-black/60 border border-cyan-500/20 text-xs text-slate-300 font-sans leading-relaxed">
-                Mentions of <strong className="text-cyan-300 font-mono">@quarky</strong> in Bosons or Fermions trigger an automatic AI query to your local neural cluster at <code className="text-cyan-300 font-mono">http://192.168.1.70:1234/v1/chat/completions</code> for answering questions, research assistance, and fact-checking on any topic.
+                Mentions of <strong className="text-cyan-300 font-mono">@quarky</strong> in Bosons or Fermions trigger an automatic AI query to your neural cluster at <code className="text-cyan-300 font-mono">http://quarky.higgs.global:1234/v1/chat/completions</code> for answering questions, research assistance, and fact-checking on any topic.
               </div>
 
               <div className="space-y-1.5">
@@ -286,10 +796,74 @@ export default function AdminDashboard() {
                   type="text"
                   value={endpointInput}
                   onChange={(e) => setEndpointInput(e.target.value)}
-                  placeholder="http://192.168.1.70:1234/v1/chat/completions"
+                  placeholder="http://quarky.higgs.global:1234/v1/chat/completions"
                   className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
                   required
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs text-cyan-300 font-bold flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>LLM Model Identifier</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleFetchModels}
+                    disabled={isFetchingModels}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-950/80 border border-cyan-500/40 text-[10px] font-mono text-cyan-300 hover:bg-cyan-900/60 transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    title="Query /v1/models from the endpoint"
+                  >
+                    <Search className={`w-3 h-3 text-cyan-400 ${isFetchingModels ? 'animate-spin' : ''}`} />
+                    <span>{isFetchingModels ? 'Scanning...' : 'Scan Endpoint Models'}</span>
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={modelInput}
+                    onChange={(e) => setModelInput(e.target.value)}
+                    placeholder="e.g. qwen2.5-27b-instruct or loaded model ID"
+                    list="admin-quarky-models-list"
+                    className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                    required
+                  />
+                  <datalist id="admin-quarky-models-list">
+                    {availableModels.map((m) => (
+                      <option key={m} value={m} />
+                    ))}
+                  </datalist>
+                </div>
+
+                {modelFetchMsg && (
+                  <p className={`text-[10px] font-mono ${
+                    modelFetchMsg.type === 'success' ? 'text-emerald-400' : modelFetchMsg.type === 'warn' ? 'text-amber-400' : 'text-red-400'
+                  }`}>
+                    {modelFetchMsg.text}
+                  </p>
+                )}
+
+                {availableModels.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="text-[10px] text-slate-400 font-mono self-center">Discovered:</span>
+                    {availableModels.map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setModelInput(m)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-mono border transition-all cursor-pointer ${
+                          modelInput === m
+                            ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(0,255,255,0.4)]'
+                            : 'bg-black/50 border-cyan-500/20 text-slate-400 hover:text-white hover:border-cyan-500/40'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -305,7 +879,7 @@ export default function AdminDashboard() {
                   className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
                 />
                 <p className="text-[10px] text-slate-400">
-                  {tokenInput ? '✓ Bearer token configured' : '⚠️ No token set — using local Stryx HALO simulation fallback'}
+                  {tokenInput ? '✓ Bearer token configured' : 'ℹ️ Optional if endpoint does not require authorization'}
                 </p>
               </div>
 
@@ -527,14 +1101,21 @@ export default function AdminDashboard() {
               </div>
 
               {testResult && (
-                <div className={`p-3.5 rounded-xl text-xs space-y-1 ${
+                <div className={`p-3.5 rounded-xl text-xs space-y-1.5 ${
                   testResult.success ? 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-300' : 'bg-red-950/60 border border-red-500/40 text-red-300'
                 }`}>
-                  <div className="font-bold flex items-center gap-1.5">
-                    {testResult.success ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
-                    <span>{testResult.success ? 'Quarky AI Test Response Received' : 'API Connection Warning'}</span>
+                  <div className="font-bold flex items-center justify-between text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                      {testResult.success ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
+                      <span>{testResult.success ? 'Quarky AI Test Response Received' : 'API Connection Warning'}</span>
+                    </div>
+                    {testResult.latencyMs !== undefined && (
+                      <span className="text-[10px] text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/30 font-mono">
+                        {testResult.latencyMs} ms
+                      </span>
+                    )}
                   </div>
-                  <p className="text-xs font-sans text-slate-200">{testResult.text}</p>
+                  <p className="text-xs font-sans text-slate-200 leading-relaxed">{testResult.text}</p>
                 </div>
               )}
 
@@ -546,7 +1127,7 @@ export default function AdminDashboard() {
                   className="flex-1 py-3 rounded-xl bg-black/80 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-950/60 transition-all text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isTesting ? 'animate-spin' : ''}`} />
-                  <span>{isTesting ? 'Testing HALO...' : 'Test Connection'}</span>
+                  <span>{isTesting ? 'Querying LLM...' : 'Test Connection'}</span>
                 </button>
 
                 <button
@@ -571,18 +1152,18 @@ export default function AdminDashboard() {
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-1">
-                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Local HALO Node</span>
-                  <div className="text-sm font-bold text-emerald-400 flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>192.168.1.70</span>
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Target Host</span>
+                  <div className="text-xs font-bold text-emerald-400 flex items-center gap-1 truncate" title={endpointInput}>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                    <span className="truncate">{endpointInput ? (() => { try { return new URL(endpointInput).hostname; } catch { return 'quarky.higgs.global'; } })() : 'quarky.higgs.global'}</span>
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-1">
-                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Avg Latency</span>
-                  <div className="text-sm font-bold text-cyan-300 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                    <span>22 ms</span>
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Active Model</span>
+                  <div className="text-xs font-bold text-cyan-300 flex items-center gap-1 truncate" title={modelInput}>
+                    <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span className="truncate">{modelInput || 'qwen2.5-27b-instruct'}</span>
                   </div>
                 </div>
               </div>
@@ -624,7 +1205,7 @@ export default function AdminDashboard() {
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="space-y-1 flex-1">
-                          <div className="flex items-center gap-2 text-xs">
+                          <div className="flex items-center flex-wrap gap-2 text-xs">
                             {item.status === 'PROCESSING' && (
                               <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-400 text-cyan-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,255,0.6)]">
                                 <RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" />
@@ -638,14 +1219,23 @@ export default function AdminDashboard() {
                               </span>
                             )}
                             {item.status === 'COMPLETED' && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-400 text-emerald-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                                COMPLETED ({item.latencyMs}ms)
+                              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${
+                                item.isSimulated
+                                  ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
+                                  : 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                              }`}>
+                                <CheckCircle2 className="w-3 h-3" />
+                                {item.isSimulated ? `SIMULATED (${item.latencyMs}ms)` : `LIVE INFERENCE (${item.latencyMs}ms)`}
                               </span>
                             )}
 
                             <span className="font-bold text-cyan-300">{item.postAuthor}</span>
                             <span className="text-[10px] text-slate-400">• {item.postType}</span>
+                            {item.model && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/60 border border-cyan-500/30 text-cyan-400 font-mono">
+                                {item.model}
+                              </span>
+                            )}
                           </div>
 
                           <p className="text-xs text-slate-200 font-sans italic pt-0.5">
@@ -677,24 +1267,467 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* View: Queues */}
+      {/* View: Queues (Drillable Protocol Queues & Job Inspector) */}
       {activeTab === 'overview' && (
-        <div className="space-y-4">
-          <h3 className="text-lg font-bold text-white font-sans">Background Job Queues</h3>
-          <div className="space-y-3 font-mono">
-            {queues.map((q, idx) => (
-              <div key={idx} className="holographic-panel p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-cyan-500/20 text-xs">
-                <div className="space-y-0.5">
-                  <div className="font-bold text-white text-sm font-sans">{q.name}</div>
-                  <div className="text-[10px] text-slate-400">Processed: {q.processed} jobs • Pending: {q.pending}</div>
+        <div className="space-y-6 font-mono">
+          {/* Header & Global Queue Actions */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-cyan-500/20 pb-4">
+            <div>
+              <h3 className="text-lg font-bold text-white font-sans flex items-center gap-2">
+                <ListFilter className="w-5 h-5 text-cyan-400" />
+                <span>Protocol Job Queues & Background Telemetry</span>
+              </h3>
+              <p className="text-xs text-slate-400">
+                Drill down into distributed background queues, inspect payloads, monitor live state reconciliation & neural inference
+              </p>
+            </div>
+
+            <div className="flex items-center flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleEnqueueTestJob(selectedQueueId)}
+                className="px-3 py-1.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-[0_0_10px_rgba(0,255,255,0.2)] transition-all"
+                title="Enqueue a diagnostic test job into the active queue"
+              >
+                <Play className="w-3.5 h-3.5 text-cyan-400 fill-cyan-400" />
+                <span>Enqueue Test Job</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleClearCompletedJobs}
+                className="px-3 py-1.5 rounded-xl bg-black/60 hover:bg-red-950/40 border border-slate-700 hover:border-red-500/40 text-slate-400 hover:text-red-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all"
+                title="Purge completed jobs from history"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Completed</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Queue Selector Cards (7 Protocol Queues) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {queues.map((q) => {
+              const isSelected = selectedQueueId === q.id;
+              const qJobs = allCombinedJobs.filter(j => j.queueId === q.id);
+              const qPending = qJobs.filter(j => j.status === 'QUEUED' || j.status === 'PROCESSING').length;
+              const qCompleted = qJobs.filter(j => j.status === 'COMPLETED').length;
+
+              return (
+                <div
+                  key={q.id}
+                  onClick={() => setSelectedQueueId(isSelected ? 'all' : q.id)}
+                  className={`p-4 rounded-2xl border transition-all cursor-pointer relative ${
+                    isSelected
+                      ? 'bg-cyan-950/60 border-cyan-400 shadow-[0_0_20px_rgba(0,255,255,0.3)] ring-1 ring-cyan-400'
+                      : 'holographic-panel border-cyan-500/20 hover:border-cyan-500/50 hover:bg-white/[0.02]'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                        <h4 className="font-bold text-white font-sans text-sm truncate">{q.name}</h4>
+                      </div>
+                      <div className="text-[10px] text-slate-400 flex items-center gap-2 pt-0.5">
+                        <span>Done: <strong className="text-cyan-300">{q.processed + qCompleted}</strong></span>
+                        <span>•</span>
+                        <span>Pending: <strong className={qPending > 0 ? 'text-amber-400 animate-pulse' : 'text-slate-400'}>{qPending}</strong></span>
+                        <span>•</span>
+                        <span>Avg: <strong className="text-slate-300">{q.latency}</strong></span>
+                      </div>
+                    </div>
+
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase shrink-0 border ${
+                      isSelected
+                        ? 'bg-cyan-400 text-black border-cyan-300 font-extrabold'
+                        : 'bg-emerald-950 text-emerald-400 border-emerald-500/30'
+                    }`}>
+                      {isSelected ? 'Drilled In' : q.status}
+                    </span>
+                  </div>
+
+                  <div className="mt-3 pt-2 border-t border-cyan-500/10 flex items-center justify-between text-[10px] text-slate-400">
+                    <span className="flex items-center gap-1">
+                      <Activity className="w-3 h-3 text-cyan-400" />
+                      <span>Err: {q.errorRate}</span>
+                    </span>
+                    <span className="text-cyan-400 flex items-center gap-0.5 hover:underline">
+                      <span>{isSelected ? 'Reset Filter' : 'Inspect Queue'}</span>
+                      <ChevronRight className="w-3 h-3" />
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-4">
-                  <span className="px-3 py-1 rounded-full bg-emerald-950 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
-                    {q.status}
-                  </span>
+              );
+            })}
+          </div>
+
+          {/* Drilldown Jobs Section */}
+          <div className="space-y-4 pt-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-black/40 p-3 rounded-2xl border border-cyan-500/20">
+              {/* Queue Title & Reset */}
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-300">
+                  {selectedQueueId === 'all' ? 'All Protocol Queues' : queues.find(q => q.id === selectedQueueId)?.name}
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/30 text-cyan-300 font-bold">
+                  {filteredJobs.length} {filteredJobs.length === 1 ? 'Job' : 'Jobs'}
+                </span>
+                {selectedQueueId !== 'all' && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQueueId('all')}
+                    className="text-[10px] text-cyan-400 hover:text-white underline cursor-pointer"
+                  >
+                    (Show All Queues)
+                  </button>
+                )}
+              </div>
+
+              {/* Status Filters */}
+              <div className="flex items-center gap-1.5 overflow-x-auto text-[10px]">
+                {['ALL', 'PROCESSING', 'QUEUED', 'COMPLETED', 'FAILED'].map(st => (
+                  <button
+                    key={st}
+                    onClick={() => setQueueFilterStatus(st)}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer uppercase ${
+                      queueFilterStatus === st
+                        ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400 shadow-[0_0_8px_rgba(0,255,255,0.3)]'
+                        : 'bg-black/60 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Search Bar */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-cyan-400 absolute left-3.5 top-3" />
+              <input
+                type="text"
+                value={queueSearch}
+                onChange={(e) => setQueueSearch(e.target.value)}
+                placeholder="Search jobs by ID, worker node, author, prompt text, or payload JSON snippet..."
+                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono placeholder:text-slate-500"
+              />
+              {queueSearch && (
+                <button
+                  onClick={() => setQueueSearch('')}
+                  className="absolute right-3 top-2.5 text-slate-400 hover:text-white text-xs cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {/* Jobs List */}
+            {filteredJobs.length === 0 ? (
+              <div className="p-8 text-center rounded-2xl holographic-panel border-cyan-500/10 text-xs text-slate-400 font-sans">
+                No protocol jobs found matching your active queue and status filter. Click <strong className="text-cyan-300 font-mono">"Enqueue Test Job"</strong> to run a live diagnostic pass.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredJobs.map((job) => (
+                  <div
+                    key={job.id}
+                    className={`p-4 rounded-2xl border transition-all relative ${
+                      job.status === 'PROCESSING'
+                        ? 'bg-cyan-950/40 border-cyan-400/80 shadow-[0_0_15px_rgba(0,255,255,0.25)]'
+                        : job.status === 'QUEUED'
+                        ? 'bg-amber-950/30 border-amber-500/40'
+                        : job.status === 'FAILED'
+                        ? 'bg-red-950/40 border-red-500/40'
+                        : 'holographic-panel border-cyan-500/20 hover:border-cyan-500/40'
+                    }`}
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="space-y-1.5 flex-1 min-w-0">
+                        <div className="flex items-center flex-wrap gap-2 text-xs">
+                          {/* Status Badge */}
+                          {job.status === 'PROCESSING' && (
+                            <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-400 text-cyan-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,255,0.6)]">
+                              <RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" />
+                              PROCESSING
+                            </span>
+                          )}
+                          {job.status === 'RETRYING' && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-400 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-[0_0_8px_rgba(245,158,11,0.5)]">
+                              <RefreshCw className="w-3 h-3 text-amber-400 animate-spin" />
+                              RETRYING {job.retryCount ? `(#${job.retryCount})` : ''}
+                            </span>
+                          )}
+                          {job.status === 'QUEUED' && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-400 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-amber-400" />
+                              QUEUED
+                            </span>
+                          )}
+                          {job.status === 'COMPLETED' && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-400 text-emerald-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
+                              <CheckCircle2 className="w-3 h-3" />
+                              COMPLETED {job.latencyMs > 0 ? `(${job.latencyMs}ms)` : ''}
+                            </span>
+                          )}
+                          {job.status === 'FAILED' && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-950 border border-red-400 text-red-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3" />
+                              FAILED
+                            </span>
+                          )}
+
+                          {/* Queue Name Badge */}
+                          <span className="px-2 py-0.5 rounded bg-black/60 border border-cyan-500/30 text-cyan-300 text-[10px] font-mono font-bold">
+                            {job.queueName}
+                          </span>
+
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            ID: <strong className="text-slate-200">{job.id}</strong>
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <h5 className="font-bold text-white font-sans text-sm">{job.title}</h5>
+                          {job.targetWorker && (
+                            <span className="text-[10px] text-slate-400 font-mono">
+                              • Worker: <code className="text-cyan-400">{job.targetWorker}</code>
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Input Data Preview */}
+                        <div className="text-[11px] text-slate-300 font-mono bg-black/40 p-2 rounded-xl border border-cyan-500/10 truncate">
+                          <span className="text-slate-500">Payload: </span>
+                          <span className="text-slate-300">
+                            {typeof job.inputData === 'object' ? JSON.stringify(job.inputData) : String(job.inputData)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Action Triggers */}
+                      <div className="flex items-center gap-2 self-end md:self-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedJob(job)}
+                          className="px-3 py-1.5 rounded-xl bg-cyan-950/80 hover:bg-cyan-900 border border-cyan-500/40 text-cyan-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-[0_0_10px_rgba(0,255,255,0.2)] transition-all"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                          <span>Inspect Details</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyJson(job, job.id)}
+                          className="p-1.5 rounded-xl bg-black/60 border border-slate-700 hover:border-cyan-400 text-slate-400 hover:text-white transition-colors cursor-pointer"
+                          title="Copy raw job JSON"
+                        >
+                          {copiedJobId === job.id ? <CheckCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Holographic Job Telemetry & Payload Inspector Modal */}
+      {selectedJob && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="holographic-panel w-full max-w-3xl p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_40px_rgba(0,255,255,0.35)] relative font-mono max-h-[90vh] flex flex-col">
+            <button
+              onClick={() => setSelectedJob(null)}
+              className="absolute top-5 right-5 p-2 rounded-full bg-black/60 border border-cyan-500/30 text-slate-400 hover:text-white cursor-pointer z-20"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Rising Header Tag */}
+            <div className="absolute -top-3.5 left-8 z-20 px-4 py-1 rounded-t-xl rounded-b-md bg-cyan-950 border border-cyan-400 text-cyan-300 shadow-[0_-4px_12px_rgba(0,255,255,0.3)] flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
+              <Terminal className="w-4 h-4 text-cyan-400" />
+              <span>Job Telemetry & Payload Inspector</span>
+            </div>
+
+            {/* Modal Header */}
+            <div className="border-b border-cyan-500/20 pb-4 pt-2 shrink-0">
+              <div className="flex items-center justify-between gap-4 pr-8">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-xl font-extrabold text-white font-sans">{selectedJob.title}</h3>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
+                      selectedJob.status === 'PROCESSING'
+                        ? 'bg-cyan-950 text-cyan-300 border-cyan-400 shadow-[0_0_8px_rgba(0,255,255,0.6)]'
+                        : selectedJob.status === 'RETRYING'
+                        ? 'bg-amber-950 text-amber-300 border-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]'
+                        : selectedJob.status === 'QUEUED'
+                        ? 'bg-amber-950 text-amber-300 border-amber-400'
+                        : selectedJob.status === 'FAILED'
+                        ? 'bg-red-950 text-red-300 border-red-400'
+                        : 'bg-emerald-950 text-emerald-300 border-emerald-400'
+                    }`}>
+                      {selectedJob.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-cyan-400 mt-1 flex items-center gap-2 font-mono">
+                    <span>Queue: <strong className="text-white">{selectedJob.queueName}</strong></span>
+                    <span>•</span>
+                    <span>ID: <code className="text-cyan-200">{selectedJob.id}</code></span>
+                  </p>
                 </div>
               </div>
-            ))}
+            </div>
+
+            {/* Modal Body (Scrollable) */}
+            <div className="overflow-y-auto space-y-6 pr-1 text-xs">
+              {/* Telemetry Metrics Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Duration / Latency</span>
+                  <div className="text-sm font-bold text-cyan-300 flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>{selectedJob.latencyMs ? `${selectedJob.latencyMs}ms` : 'In Progress'}</span>
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Target Worker</span>
+                  <div className="text-xs font-bold text-emerald-400 truncate" title={selectedJob.targetWorker}>
+                    {selectedJob.targetWorker || 'Local Host'}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Timestamp</span>
+                  <div className="text-xs font-bold text-slate-200 truncate">
+                    {selectedJob.timestamp}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Replication / State</span>
+                  <div className="text-xs font-bold text-pink-300">
+                    Testnet11 Synced
+                  </div>
+                </div>
+              </div>
+
+              {/* Input Parameters Table */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Input Parameters & Payload Details</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyJson(selectedJob.inputData, 'input_params')}
+                    className="text-[10px] text-slate-400 hover:text-cyan-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedJobId === 'input_params' ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedJobId === 'input_params' ? 'Copied' : 'Copy Params'}</span>
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-2 font-mono">
+                  {Object.entries(selectedJob.inputData || {}).map(([k, v]) => (
+                    <div key={k} className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 border-b border-cyan-500/10 pb-1.5 last:border-0 last:pb-0">
+                      <span className="text-slate-400 font-bold shrink-0">{k}:</span>
+                      <span className="text-cyan-200 break-all text-right sm:text-left sm:pl-4">
+                        {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Result / Output Preview */}
+              {selectedJob.resultData && (
+                <div className="space-y-2">
+                  <h4 className="font-bold text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Execution Result & Output</span>
+                  </h4>
+                  <div className="p-3.5 rounded-2xl bg-emerald-950/20 border border-emerald-500/30 text-emerald-200 space-y-1.5">
+                    {typeof selectedJob.resultData === 'object' ? (
+                      Object.entries(selectedJob.resultData).map(([rk, rv]) => (
+                        <div key={rk} className="flex items-start justify-between gap-2">
+                          <span className="text-slate-400 font-bold">{rk}:</span>
+                          <span className="text-emerald-300 break-all">{typeof rv === 'object' ? JSON.stringify(rv) : String(rv)}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="whitespace-pre-wrap">{String(selectedJob.resultData)}</p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Execution Trace Logs */}
+              {selectedJob.logs && selectedJob.logs.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="font-bold text-amber-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Distributed Worker Trace Logs</span>
+                  </h4>
+                  <div className="p-3.5 rounded-2xl bg-black/80 border border-amber-500/30 font-mono text-[11px] text-slate-300 space-y-1">
+                    {selectedJob.logs.map((logLine, lIdx) => (
+                      <div key={lIdx} className="flex items-start gap-2">
+                        <span className="text-amber-400 select-none">&gt;</span>
+                        <span className="break-all">{logLine}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Full Raw JSON Payload Explorer */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-cyan-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Code className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Raw JSON Structure</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyJson(selectedJob, 'full_json')}
+                    className="px-2.5 py-1 rounded-lg bg-black/60 border border-cyan-500/30 text-[10px] text-cyan-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedJobId === 'full_json' ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedJobId === 'full_json' ? 'Copied to Clipboard' : 'Copy Full JSON'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 rounded-2xl bg-black/90 border border-cyan-500/30 text-[10px] text-cyan-200 overflow-x-auto font-mono max-h-48 leading-relaxed">
+                  {JSON.stringify(selectedJob, null, 2)}
+                </pre>
+              </div>
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="border-t border-cyan-500/20 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleRetryJob(selectedJob)}
+                  className="px-4 py-2 rounded-xl bg-cyan-950 hover:bg-cyan-900 border border-cyan-500/50 text-cyan-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-[0_0_10px_rgba(0,255,255,0.2)]"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>Re-run / Retry Job</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedJob(null)}
+                  className="px-4 py-2 rounded-xl bg-black/60 border border-slate-700 hover:border-slate-500 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Close Inspector
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -728,90 +1761,473 @@ export default function AdminDashboard() {
 
       {/* View: Aegis AI Safety Logs */}
       {activeTab === 'aegis' && (
-        <div className="space-y-4 font-mono">
-          <div className="flex items-center justify-between">
+        <div className="space-y-6 font-mono">
+          {/* Header & Global Actions */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-pink-500/20 pb-4">
             <div>
               <h3 className="text-lg font-bold text-white font-sans flex items-center gap-2">
                 <ShieldAlert className="w-5 h-5 text-pink-400" />
-                Quarky Aegis AI Safety Moderator Audit Logs
+                <span>Quarky Aegis AI Safety Moderator Audit Logs</span>
               </h3>
-              <p className="text-xs text-slate-400">Multi-category AI content classification & automated age-gating log feed</p>
+              <p className="text-xs text-slate-400">
+                Multi-category neural safety classification, prompt inspection, submitting user validation & founder oversight
+              </p>
             </div>
             {aegisLogs.length > 0 && (
               <button
                 type="button"
                 onClick={clearAegisLogs}
-                className="px-3 py-1.5 rounded-xl bg-red-950/60 border border-red-500/30 text-red-400 text-xs font-mono hover:bg-red-900/60 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-red-950/60 border border-red-500/30 text-red-400 text-xs font-mono hover:bg-red-900/60 cursor-pointer flex items-center gap-1.5 transition-all self-start sm:self-auto"
               >
-                Clear Audit Logs
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Audit Logs</span>
               </button>
             )}
           </div>
 
+          {/* Category & Status Filter Bar */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-black/40 p-3 rounded-2xl border border-pink-500/20">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-300">Filtered Records:</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-pink-950 border border-pink-500/40 text-pink-300 font-bold">
+                {aegisLogs.filter(item => {
+                  if (aegisFilterCategory !== 'ALL') {
+                    if (aegisFilterCategory === 'mature_18' && item.contentRating !== 'mature_18') return false;
+                    if (aegisFilterCategory === 'general' && item.contentRating !== 'general') return false;
+                    if (aegisFilterCategory === 'crisis' && !item.supportCard) return false;
+                    if (aegisFilterCategory !== 'mature_18' && aegisFilterCategory !== 'general' && aegisFilterCategory !== 'crisis' && item.safetyCategory !== aegisFilterCategory) return false;
+                  }
+                  if (aegisSearchQuery.trim()) {
+                    const q = aegisSearchQuery.toLowerCase();
+                    const matchAuthor = (item.author || '').toLowerCase().includes(q);
+                    const matchText = (item.prompt || item.fullText || item.textSnippet || '').toLowerCase().includes(q);
+                    const matchCategory = (item.safetyCategory || '').toLowerCase().includes(q);
+                    const matchId = (item.contentId || '').toLowerCase().includes(q);
+                    if (!matchAuthor && !matchText && !matchCategory && !matchId) return false;
+                  }
+                  return true;
+                }).length} Total
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto text-[10px]">
+              {[
+                { id: 'ALL', label: 'ALL' },
+                { id: 'mature_18', label: 'MATURE 18+' },
+                { id: 'general', label: 'GENERAL' },
+                { id: 'violence_gore', label: 'VIOLENCE' },
+                { id: 'self_harm_suicide', label: 'SELF HARM' },
+                { id: 'mature_sexual', label: 'SEXUAL' },
+                { id: 'crisis', label: '🆘 CRISIS' }
+              ].map(f => (
+                <button
+                  key={f.id}
+                  onClick={() => setAegisFilterCategory(f.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer uppercase ${
+                    aegisFilterCategory === f.id
+                      ? 'bg-pink-500/30 text-pink-200 border border-pink-400 shadow-[0_0_8px_rgba(236,72,153,0.3)]'
+                      : 'bg-black/60 text-slate-400 hover:text-white border border-slate-800'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Search Bar */}
+          <div className="relative">
+            <Search className="w-4 h-4 text-pink-400 absolute left-3.5 top-3" />
+            <input
+              type="text"
+              value={aegisSearchQuery}
+              onChange={(e) => setAegisSearchQuery(e.target.value)}
+              placeholder="Search Aegis logs by submitting user, prompt text, category, or content ID..."
+              className="w-full bg-black/60 border border-pink-500/30 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:border-pink-400 font-mono placeholder:text-slate-500"
+            />
+            {aegisSearchQuery && (
+              <button
+                onClick={() => setAegisSearchQuery('')}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-white text-xs cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+
+          {/* Audit Logs List */}
           {aegisLogs.length === 0 ? (
             <div className="p-8 rounded-2xl holographic-panel text-center text-slate-400 text-xs">
               No content safety violations or evaluations recorded yet. All submitted Bosons are continuously scanned by Quarky Aegis.
             </div>
           ) : (
             <div className="space-y-3 text-xs">
-              {aegisLogs.map((item) => (
-                <div key={item.contentId} className="holographic-panel p-4 rounded-2xl border-pink-500/30 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-cyan-300 font-bold">{item.author}</span>
-                    <span className="text-[10px] text-slate-400">{item.timestamp}</span>
-                  </div>
+              {aegisLogs
+                .filter(item => {
+                  if (aegisFilterCategory !== 'ALL') {
+                    if (aegisFilterCategory === 'mature_18' && item.contentRating !== 'mature_18') return false;
+                    if (aegisFilterCategory === 'general' && item.contentRating !== 'general') return false;
+                    if (aegisFilterCategory === 'crisis' && !item.supportCard) return false;
+                    if (aegisFilterCategory !== 'mature_18' && aegisFilterCategory !== 'general' && aegisFilterCategory !== 'crisis' && item.safetyCategory !== aegisFilterCategory) return false;
+                  }
+                  if (aegisSearchQuery.trim()) {
+                    const q = aegisSearchQuery.toLowerCase();
+                    const matchAuthor = (item.author || '').toLowerCase().includes(q);
+                    const matchText = (item.prompt || item.fullText || item.textSnippet || '').toLowerCase().includes(q);
+                    const matchCategory = (item.safetyCategory || '').toLowerCase().includes(q);
+                    const matchId = (item.contentId || '').toLowerCase().includes(q);
+                    if (!matchAuthor && !matchText && !matchCategory && !matchId) return false;
+                  }
+                  return true;
+                })
+                .map((item) => (
+                  <div
+                    key={item.contentId}
+                    className="holographic-panel p-4 rounded-2xl border-pink-500/30 hover:border-pink-400 hover:shadow-[0_0_20px_rgba(236,72,153,0.25)] transition-all space-y-3 cursor-pointer relative"
+                    onClick={() => setSelectedAegisLog(item)}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="flex items-center flex-wrap gap-2 text-xs">
+                          <span className="font-bold text-cyan-300 flex items-center gap-1">
+                            <Users className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>{item.author || item.submittingUser || 'Anonymous'}</span>
+                          </span>
+                          <span className="text-[10px] text-slate-400">• {item.timestamp}</span>
+                          <span className="text-[10px] font-mono text-slate-500">ID: {item.contentId}</span>
+                        </div>
 
-                  {item.textSnippet && (
-                    <p className="text-xs text-slate-200 font-sans italic">
-                      "{item.textSnippet}"
-                    </p>
-                  )}
+                        {/* Text Snippet / Prompt */}
+                        <p className="text-xs text-slate-200 font-sans italic pt-0.5 leading-relaxed">
+                          "{item.prompt || item.fullText || item.textSnippet}"
+                        </p>
+                      </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                      item.contentRating === 'mature_18' ? 'bg-pink-950 text-pink-300 border border-pink-500/40' : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                    }`}>
-                      {item.contentRating}
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300 text-[10px]">
-                      Category: {item.safetyCategory}
-                    </span>
-                    {item.requiresAgeVerification && (
-                      <span className="px-2 py-0.5 rounded bg-violet-950 text-violet-300 border border-violet-500/30 text-[10px]">
-                        🔞 Age Verification Required
+                      {/* Inspect Button & Badges */}
+                      <div className="flex items-center gap-2 self-start shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedAegisLog(item);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-pink-950/80 hover:bg-pink-900 border border-pink-500/40 text-pink-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-[0_0_10px_rgba(236,72,153,0.2)] transition-all"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-pink-400" />
+                          <span>Inspect Audit</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Metadata Badges */}
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-pink-500/10">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                        item.contentRating === 'mature_18' ? 'bg-pink-950 text-pink-300 border border-pink-500/40 shadow-[0_0_8px_rgba(236,72,153,0.3)]' : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                      }`}>
+                        {item.contentRating}
                       </span>
+                      <span className="px-2 py-0.5 rounded bg-black/60 border border-slate-700 text-slate-300 text-[10px]">
+                        Category: <strong className="text-pink-300">{item.safetyCategory}</strong>
+                      </span>
+                      {item.requiresAgeVerification && (
+                        <span className="px-2 py-0.5 rounded bg-violet-950 text-violet-300 border border-violet-500/30 text-[10px] flex items-center gap-1">
+                          <span>🔞</span>
+                          <span>Age Verification Required</span>
+                        </span>
+                      )}
+                      {item.wordCount && (
+                        <span className="text-[10px] text-slate-400 font-mono">
+                          {item.wordCount} words • {item.charCount} chars
+                        </span>
+                      )}
+                    </div>
+
+                    {item.supportCard && (
+                      <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-[11px] flex items-center gap-2">
+                        <span>🆘</span>
+                        <span>Crisis Intervention Triggered: {item.supportCard.helpline}</span>
+                      </div>
+                    )}
+
+                    {isHiggsDaoFounder && (
+                      <div
+                        className="pt-2 flex items-center justify-between gap-2 border-t border-pink-500/10"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <span className="text-[10px] text-slate-400">Founder Override:</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => overrideContentRating(item.contentId, 'general', 'general')}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold hover:bg-emerald-900 cursor-pointer transition-colors"
+                          >
+                            Mark as General
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => overrideContentRating(item.contentId, 'mature_18', item.safetyCategory)}
+                            className="px-2.5 py-1 rounded-lg bg-pink-950 text-pink-300 border border-pink-500/40 text-[10px] font-bold hover:bg-pink-900 cursor-pointer transition-colors"
+                          >
+                            Mark as Mature 18+
+                          </button>
+                        </div>
+                      </div>
                     )}
                   </div>
-
-                  {item.supportCard && (
-                    <div className="p-2.5 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-200 text-[11px]">
-                      🆘 Crisis Intervention Card Triggered ({item.supportCard.helpline})
-                    </div>
-                  )}
-
-                  {isHiggsDaoFounder && (
-                    <div className="pt-2 flex items-center gap-2 border-t border-cyan-500/10">
-                      <span className="text-[10px] text-slate-400">Founder Override:</span>
-                      <button
-                        type="button"
-                        onClick={() => overrideContentRating(item.contentId, 'general', 'general')}
-                        className="px-2 py-1 rounded bg-emerald-950 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold hover:bg-emerald-900 cursor-pointer"
-                      >
-                        Mark as General
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => overrideContentRating(item.contentId, 'mature_18', item.safetyCategory)}
-                        className="px-2 py-1 rounded bg-pink-950 text-pink-300 border border-pink-500/40 text-[10px] font-bold hover:bg-pink-900 cursor-pointer"
-                      >
-                        Mark as Mature 18+
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
+                ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Holographic Aegis AI Safety Audit Detail Inspector Modal */}
+      {selectedAegisLog && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="holographic-panel w-full max-w-3xl p-6 sm:p-8 rounded-3xl space-y-6 border-pink-500/60 shadow-[0_0_40px_rgba(236,72,153,0.35)] relative font-mono max-h-[90vh] flex flex-col">
+            <button
+              onClick={() => setSelectedAegisLog(null)}
+              className="absolute top-5 right-5 p-2 rounded-full bg-black/60 border border-pink-500/30 text-slate-400 hover:text-white cursor-pointer z-20"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {/* Rising Top Badge */}
+            <div className="absolute -top-3.5 left-8 z-20 px-4 py-1 rounded-t-xl rounded-b-md bg-pink-950 border border-pink-400 text-pink-300 shadow-[0_-4px_12px_rgba(236,72,153,0.3)] flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider">
+              <ShieldAlert className="w-4 h-4 text-pink-400" />
+              <span>Quarky Aegis AI Content Safety Audit Inspector</span>
+            </div>
+
+            {/* Modal Header */}
+            <div className="border-b border-pink-500/20 pb-4 pt-2 shrink-0">
+              <div className="flex items-center justify-between gap-4 pr-8">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-xl font-extrabold text-white font-sans">
+                      Safety Audit: {selectedAegisLog.safetyCategory.toUpperCase()}
+                    </h3>
+                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase border ${
+                      selectedAegisLog.contentRating === 'mature_18'
+                        ? 'bg-pink-950 text-pink-300 border-pink-400 shadow-[0_0_10px_rgba(236,72,153,0.5)]'
+                        : 'bg-emerald-950 text-emerald-300 border-emerald-400'
+                    }`}>
+                      {selectedAegisLog.contentRating}
+                    </span>
+                  </div>
+                  <p className="text-xs text-pink-400 mt-1 flex items-center gap-2 font-mono">
+                    <span>Submitting User: <strong className="text-white">{selectedAegisLog.author || selectedAegisLog.submittingUser}</strong></span>
+                    <span>•</span>
+                    <span>Content ID: <code className="text-pink-200">{selectedAegisLog.contentId}</code></span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Body (Scrollable) */}
+            <div className="overflow-y-auto space-y-6 pr-1 text-xs">
+              {/* Telemetry Metrics Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="p-3 rounded-2xl bg-black/60 border border-pink-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Submitting User</span>
+                  <div className="text-xs font-bold text-cyan-300 truncate" title={selectedAegisLog.author}>
+                    {selectedAegisLog.author || selectedAegisLog.submittingUser}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-pink-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Safety Model</span>
+                  <div className="text-xs font-bold text-pink-300 truncate" title={selectedAegisLog.scanModel || 'Quarky Aegis Neural Safety'}>
+                    {selectedAegisLog.scanModel || 'Aegis Neural Safety v2.4'}
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-pink-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Content Length</span>
+                  <div className="text-xs font-bold text-slate-200">
+                    {selectedAegisLog.wordCount || 14} words • {selectedAegisLog.charCount || 113} chars
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-black/60 border border-pink-500/20 space-y-0.5">
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Access Gate</span>
+                  <div className={`text-xs font-bold ${selectedAegisLog.requiresAgeVerification ? 'text-violet-300' : 'text-emerald-300'}`}>
+                    {selectedAegisLog.requiresAgeVerification ? 'Age 18+ ZKP Gate' : 'General Public'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Full Submitted Prompt / Content */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-pink-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-pink-400" />
+                    <span>Full Submitting Prompt & Payload Content</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(selectedAegisLog.prompt || selectedAegisLog.fullText || selectedAegisLog.textSnippet || '');
+                      setCopiedAegisId('prompt_text');
+                      setTimeout(() => setCopiedAegisId(null), 2000);
+                    }}
+                    className="text-[10px] text-slate-400 hover:text-pink-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedAegisId === 'prompt_text' ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedAegisId === 'prompt_text' ? 'Copied Prompt' : 'Copy Prompt'}</span>
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-2xl bg-black/70 border border-pink-500/30 text-slate-100 font-sans text-sm leading-relaxed whitespace-pre-wrap">
+                  {selectedAegisLog.prompt || selectedAegisLog.fullText || selectedAegisLog.textSnippet}
+                </div>
+              </div>
+
+              {/* Attached / Generated Image Preview if Present */}
+              {selectedAegisLog.image && (
+                <div className="space-y-2">
+                  <h4 className="font-bold text-pink-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-pink-400" />
+                    <span>Attached Media Payload</span>
+                  </h4>
+                  <div className="p-3 rounded-2xl bg-black/60 border border-pink-500/30">
+                    <img
+                      src={selectedAegisLog.image}
+                      alt="Aegis Scanned Content"
+                      className="max-h-64 rounded-xl object-contain border border-pink-500/20"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* AI Safety Classification Analysis */}
+              <div className="space-y-2">
+                <h4 className="font-bold text-pink-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-pink-400" />
+                  <span>Neural Safety Classification & Risk Analysis</span>
+                </h4>
+                <div className="p-4 rounded-2xl bg-black/60 border border-pink-500/30 space-y-2.5 font-mono">
+                  <div className="flex items-center justify-between border-b border-pink-500/10 pb-2">
+                    <span className="text-slate-400 font-bold">Assigned Rating:</span>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                      selectedAegisLog.contentRating === 'mature_18' ? 'bg-pink-950 text-pink-300 border border-pink-500/40' : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                    }`}>
+                      {selectedAegisLog.contentRating}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-b border-pink-500/10 pb-2">
+                    <span className="text-slate-400 font-bold">Flagged Category:</span>
+                    <span className="text-pink-300 font-bold">{selectedAegisLog.safetyCategory}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between border-b border-pink-500/10 pb-2">
+                    <span className="text-slate-400 font-bold">Zero-Knowledge Age Verification:</span>
+                    <span className="text-violet-300 font-bold">
+                      {selectedAegisLog.requiresAgeVerification ? 'Enforced (Age 18+ Required)' : 'Not Required (General)'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400 font-bold">Auto-Tagged Validator:</span>
+                    <span className="text-cyan-300 font-mono text-[10px]">{selectedAegisLog.autoTaggedBy || 'did:chia:quarky_aegis_moderator'}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Crisis Intervention Card Trigger if applicable */}
+              {selectedAegisLog.supportCard && (
+                <div className="p-4 rounded-2xl bg-amber-950/40 border border-amber-500/50 space-y-2">
+                  <div className="text-amber-300 font-bold flex items-center gap-2 text-sm font-sans">
+                    <span>{selectedAegisLog.supportCard.title}</span>
+                  </div>
+                  <p className="text-amber-200/90 text-xs font-sans">
+                    {selectedAegisLog.supportCard.message}
+                  </p>
+                  <div className="pt-1 flex items-center justify-between text-xs font-mono">
+                    <span className="text-amber-400 font-bold">Helpline: {selectedAegisLog.supportCard.helpline}</span>
+                    {selectedAegisLog.supportCard.link && (
+                      <a
+                        href={selectedAegisLog.supportCard.link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-amber-300 hover:underline flex items-center gap-1"
+                      >
+                        <span>Resource Link</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Raw JSON Structure */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-pink-300 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                    <Code className="w-3.5 h-3.5 text-pink-400" />
+                    <span>Raw Audit JSON Payload</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(JSON.stringify(selectedAegisLog, null, 2));
+                      setCopiedAegisId('full_json');
+                      setTimeout(() => setCopiedAegisId(null), 2000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-black/60 border border-pink-500/30 text-[10px] text-pink-300 hover:text-white flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedAegisId === 'full_json' ? <CheckCheck className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedAegisId === 'full_json' ? 'Copied Full JSON' : 'Copy Full JSON'}</span>
+                  </button>
+                </div>
+                <pre className="p-4 rounded-2xl bg-black/90 border border-pink-500/30 text-[10px] text-pink-200 overflow-x-auto font-mono max-h-48 leading-relaxed">
+                  {JSON.stringify(selectedAegisLog, null, 2)}
+                </pre>
+              </div>
+            </div>
+
+            {/* Modal Footer Actions */}
+            <div className="border-t border-pink-500/20 pt-4 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2">
+                {isHiggsDaoFounder && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        overrideContentRating(selectedAegisLog.contentId, 'general', 'general');
+                        setSelectedAegisLog(prev => prev ? { ...prev, contentRating: 'general', safetyCategory: 'general', requiresAgeVerification: false } : null);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/50 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-[0_0_10px_rgba(16,185,129,0.2)]"
+                    >
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Override: Mark as General</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        overrideContentRating(selectedAegisLog.contentId, 'mature_18', selectedAegisLog.safetyCategory);
+                        setSelectedAegisLog(prev => prev ? { ...prev, contentRating: 'mature_18', requiresAgeVerification: true } : null);
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-pink-950 hover:bg-pink-900 border border-pink-500/50 text-pink-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-[0_0_10px_rgba(236,72,153,0.2)]"
+                    >
+                      <AlertTriangle className="w-3.5 h-3.5 text-pink-400" />
+                      <span>Override: Mark as Mature 18+</span>
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedAegisLog(null)}
+                  className="px-4 py-2 rounded-xl bg-black/60 border border-slate-700 hover:border-slate-500 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Close Inspector
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

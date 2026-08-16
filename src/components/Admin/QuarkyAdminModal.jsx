@@ -1,21 +1,34 @@
 import React, { useState, useEffect } from 'react';
-import { X, Bot, ShieldCheck, Cpu, Check, AlertCircle, RefreshCw, ListFilter, Trash2, Zap, Clock, CheckCircle2 } from 'lucide-react';
+import { X, Bot, ShieldCheck, Cpu, Check, AlertCircle, RefreshCw, ListFilter, Trash2, Zap, Clock, CheckCircle2, Search, Layers } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem } from '../../services/quarkyFactCheckService';
+import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels } from '../../services/quarkyFactCheckService';
 
 export default function QuarkyAdminModal({ isOpen, onClose }) {
-  const { isHiggsDaoFounder, profile, quarkyEndpoint, quarkyToken, comfyUiEndpoint, updateQuarkyConfig } = useWallet();
+  const { isHiggsDaoFounder, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig } = useWallet();
 
   const [activeTab, setActiveTab] = useState('config'); // 'config' | 'queue'
-  const [endpointInput, setEndpointInput] = useState(quarkyEndpoint || 'http://192.168.1.70:1234/v1/chat/completions');
+  const [endpointInput, setEndpointInput] = useState(quarkyEndpoint || 'http://quarky.higgs.global:1234/v1/chat/completions');
   const [tokenInput, setTokenInput] = useState(quarkyToken || '');
+  const [modelInput, setModelInput] = useState(quarkyModel || 'qwen2.5-27b-instruct');
   const [comfyEndpointInput, setComfyEndpointInput] = useState(comfyUiEndpoint || 'http://quarky.higgs.global:8188');
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
 
+  // Dynamic Model Discovery State
+  const [availableModels, setAvailableModels] = useState([]);
+  const [isFetchingModels, setIsFetchingModels] = useState(false);
+  const [modelFetchMsg, setModelFetchMsg] = useState(null);
+
   // Queue Telemetry State
   const [queueItems, setQueueItems] = useState([]);
+
+  useEffect(() => {
+    if (quarkyEndpoint) setEndpointInput(quarkyEndpoint);
+    if (quarkyToken !== undefined) setTokenInput(quarkyToken);
+    if (quarkyModel) setModelInput(quarkyModel);
+    if (comfyUiEndpoint) setComfyEndpointInput(comfyUiEndpoint);
+  }, [quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -29,26 +42,55 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
 
   const handleSave = (e) => {
     e.preventDefault();
-    updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim());
+    updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim(), modelInput.trim());
     setSaveSuccess(true);
     setTimeout(() => {
       setSaveSuccess(false);
     }, 1500);
   };
 
+  const handleFetchModels = async () => {
+    setIsFetchingModels(true);
+    setModelFetchMsg(null);
+    try {
+      const models = await fetchAvailableLlmModels(endpointInput.trim(), tokenInput.trim());
+      if (models && models.length > 0) {
+        setAvailableModels(models);
+        setModelFetchMsg({ type: 'success', text: `Found ${models.length} model(s) from endpoint.` });
+        if (!models.includes(modelInput) && models[0]) {
+          setModelInput(models[0]);
+        }
+      } else {
+        setModelFetchMsg({ type: 'warn', text: 'No models found or /v1/models returned empty. Check server & CORS.' });
+      }
+    } catch (err) {
+      setModelFetchMsg({ type: 'error', text: `Failed to fetch models: ${err.message}` });
+    } finally {
+      setIsFetchingModels(false);
+    }
+  };
+
   const handleTestConnection = async () => {
     setIsTesting(true);
     setTestResult(null);
+    const start = Date.now();
     try {
       const reply = await queryQuarkyFactCheck({
         postContent: 'Testing zero-latency quantum superposition state sync on testnet11.',
         postAuthor: profile?.displayName || 'Admin',
         endpoint: endpointInput.trim(),
         token: tokenInput.trim(),
+        model: modelInput.trim(),
         comfyUiEndpoint: comfyEndpointInput.trim(),
-        postType: 'Boson Test'
+        postType: 'Boson Test',
+        timeoutMs: 60000,
+        maxRetries: 0
       });
-      setTestResult({ success: true, text: reply });
+      const elapsed = Date.now() - start;
+      if (reply && !reply.includes('Quarky Authentication Notice') && !reply.includes('Offline')) {
+        updateQuarkyConfig(endpointInput.trim(), tokenInput.trim(), comfyEndpointInput.trim(), modelInput.trim());
+      }
+      setTestResult({ success: true, text: reply, latencyMs: elapsed });
     } catch (err) {
       setTestResult({ success: false, text: err.message || 'Connection failed' });
     } finally {
@@ -153,10 +195,74 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                 type="text"
                 value={endpointInput}
                 onChange={(e) => setEndpointInput(e.target.value)}
-                placeholder="http://192.168.1.70:1234/v1/chat/completions"
+                placeholder="http://quarky.higgs.global:1234/v1/chat/completions"
                 className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
                 required
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-cyan-300 font-bold font-mono flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>LLM Model Identifier</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleFetchModels}
+                  disabled={isFetchingModels}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-950/80 border border-cyan-500/40 text-[10px] font-mono text-cyan-300 hover:bg-cyan-900/60 transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  title="Query /v1/models from the endpoint"
+                >
+                  <Search className={`w-3 h-3 text-cyan-400 ${isFetchingModels ? 'animate-spin' : ''}`} />
+                  <span>{isFetchingModels ? 'Scanning...' : 'Scan Endpoint Models'}</span>
+                </button>
+              </div>
+
+              <div className="relative">
+                <input
+                  type="text"
+                  value={modelInput}
+                  onChange={(e) => setModelInput(e.target.value)}
+                  placeholder="e.g. qwen2.5-27b-instruct or loaded model ID"
+                  list="quarky-available-models-list"
+                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                  required
+                />
+                <datalist id="quarky-available-models-list">
+                  {availableModels.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              </div>
+
+              {modelFetchMsg && (
+                <p className={`text-[10px] font-mono ${
+                  modelFetchMsg.type === 'success' ? 'text-emerald-400' : modelFetchMsg.type === 'warn' ? 'text-amber-400' : 'text-red-400'
+                }`}>
+                  {modelFetchMsg.text}
+                </p>
+              )}
+
+              {availableModels.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  <span className="text-[10px] text-slate-400 font-mono self-center">Available:</span>
+                  {availableModels.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setModelInput(m)}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono border transition-all cursor-pointer ${
+                        modelInput === m
+                          ? 'bg-cyan-500/30 border-cyan-400 text-cyan-200 font-bold shadow-[0_0_8px_rgba(0,255,255,0.4)]'
+                          : 'bg-black/50 border-cyan-500/20 text-slate-400 hover:text-white hover:border-cyan-500/40'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -172,7 +278,7 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                 className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
               />
               <p className="text-[10px] text-slate-400 font-mono">
-                {tokenInput ? '✓ Bearer token configured' : '⚠️ No token set — using local Stryx HALO simulation fallback'}
+                {tokenInput ? '✓ Bearer token configured' : 'ℹ️ Optional if endpoint does not require authorization'}
               </p>
             </div>
 
@@ -195,14 +301,21 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
             </div>
 
             {testResult && (
-              <div className={`p-3 rounded-xl text-xs font-mono space-y-1 ${
+              <div className={`p-3 rounded-xl text-xs font-mono space-y-1.5 ${
                 testResult.success ? 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-300' : 'bg-red-950/60 border border-red-500/40 text-red-300'
               }`}>
-                <div className="font-bold flex items-center gap-1.5 text-[11px]">
-                  {testResult.success ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
-                  <span>{testResult.success ? 'Quarky AI Test Response Received' : 'API Connection Warning'}</span>
+                <div className="font-bold flex items-center justify-between text-[11px]">
+                  <div className="flex items-center gap-1.5">
+                    {testResult.success ? <Check className="w-4 h-4 text-emerald-400" /> : <AlertCircle className="w-4 h-4 text-red-400" />}
+                    <span>{testResult.success ? 'Quarky AI Test Response Received' : 'API Connection Warning'}</span>
+                  </div>
+                  {testResult.latencyMs !== undefined && (
+                    <span className="text-[10px] text-cyan-300 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-500/30 font-mono">
+                      {testResult.latencyMs} ms
+                    </span>
+                  )}
                 </div>
-                <p className="text-[11px] font-sans text-slate-200">{testResult.text}</p>
+                <p className="text-[11px] font-sans text-slate-200 leading-relaxed">{testResult.text}</p>
               </div>
             )}
 
@@ -214,7 +327,7 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                 className="flex-1 py-3 rounded-xl bg-black/80 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-950/60 transition-all text-xs font-bold font-mono flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 text-cyan-400 ${isTesting ? 'animate-spin' : ''}`} />
-                <span>{isTesting ? 'Testing HALO...' : 'Test Connection'}</span>
+                <span>{isTesting ? 'Querying LLM...' : 'Test Connection'}</span>
               </button>
 
               <button
@@ -240,18 +353,18 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
               </div>
 
               <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-1">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Local HALO Node</span>
-                <div className="text-sm font-bold text-emerald-400 flex items-center gap-1">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  <span>192.168.1.70</span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Target Host</span>
+                <div className="text-xs font-bold text-emerald-400 flex items-center gap-1 truncate" title={endpointInput}>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping shrink-0" />
+                  <span className="truncate">{endpointInput ? (() => { try { return new URL(endpointInput).hostname; } catch { return 'quarky.higgs.global'; } })() : 'quarky.higgs.global'}</span>
                 </div>
               </div>
 
               <div className="p-3 rounded-2xl bg-black/60 border border-cyan-500/20 space-y-1">
-                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Avg Latency</span>
-                <div className="text-sm font-bold text-cyan-300 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>22 ms</span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider block">Active Model</span>
+                <div className="text-xs font-bold text-cyan-300 flex items-center gap-1 truncate" title={modelInput}>
+                  <Layers className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span className="truncate">{modelInput || 'qwen2.5-27b-instruct'}</span>
                 </div>
               </div>
             </div>
@@ -293,12 +406,18 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 flex-1">
-                        <div className="flex items-center gap-2 text-xs">
+                        <div className="flex items-center flex-wrap gap-2 text-xs">
                           {/* Status Pill */}
                           {item.status === 'PROCESSING' && (
                             <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-400 text-cyan-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,255,0.6)]">
                               <RefreshCw className="w-3 h-3 text-cyan-400 animate-spin" />
                               PROCESSING
+                            </span>
+                          )}
+                          {item.status === 'RETRYING' && (
+                            <span className="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-400 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 shadow-[0_0_8px_rgba(245,158,11,0.5)]">
+                              <RefreshCw className="w-3 h-3 text-amber-400 animate-spin" />
+                              RETRYING {item.retryCount ? `(#${item.retryCount})` : ''}
                             </span>
                           )}
                           {item.status === 'QUEUED' && (
@@ -308,14 +427,29 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                             </span>
                           )}
                           {item.status === 'COMPLETED' && (
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-400 text-emerald-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                              COMPLETED ({item.latencyMs}ms)
+                            <span className={`px-2 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 ${
+                              item.isSimulated
+                                ? 'bg-amber-950/80 border-amber-500/60 text-amber-300'
+                                : 'bg-emerald-950 border-emerald-400 text-emerald-300'
+                            }`}>
+                              <CheckCircle2 className="w-3 h-3" />
+                              {item.isSimulated ? `SIMULATED (${item.latencyMs}ms)` : `LIVE INFERENCE (${item.latencyMs}ms)`}
+                            </span>
+                          )}
+                          {item.status === 'FAILED' && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-950 border border-red-400 text-red-300 text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1">
+                              <AlertCircle className="w-3 h-3" />
+                              FAILED
                             </span>
                           )}
 
                           <span className="font-bold text-cyan-300">{item.postAuthor}</span>
                           <span className="text-[10px] text-slate-400">• {item.postType}</span>
+                          {item.model && (
+                            <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/60 border border-cyan-500/30 text-cyan-400 font-mono">
+                              {item.model}
+                            </span>
+                          )}
                         </div>
 
                         <p className="text-xs text-slate-200 font-sans italic pt-0.5">

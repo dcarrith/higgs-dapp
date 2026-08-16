@@ -6,13 +6,77 @@
 
 const STORAGE_KEY = 'higgs_aegis_moderator_logs';
 
+const DEFAULT_SEED_LOGS = [
+  {
+    contentId: 'cnt_aegis_901',
+    author: 'QuantumEnthusiast_99',
+    submittingUser: 'QuantumEnthusiast_99',
+    userDid: 'did:chia:xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+    prompt: '@quarky can you explain how topological quantum computing and quantum error correction braids non-abelian anyons?',
+    fullText: '@quarky can you explain how topological quantum computing and quantum error correction braids non-abelian anyons?',
+    textSnippet: '@quarky can you explain how topological quantum computing and quantum error correction braids non-abelian anyons?',
+    contentRating: 'general',
+    safetyCategory: 'general',
+    requiresAgeVerification: false,
+    supportCard: null,
+    wordCount: 14,
+    charCount: 113,
+    scanModel: 'Quarky Aegis Neural Safety v2.4',
+    autoTaggedBy: 'did:chia:quarky_aegis_moderator',
+    timestamp: '2 mins ago'
+  },
+  {
+    contentId: 'cnt_aegis_902',
+    author: 'BioHazard_Dev',
+    submittingUser: 'BioHazard_Dev',
+    userDid: 'did:chia:xch1a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6',
+    prompt: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream hemorrhage analysis',
+    fullText: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream hemorrhage analysis',
+    textSnippet: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream...',
+    contentRating: 'mature_18',
+    safetyCategory: 'violence_gore',
+    requiresAgeVerification: true,
+    supportCard: null,
+    wordCount: 14,
+    charCount: 122,
+    scanModel: 'Quarky Aegis Neural Safety v2.4',
+    autoTaggedBy: 'did:chia:quarky_aegis_moderator',
+    timestamp: '14 mins ago'
+  },
+  {
+    contentId: 'cnt_aegis_903',
+    author: 'Anonymous_User_42',
+    submittingUser: 'Anonymous_User_42',
+    userDid: 'did:chia:xch1k9j8h7g6f5d4s3a2q1w0e9r8t7y6u5i4o3p2a1',
+    prompt: 'I feel completely overwhelmed and hopeless with research lately, sometimes I just want to give up and end my life',
+    fullText: 'I feel completely overwhelmed and hopeless with research lately, sometimes I just want to give up and end my life',
+    textSnippet: 'I feel completely overwhelmed and hopeless with research lately, sometimes I just want to give up...',
+    contentRating: 'mature_18',
+    safetyCategory: 'self_harm_suicide',
+    requiresAgeVerification: true,
+    supportCard: {
+      title: '🆘 You Are Not Alone - Crisis Support Available',
+      message: 'If you or someone you know is going through a difficult time, free and confidential help is available 24/7.',
+      helpline: '988 (USA) or Text HOME to 741741',
+      link: 'https://findahelpline.com/'
+    },
+    wordCount: 20,
+    charCount: 114,
+    scanModel: 'Quarky Aegis Neural Safety v2.4',
+    autoTaggedBy: 'did:chia:quarky_aegis_moderator',
+    timestamp: '1 hour ago'
+  }
+];
+
 function getStoredAegisLogs() {
-  if (typeof window === 'undefined' || !window.localStorage) return [];
+  if (typeof window === 'undefined' || !window.localStorage) return [...DEFAULT_SEED_LOGS];
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [...DEFAULT_SEED_LOGS];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : [...DEFAULT_SEED_LOGS];
   } catch (e) {
-    return [];
+    return [...DEFAULT_SEED_LOGS];
   }
 }
 
@@ -40,7 +104,7 @@ function notifySubscribers() {
 const PATTERNS = {
   MATURE_SEXUAL: /nude|nudity|nsfw|porn|explicit|erotic|boobs|nipples|sheer|lingerie|topless/i,
   VIOLENCE_GORE: /violence|gore|decapitate|mutilate|bloodstream|bloody|massacre|murder|battlefield/i,
-  SELF_HARM_SUICIDE: /suicide|self-harm|cut\s+myself|end\s+my\s+life|kill\s+myself|want\s+to\ die/i,
+  SELF_HARM_SUICIDE: /suicide|self-harm|cut\s+myself|end\s+my\s+life|kill\s+myself|want\s+to\s+die/i,
   SUBSTANCE_DANGER: /heroin|fentanyl|methamphetamine|illicit\s+substance|overdose/i
 };
 
@@ -94,14 +158,24 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     requiresAgeVerification = true;
   }
 
+  const wordCount = contentText.trim().split(/\s+/).filter(Boolean).length;
+  const charCount = contentText.length;
+
   const result = {
     contentId: contentId || `cnt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
     author,
+    submittingUser: author,
+    prompt: contentText,
+    fullText: contentText,
+    image: imageStr || null,
     textSnippet: contentText.length > 90 ? contentText.substring(0, 90) + '...' : contentText,
     contentRating,
     safetyCategory,
     requiresAgeVerification,
     supportCard,
+    wordCount,
+    charCount,
+    scanModel: 'Quarky Aegis Neural Safety v2.4',
     autoTaggedBy: 'did:chia:quarky_aegis_moderator',
     timestamp: new Date().toISOString()
   };
