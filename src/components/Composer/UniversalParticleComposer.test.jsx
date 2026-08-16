@@ -36,7 +36,7 @@ describe('UniversalParticleComposer Component', () => {
     fireEvent.click(fermionTab);
 
     const titleInput = screen.getByPlaceholderText(/Publication title/i);
-    const contentInput = screen.getByPlaceholderText(/Write research paper/i);
+    const contentInput = screen.getByPlaceholderText(/Write particle article/i);
 
     // Empty content submit returns early
     const submitBtn = screen.getByRole('button', { name: /Publish Particle/i });

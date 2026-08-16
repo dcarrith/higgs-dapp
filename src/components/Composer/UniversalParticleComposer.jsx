@@ -63,7 +63,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
             }`}
           >
             <Zap className="w-3.5 h-3.5" />
-            Boson Particle (Short)
+            Boson (Short)
           </button>
 
           <button
@@ -97,14 +97,14 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
           <div className="space-y-1">
             <div className="flex items-center justify-between text-xs font-mono text-slate-300">
               <label>
-                {mode === 'fermion' ? 'Research Content (Markdown Supported)' : 'Boson Particle Message'}
+                {mode === 'fermion' ? 'Research Content (Markdown Supported)' : 'Boson Message'}
               </label>
               {mode === 'boson' && <span className="text-[10px] text-cyan-400">{563 - content.length} chars left</span>}
             </div>
             <textarea
               rows={mode === 'fermion' ? 6 : 4}
               maxLength={mode === 'boson' ? 563 : undefined}
-              placeholder={mode === 'fermion' ? 'Write research paper...' : 'Emit message into superposition...'}
+              placeholder={mode === 'fermion' ? 'Write particle article...' : 'Emit message into superposition...'}
               value={content}
               onChange={(e) => setContent(e.target.value)}
               className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-sans"
@@ -119,7 +119,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
                   Signing with wallet
                 </span>
               ) : (
-                <span>Connect wallet to sign particle</span>
+                <span>Connect wallet to sign</span>
               )}
             </div>
 

@@ -197,10 +197,10 @@ describe('QuantumGroups Component', () => {
     const groupCardTitles = screen.getAllByText(/Quantum DataLayer Researchers/i);
     fireEvent.click(groupCardTitles[groupCardTitles.length - 1]);
 
-    // Emit a new boson particle
+    // Emit a new boson
     const broadcastInput = screen.getByPlaceholderText(/Broadcast a breakthrough to/i);
     fireEvent.change(broadcastInput, { target: { value: 'Original Boson Content for Testing Edit' } });
-    const emitBtn = screen.getByRole('button', { name: /Broadcast|Emit Particle/i });
+    const emitBtn = screen.getByRole('button', { name: /Broadcast|Emit Boson/i });
     
     await act(async () => {
       fireEvent.click(emitBtn);
@@ -210,7 +210,7 @@ describe('QuantumGroups Component', () => {
 
     // Target newly emitted boson card
     const particleCard = screen.getByText(/Original Boson Content for Testing Edit/i).closest('.holographic-panel');
-    const editBtn = within(particleCard).getByTitle(/Edit Boson Particle/i);
+    const editBtn = within(particleCard).getByTitle(/Edit Boson/i);
     await act(async () => {
       fireEvent.click(editBtn);
     });
@@ -225,17 +225,17 @@ describe('QuantumGroups Component', () => {
 
     expect(screen.getByText(/Updated Boson Content after Edit/i)).toBeInTheDocument();
 
-    // Click Delete button on author's particle
+    // Click Delete button on author's boson
     const updatedCard = screen.getByText(/Updated Boson Content after Edit/i).closest('.holographic-panel');
-    const deleteBtn = within(updatedCard).getByTitle(/Delete Boson Particle/i);
+    const deleteBtn = within(updatedCard).getByTitle(/Delete Boson/i);
     await act(async () => {
       fireEvent.click(deleteBtn);
     });
 
-    expect(screen.getByText(/Retract Boson Particle\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Retract Boson\?/i)).toBeInTheDocument();
 
     // Confirm retraction
-    const confirmDeleteBtn = screen.getByRole('button', { name: /Retract Particle/i });
+    const confirmDeleteBtn = screen.getByRole('button', { name: /Retract Boson/i });
     await act(async () => {
       fireEvent.click(confirmDeleteBtn);
     });

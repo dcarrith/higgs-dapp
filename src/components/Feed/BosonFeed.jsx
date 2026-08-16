@@ -1,15 +1,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  Send, Heart, Repeat2, MessageSquare, ShieldCheck, Database, Zap, Coins, Sparkles, 
+  Send, Heart, Repeat2, MessageSquare, ShieldCheck, ShieldAlert, Lock, Database, Zap, Coins, Sparkles, 
   TrendingUp, Filter, CheckCircle2, RefreshCw, ArrowLeft, Search, Image as ImageIcon, 
   Tag, Trash2, Edit3, X, ExternalLink, Eye, Paperclip, Upload, Check 
 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { slugify } from '../../utils/urlUtils';
+import { slugify, formatMerkleRoot } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck, getActiveQuarkyJobs, removeActiveQuarkyJob, checkComfyUiPromptResult } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
 import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp, sortBosonsByActivity, INITIAL_BOSONS_SEED } from '../../services/digStorageService';
+import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -83,7 +84,7 @@ export default function BosonFeed({ initialSlug = '' }) {
   const { 
     isConnected, address, balances, dataStores, userStoreId, addBosonToDataStore, 
     deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
-    quarkyToken, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder,
+    quarkyToken, quarkyModel, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder,
     notBotIdentity, quarkyWorkflowConfig
   } = useWallet();
 
@@ -343,7 +344,8 @@ export default function BosonFeed({ initialSlug = '' }) {
       const sigData = await signMessage(newBosonText);
       const textToSubmit = newBosonText.trim();
       const hasQuarkyMention = textToSubmit.toLowerCase().includes('@quarky');
-      const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Node Operator');
+      const authorXchHandle = formatDisplayHandle(address, profile?.username);
+      const authorDisplayName = (profile?.displayName ? profile.displayName.replace(/\s*\([^)]*\)/g, '') : null) || authorXchHandle || 'Node Operator';
 
       const pendingReplyId = `pending_quarky_${Date.now()}`;
       const pendingQuarkyReply = {
@@ -428,8 +430,9 @@ export default function BosonFeed({ initialSlug = '' }) {
           postAuthor: authorDisplayName,
           endpoint: quarkyEndpoint,
           token: quarkyToken,
+          model: quarkyModel,
           comfyUiEndpoint,
-          postType: 'Boson Particle',
+          postType: 'Boson',
           attachedImage: newBoson.image,
           onProgress: handleProgress,
           workflowConfig: { ...quarkyWorkflowConfig, bosonId: newBoson.id, replyId: pendingReplyId },
@@ -547,9 +550,22 @@ export default function BosonFeed({ initialSlug = '' }) {
     const current = bosons.find(b => b.id === bosonId);
     if (!current) return;
 
-    const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Node Operator');
+    const authorXchHandle = formatDisplayHandle(address, profile?.username);
+    const authorDisplayName = (profile?.displayName ? profile.displayName.replace(/\s*\([^)]*\)/g, '') : null) || authorXchHandle || 'Node Operator';
     const replyNowIso = new Date().toISOString();
     const replyNowTs = Date.now();
+
+    const isCurrentMature = Boolean(
+      current.requiresAgeVerification || 
+      current.contentRating === 'mature_18' || 
+      current.isMature || 
+      (current.safetyCategory && current.safetyCategory !== 'general')
+    );
+
+    const safetyEval = evaluateContentSafety(replyText.trim(), {
+      author: address,
+      authorName: authorDisplayName
+    });
 
     const newReply = {
       id: `reply_${replyNowTs}`,
@@ -558,7 +574,11 @@ export default function BosonFeed({ initialSlug = '' }) {
       text: replyText.trim(),
       timestamp: 'Just now',
       createdAt: replyNowIso,
-      createdAtTimestamp: replyNowTs
+      createdAtTimestamp: replyNowTs,
+      contentRating: isCurrentMature ? 'mature_18' : safetyEval.contentRating,
+      safetyCategory: isCurrentMature ? (current.safetyCategory || 'mature_18') : safetyEval.safetyCategory,
+      requiresAgeVerification: Boolean(isCurrentMature || safetyEval.requiresAgeVerification),
+      isMature: Boolean(isCurrentMature || safetyEval.isMature)
     };
 
     const updated = {
@@ -603,8 +623,9 @@ export default function BosonFeed({ initialSlug = '' }) {
         postAuthor: authorDisplayName,
         endpoint: quarkyEndpoint,
         token: quarkyToken,
+        model: quarkyModel,
         comfyUiEndpoint,
-        postType: 'Boson Particle Reply',
+        postType: 'Boson Reply',
         attachedImage: current.image,
         onProgress: handleReplyProgress,
         workflowConfig: { ...quarkyWorkflowConfig, bosonId, replyId: pendingReplyId },
@@ -616,6 +637,12 @@ export default function BosonFeed({ initialSlug = '' }) {
         const replyNowIso = new Date().toISOString();
         const replyNowTs = Date.now();
 
+        const aiSafetyEval = evaluateContentSafety(quarkyReplyText, {
+          author: 'did:chia:quarky_ai_halo',
+          authorName: '@quarky',
+          image: generatedImgUrl
+        });
+
         const quarkyReply = {
           id: `reply_quarky_${replyNowTs}`,
           author: 'did:chia:quarky_ai_halo',
@@ -625,7 +652,11 @@ export default function BosonFeed({ initialSlug = '' }) {
           createdAt: replyNowIso,
           createdAtTimestamp: replyNowTs,
           isAi: true,
-          image: generatedImgUrl
+          image: generatedImgUrl,
+          contentRating: isCurrentMature ? 'mature_18' : aiSafetyEval.contentRating,
+          safetyCategory: isCurrentMature ? (current.safetyCategory || 'mature_18') : aiSafetyEval.safetyCategory,
+          requiresAgeVerification: Boolean(isCurrentMature || aiSafetyEval.requiresAgeVerification),
+          isMature: Boolean(isCurrentMature || aiSafetyEval.isMature)
         };
         const targetPersisted = {
           ...updated,
@@ -667,8 +698,9 @@ export default function BosonFeed({ initialSlug = '' }) {
 
   const userCredentialsWithFounder = {
     ...(notBotIdentity || {}),
-    isHiggsDaoFounder,
-    isAdmin
+    isConnected,
+    isHiggsDaoFounder: Boolean(isConnected && isHiggsDaoFounder),
+    isAdmin: Boolean(isConnected && isAdmin)
   };
 
   const gatedBosons = useDigContentGate(bosons, userCredentialsWithFounder);
@@ -711,7 +743,7 @@ export default function BosonFeed({ initialSlug = '' }) {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Scan Boson particles by keyword, author handle, or DataLayer store hash..."
+          placeholder="Scan Bosons by keyword, author handle, or DataLayer store hash..."
           className="w-full bg-black/60 border border-violet-500/30 rounded-2xl py-3.5 pl-12 pr-4 focus:outline-none focus:border-cyan-400 transition-all text-white placeholder-violet-300/40 font-mono text-xs shadow-[0_0_20px_rgba(139,92,246,0.1)]"
         />
         {selectedSlug && (
@@ -720,7 +752,7 @@ export default function BosonFeed({ initialSlug = '' }) {
             className="absolute right-3 top-1/2 -translate-y-1/2 px-3 py-1.5 rounded-xl bg-violet-950/80 border border-violet-500/40 text-violet-300 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>View All Particles</span>
+            <span>View All Bosons</span>
           </button>
         )}
       </div>
@@ -778,7 +810,7 @@ export default function BosonFeed({ initialSlug = '' }) {
             ))}
           </div>
 
-          <span className="text-xs font-mono text-slate-400 shrink-0">{displayedBosons.length} Particles</span>
+          <span className="text-xs font-mono text-slate-400 shrink-0">{displayedBosons.length} Bosons</span>
         </div>
       </div>
 
@@ -881,7 +913,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                 className="btn-quantum-primary px-6 py-2.5 rounded-full text-xs uppercase font-extrabold flex items-center gap-2 cursor-pointer text-black shadow-[0_0_20px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send className="w-3.5 h-3.5 text-black" />
-                {isEmitting ? 'Signing...' : 'Emit Particle'}
+                {isEmitting ? 'Signing...' : 'Emit Boson'}
               </button>
             </div>
           </div>
@@ -904,51 +936,63 @@ export default function BosonFeed({ initialSlug = '' }) {
 
           const isEditingThis = editingBosonId === boson.id;
 
+          const cardAuthorHandle = getXcHandleForAddress(boson.author);
+          const rawAuthor = cardAuthorHandle || boson.authorName || (boson.author ? `@${boson.author.substring(0, 8)}` : 'Node Operator');
+          const cleanAuthorName = rawAuthor.replace(/\s*\([^)]*\)/g, '');
+          const avatarLetters = cleanAuthorName.replace(/^@/, '').substring(0, 2).toUpperCase() || 'NO';
+
           return (
             <div key={boson.id} className="holographic-panel p-6 rounded-3xl space-y-4 hover:border-cyan-400/60 transition-all relative">
               {/* Header info */}
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-sm font-mono">
-                    {boson.authorName ? boson.authorName.substring(0, 2).toUpperCase() : 'NO'}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-2xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-xs font-mono shrink-0 shadow-[0_0_10px_rgba(0,255,255,0.15)]">
+                    {avatarLetters}
                   </div>
-                  <div>
-                    <div className="font-bold text-white text-sm flex items-center gap-1.5 font-sans">
-                      {boson.authorName}
-                      <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                  <div className="min-w-0">
+                    <div className="font-bold text-white text-sm flex items-center gap-1.5 font-sans truncate">
+                      <span className="truncate">{cleanAuthorName}</span>
+                      <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                       {boson.editedAt && (
-                        <span className="text-[10px] font-mono text-slate-500">({boson.editedAt})</span>
+                        <span className="text-[10px] font-mono text-slate-500 shrink-0">({boson.editedAt})</span>
                       )}
                     </div>
-                    <div className="text-[10px] font-mono text-slate-400">{boson.timestamp}</div>
+                    <div className="text-[10px] font-mono text-slate-400 truncate">{boson.timestamp}</div>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
                   {boson.contentRating === 'mature_18' && (
-                    <span className="text-[10px] font-mono text-pink-300 bg-pink-950/80 px-2 py-0.5 rounded-full border border-pink-500/40 font-bold flex items-center gap-1">
-                      🔞 18+
+                    <span 
+                      title="18+ Mature Content: Chia DataLayer Restricted"
+                      className="text-[10px] font-mono text-pink-300 bg-pink-950/80 px-2 py-0.5 rounded-full border border-pink-500/40 font-bold flex items-center gap-1 cursor-default select-none shadow-[0_0_10px_rgba(236,72,153,0.2)] shrink-0"
+                    >
+                      <span>🔞</span>
+                      <span className="hidden sm:inline">18+</span>
                     </span>
                   )}
-                  <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1">
-                    <Database className="w-3 h-3 text-emerald-400" />
-                    Merkle: {boson.merkleRoot || '0x4b12...8c90'}
+                  <span 
+                    title={boson.merkleRoot ? `Chia DataLayer Merkle Root: ${boson.merkleRoot}` : 'Chia DataLayer Merkle Root: 0x4b12...8c90'}
+                    className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1 cursor-default select-none shadow-[0_0_10px_rgba(16,185,129,0.15)] shrink-0"
+                  >
+                    <Database className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span className="hidden sm:inline">Mrkl</span>
                   </span>
 
                   {/* Author Management Menu Buttons */}
                   {isAuthor && !isEditingThis && (
-                    <div className="flex items-center gap-1 ml-2">
+                    <div className="flex items-center gap-1 ml-1">
                       <button
                         onClick={() => handleStartEdit(boson)}
-                        title="Edit Boson Particle"
-                        className="p-1.5 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-300 hover:text-white hover:border-cyan-400 transition-all cursor-pointer"
+                        title="Edit Boson"
+                        className="p-1 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-300 hover:text-white hover:border-cyan-400 transition-all cursor-pointer"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => setDeletingBosonId(boson.id)}
-                        title="Delete Boson Particle"
-                        className="p-1.5 rounded-lg bg-red-950/60 border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-400 transition-all cursor-pointer"
+                        title="Delete Boson"
+                        className="p-1 rounded-lg bg-red-950/60 border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-400 transition-all cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -961,7 +1005,7 @@ export default function BosonFeed({ initialSlug = '' }) {
               {isEditingThis ? (
                 <div className="space-y-3 pt-2 p-4 rounded-2xl bg-black/70 border border-cyan-500/40">
                   <div className="flex items-center justify-between text-xs font-mono text-cyan-300 font-bold">
-                    <span>Editing Boson Particle</span>
+                    <span>Editing Boson</span>
                     <span>{563 - editText.length} chars left</span>
                   </div>
                   <textarea
@@ -1150,86 +1194,158 @@ export default function BosonFeed({ initialSlug = '' }) {
                   </button>
 
                   <button
-                    onClick={() => setActiveReplyId(activeReplyId === boson.id ? null : boson.id)}
-                    className="flex items-center gap-1.5 hover:text-cyan-300 transition-colors cursor-pointer"
-                    title="Replies"
+                    onClick={() => {
+                      if (boson.isSandboxed) {
+                        setShowVerifyModal(true);
+                      } else {
+                        setActiveReplyId(activeReplyId === boson.id ? null : boson.id);
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      boson.isSandboxed ? 'text-pink-400 hover:text-pink-300' : 'hover:text-cyan-300'
+                    }`}
+                    title={boson.isSandboxed ? "Replies are age-gated (18+)" : "Replies"}
                     aria-label="Replies"
                   >
                     <MessageSquare className="w-4 h-4 text-violet-400" />
                     <span>{boson.replies ? boson.replies.length : 0}</span>
+                    {boson.isSandboxed && (
+                      <Lock className="w-3 h-3 text-pink-400" />
+                    )}
                   </button>
                 </div>
 
                 <button
                   onClick={() => setActiveTipBoson(boson)}
-                  className="px-3 py-1 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-800/80 transition-colors font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                  title="Tip Author"
+                  className="px-2.5 sm:px-3 py-1 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-800/80 transition-colors font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  <Coins className="w-3.5 h-3.5" />
-                  Tip Author
+                  <Coins className="w-3.5 h-3.5 shrink-0" />
+                  <span>Tip</span>
                 </button>
               </div>
 
               {/* Inline Reply Drawer */}
-              {(activeReplyId === boson.id || (activeReplyId === null && boson.replies && boson.replies.some(r => r.isAi || (r.authorName && r.authorName.includes('@quarky'))))) && (
-                <div className="pt-4 border-t border-cyan-500/20 space-y-4">
-                  {boson.replies && boson.replies.length > 0 && (
-                    <div className="space-y-2">
-                      {boson.replies.map((reply) => (
-                        <div
-                          key={reply.id}
-                          className={`p-3 rounded-xl space-y-1 text-xs relative ${
-                            reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))
-                              ? 'bg-cyan-950/50 border border-cyan-400/60 shadow-[0_0_15px_rgba(0,255,255,0.2)] mt-2 pt-4'
-                              : 'bg-black/40 border border-cyan-500/10'
-                          }`}
-                        >
-                          {(reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))) && (
-                            <div className="absolute -top-3 right-3 px-2 py-0.5 rounded-t-lg rounded-b-sm bg-cyan-950 border border-cyan-400 text-cyan-300 text-[9px] font-extrabold uppercase font-mono shadow-[0_-2px_8px_rgba(0,255,255,0.3)] flex items-center gap-1">
-                              <span className="animate-pulse">⚛️</span>
-                              <span>STRYX HALO AI</span>
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between font-mono">
-                            <span className="font-bold text-cyan-300">{reply.authorName}</span>
-                            <span className="text-[10px] text-slate-400">{reply.timestamp}</span>
-                          </div>
-                          {reply.isPending ? (
-                            <div className="flex items-center gap-2 text-cyan-300 font-mono text-xs py-1 animate-pulse">
-                              <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-                              <span>{reply.text}</span>
-                            </div>
-                          ) : (
-                            renderMarkdownText(reply.text, setLightboxImageUrl, boson.image)
-                          )}
-                        </div>
-                      ))}
+              {boson.isSandboxed && activeReplyId === boson.id && (
+                <div className="pt-4 border-t border-pink-500/20 space-y-3 font-mono">
+                  <div className="p-4 rounded-2xl bg-black/80 border border-pink-500/40 space-y-2 text-xs">
+                    <div className="flex items-center gap-2 text-pink-400 font-bold">
+                      <ShieldAlert className="w-4 h-4 text-pink-400" />
+                      <span>Thread Replies Age-Gated ({boson.requiredThreshold || 'age_over_18'})</span>
                     </div>
-                  )}
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      placeholder="Write a particle response or ask @quarky..."
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          handleAddReply(boson.id);
-                        }
-                      }}
-                      className="flex-1 bg-black/60 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-                    />
+                    <p className="text-slate-300 font-sans text-[11px]">
+                      All prompt replies, discussions, and AI-generated outputs for this particle are restricted. Verify your zero-knowledge age clearance to view this conversation.
+                    </p>
                     <button
-                      onClick={() => handleAddReply(boson.id)}
-                      disabled={!replyText.trim()}
-                      className="px-4 py-2 rounded-xl bg-cyan-400 text-black font-extrabold text-xs font-mono hover:bg-cyan-300 transition-colors disabled:opacity-50 cursor-pointer"
+                      type="button"
+                      onClick={() => setShowVerifyModal(true)}
+                      className="px-3.5 py-1.5 rounded-xl bg-pink-950/80 hover:bg-pink-900 border border-pink-500/50 text-pink-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-[0_0_12px_rgba(236,72,153,0.3)]"
                     >
-                      Reply
+                      <ShieldCheck className="w-3.5 h-3.5 text-pink-400" />
+                      <span>Verify not.bot Clearance to View Replies</span>
                     </button>
                   </div>
                 </div>
               )}
+
+              {!boson.isSandboxed && (activeReplyId === boson.id || (activeReplyId === null && boson.replies && boson.replies.some(r => r.isAi || (r.authorName && r.authorName.includes('@quarky'))))) && (() => {
+                const rawReplies = boson.replies || [];
+                const hasCompletedAi = rawReplies.some(r => (r.isAi || (r.authorName && r.authorName.includes('@quarky'))) && !r.isPending && r.text !== '@quarky is thinking...');
+                const displayReplies = hasCompletedAi
+                  ? rawReplies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.text).startsWith('@quarky is generating'))
+                  : rawReplies;
+
+                return (
+                  <div className="pt-4 border-t border-cyan-500/20 space-y-4">
+                    {displayReplies.length > 0 && (
+                      <div className="space-y-2">
+                        {displayReplies.map((reply) => {
+                          if (reply.isSandboxed) {
+                            return (
+                              <div
+                                key={reply.id}
+                                className="p-3.5 rounded-xl space-y-2 text-xs bg-black/80 border border-pink-500/40 font-mono shadow-[0_0_10px_rgba(236,72,153,0.15)]"
+                              >
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-pink-300">{reply.authorName}</span>
+                                  <span className="text-[10px] text-pink-400 font-bold bg-pink-950/80 px-2 py-0.5 rounded border border-pink-500/30 flex items-center gap-1">
+                                    <Lock className="w-2.5 h-2.5 text-pink-400" />
+                                    <span>18+ Reply Restricted</span>
+                                  </span>
+                                </div>
+                                <p className="text-slate-300 font-sans text-[11px]">
+                                  This response contains age-restricted prompt or media content.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => setShowVerifyModal(true)}
+                                  className="px-3 py-1 rounded-lg bg-pink-950 hover:bg-pink-900 border border-pink-500/40 text-pink-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <ShieldCheck className="w-3 h-3 text-pink-400" />
+                                  <span>Verify not.bot Clearance</span>
+                                </button>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={reply.id}
+                              className={`p-3 rounded-xl space-y-1 text-xs relative ${
+                                reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))
+                                  ? 'bg-cyan-950/50 border border-cyan-400/60 shadow-[0_0_15px_rgba(0,255,255,0.2)] mt-2 pt-4'
+                                  : 'bg-black/40 border border-cyan-500/10'
+                              }`}
+                            >
+                              {(reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))) && (
+                                <div className="absolute -top-3 right-3 px-2 py-0.5 rounded-t-lg rounded-b-sm bg-cyan-950 border border-cyan-400 text-cyan-300 text-[9px] font-extrabold uppercase font-mono shadow-[0_-2px_8px_rgba(0,255,255,0.3)] flex items-center gap-1">
+                                  <span className="animate-pulse">⚛️</span>
+                                  <span>STRYX HALO AI</span>
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between font-mono">
+                                <span className="font-bold text-cyan-300">{reply.authorName}</span>
+                                <span className="text-[10px] text-slate-400">{reply.timestamp}</span>
+                              </div>
+                              {reply.isPending ? (
+                                <div className="flex items-center gap-2 text-cyan-300 font-mono text-xs py-1 animate-pulse">
+                                  <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
+                                  <span>{reply.text}</span>
+                                </div>
+                              ) : (
+                                renderMarkdownText(reply.text, setLightboxImageUrl, boson.image)
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Write a particle response or ask @quarky..."
+                        value={replyText}
+                        onChange={(e) => setReplyText(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleAddReply(boson.id);
+                          }
+                        }}
+                        className="flex-1 bg-black/60 border border-cyan-500/30 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                      />
+                      <button
+                        onClick={() => handleAddReply(boson.id)}
+                        disabled={!replyText.trim()}
+                        className="px-4 py-2 rounded-xl bg-cyan-400 text-black font-extrabold text-xs font-mono hover:bg-cyan-300 transition-colors disabled:opacity-50 cursor-pointer"
+                      >
+                        Reply
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           );
         })}
@@ -1241,10 +1357,10 @@ export default function BosonFeed({ initialSlug = '' }) {
           <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
             <div className="flex items-center gap-3 text-red-400">
               <Trash2 className="w-6 h-6" />
-              <h3 className="text-lg font-bold text-white">Retract Boson Particle?</h3>
+              <h3 className="text-lg font-bold text-white">Retract Boson?</h3>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed font-sans">
-              Are you sure you want to retract and delete this Boson particle from your sovereign DataStore and P2P DIG DataLayer nodes? This action cannot be undone.
+              Are you sure you want to retract and delete this Boson from your sovereign DataStore and P2P DIG DataLayer nodes? This action cannot be undone.
             </p>
             <div className="flex items-center gap-3 pt-2">
               <button
@@ -1257,7 +1373,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                 onClick={() => handleConfirmDelete(deletingBosonId)}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold uppercase cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.4)]"
               >
-                Retract Particle
+                Retract Boson
               </button>
             </div>
           </div>

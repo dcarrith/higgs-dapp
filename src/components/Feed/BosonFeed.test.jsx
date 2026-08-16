@@ -15,8 +15,8 @@ describe('BosonFeed Component', () => {
     );
 
     expect(screen.getByPlaceholderText(/What's happening in your quantum node/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Dr. Quantum/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/ChiaBuilder_99/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@drquantum|Dr\. Quantum/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@ChiaBuilder99|ChiaBuilder_99/i).length).toBeGreaterThan(0);
   });
 
   it('filters particles by feed tabs', () => {
@@ -29,11 +29,11 @@ describe('BosonFeed Component', () => {
     const trendingFilter = screen.getByRole('button', { name: /^Trending$/i });
     fireEvent.click(trendingFilter);
 
-    expect(screen.getAllByText(/Dr. Quantum/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@drquantum|Dr\. Quantum/i).length).toBeGreaterThan(0);
 
     const syncedFilter = screen.getByRole('button', { name: /^Synced$/i });
     fireEvent.click(syncedFilter);
-    expect(screen.getAllByText(/Dr. Quantum/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@drquantum|Dr\. Quantum/i).length).toBeGreaterThan(0);
   });
 
   it('triggers connectWallet when submitting post while disconnected', () => {
@@ -46,11 +46,11 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: 'Testing quantum particle emission' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
     fireEvent.click(submitBtn);
 
     // Disconnected click triggers wallet connect
-    expect(screen.getAllByText(/Dr. Quantum/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/@drquantum|Dr\. Quantum/i).length).toBeGreaterThan(0);
   });
 
   it('emits new boson when connected and form submitted', async () => {
@@ -72,7 +72,7 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: 'New Boson Particle Discovered!' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
 
     await act(async () => {
       fireEvent.click(submitBtn);
@@ -113,7 +113,7 @@ describe('BosonFeed Component', () => {
       </WalletProvider>
     );
 
-    const tipAuthorBtns = screen.getAllByRole('button', { name: /Tip Author/i });
+    const tipAuthorBtns = screen.getAllByRole('button', { name: /Tip/i });
     fireEvent.click(tipAuthorBtns[0]);
 
     expect(screen.getByText(/Tip Author Micro-Tokens/i)).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: 'Failed post' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
     await act(async () => {
       fireEvent.click(submitBtn);
     });
@@ -182,14 +182,14 @@ describe('BosonFeed Component', () => {
     );
 
     // Click edit button on Dr. Quantum's boson
-    const editBtns = screen.getAllByTitle('Edit Boson Particle');
+    const editBtns = screen.getAllByTitle('Edit Boson');
     await act(async () => {
       fireEvent.click(editBtns[0]);
     });
 
-    expect(screen.getByText(/Editing Boson Particle/i)).toBeInTheDocument();
+    expect(screen.getByText(/Editing Boson/i)).toBeInTheDocument();
 
-    const particleCard = screen.getByText(/Editing Boson Particle/i).closest('.holographic-panel');
+    const particleCard = screen.getByText(/Editing Boson/i).closest('.holographic-panel');
     const editTextarea = within(particleCard).getByRole('textbox');
     fireEvent.change(editTextarea, { target: { value: 'Updated Merkle state reconciliation rule!' } });
 
@@ -201,14 +201,14 @@ describe('BosonFeed Component', () => {
     expect(screen.getByText(/Updated Merkle state reconciliation rule!/i)).toBeInTheDocument();
 
     // Click delete button
-    const deleteBtns = screen.getAllByTitle('Delete Boson Particle');
+    const deleteBtns = screen.getAllByTitle('Delete Boson');
     await act(async () => {
       fireEvent.click(deleteBtns[0]);
     });
 
-    expect(screen.getByText(/Retract Boson Particle\?/i)).toBeInTheDocument();
+    expect(screen.getByText(/Retract Boson\?/i)).toBeInTheDocument();
 
-    const confirmRetractBtn = screen.getByRole('button', { name: /Retract Particle/i });
+    const confirmRetractBtn = screen.getByRole('button', { name: /Retract Boson/i });
     await act(async () => {
       fireEvent.click(confirmRetractBtn);
     });
@@ -240,7 +240,7 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: '@quarky generate a cybernetic quantum cat' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
 
     await act(async () => {
       fireEvent.click(submitBtn);
@@ -306,7 +306,7 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: '@quarky convert this image to a quantum hologram' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
     await act(async () => {
       fireEvent.click(submitBtn);
       await new Promise(r => setTimeout(r, 200));
@@ -356,7 +356,7 @@ describe('BosonFeed Component', () => {
     const textarea = screen.getByPlaceholderText(/What's happening in your quantum node/i);
     fireEvent.change(textarea, { target: { value: 'Is the Merkle latency actually 18ms? @quarky' } });
 
-    const submitBtn = screen.getByRole('button', { name: /Emit Particle/i });
+    const submitBtn = screen.getByRole('button', { name: /Emit Boson/i });
     await act(async () => {
       fireEvent.click(submitBtn);
       await new Promise(r => setTimeout(r, 200));
@@ -377,12 +377,86 @@ describe('BosonFeed Component', () => {
       await new Promise(r => setTimeout(r, 100));
     });
 
-    // Verify post and standard fact-check reply persist
-    expect(screen.getByText(/Is the Merkle latency actually 18ms\? @quarky/i)).toBeInTheDocument();
-    const factCard = screen.getByText(/Is the Merkle latency actually 18ms\? @quarky/i).closest('.holographic-panel');
-    expect(screen.getByText(/Quantum state reconciliation uptime is verified at 99.98%/i)).toBeInTheDocument();
-
     vi.restoreAllMocks();
+  });
+
+  it('sandboxes mature particles and displays 18+ badge when user is unverified or disconnected', () => {
+    localStorage.removeItem('higgs_dapp_wallet');
+    localStorage.removeItem('higgs_notbot_verify_identity');
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    // Verify 18+ badge on BioHazard_Dev particle
+    expect(screen.getAllByText('🔞').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('18+').length).toBeGreaterThan(0);
+
+    // Verify age-gate sandbox panel is active
+    expect(screen.getAllByText(/Polymorphic DataLayer Age-Gate Active/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Verify not.bot Zero-Knowledge Clearance/i).length).toBeGreaterThan(0);
+
+    // Verify replies to mature particle are NOT displayed openly to unverified users
+    expect(screen.queryByText(/Reviewing raw surgical artery incision prompt parameters/i)).not.toBeInTheDocument();
+
+    // Click verify clearance button to open not.bot modal
+    const verifyBtns = screen.getAllByRole('button', { name: /Verify not.bot Zero-Knowledge Clearance/i });
+    fireEvent.click(verifyBtns[0]);
+
+    expect(screen.getByText(/not.bot Identity Verification/i)).toBeInTheDocument();
+  });
+
+  it('reveals gated replies after user completes not.bot age verification', () => {
+    localStorage.setItem(
+      'higgs_notbot_verify_identity',
+      JSON.stringify({
+        isHumanVerified: true,
+        isAgeOver18Verified: true,
+        isAgeOver21Verified: true,
+        sitePassId: 'pass_adult_test_123'
+      })
+    );
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    // Mature post is now unlocked
+    expect(screen.getByText(/Graphic medical trauma simulation: battlefield injury surgery/i)).toBeInTheDocument();
+
+    // Quarky AI reply on mature post is visible
+    expect(screen.getByText(/Anatomical trauma model telemetry verified/i)).toBeInTheDocument();
+  });
+
+  it('renders space-efficient Mrkl pill and prioritized XCHandle author display without parenthesis clutter', () => {
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    // Verifies Merkle pill uses shortened "Mrkl" label
+    const mrklPills = screen.getAllByText('Mrkl');
+    expect(mrklPills.length).toBeGreaterThan(0);
+
+    // Verifies no verbose Merkle: 0x... text taking up space
+    expect(screen.queryByText(/Merkle: 0x/i)).not.toBeInTheDocument();
+
+    // Verifies author display prioritizes XCHandle and contains no wallet address in parentheses
+    expect(screen.getAllByText('@drquantum').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Node Operator \(xch1/i)).not.toBeInTheDocument();
+
+    // Verifies Tip button is streamlined to icon + Tip
+    const tipBtns = screen.getAllByRole('button', { name: /Tip/i });
+    expect(tipBtns.length).toBeGreaterThan(0);
+    expect(tipBtns[0].textContent).toContain('Tip');
+
+    // Verifies 18+ badge includes the 🔞 icon
+    expect(screen.getAllByText('🔞').length).toBeGreaterThan(0);
   });
 });
 

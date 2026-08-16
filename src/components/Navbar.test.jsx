@@ -43,17 +43,22 @@ describe('Navbar Component', () => {
     expect(setActiveTabMock).toHaveBeenCalledWith('groups');
   });
 
-  it('triggers onOpenComposer when Boson creator button is clicked', () => {
+  it('triggers onOpenComposer when Boson creator button is clicked and navigates when Particle button is clicked', () => {
     const onOpenComposerMock = vi.fn();
+    const setActiveTabMock = vi.fn();
     render(
       <WalletProvider>
-        <Navbar activeTab="home" setActiveTab={vi.fn()} onOpenComposer={onOpenComposerMock} />
+        <Navbar activeTab="home" setActiveTab={setActiveTabMock} onOpenComposer={onOpenComposerMock} />
       </WalletProvider>
     );
 
     const composerBtn = screen.getAllByTitle('Emit Boson')[0];
     fireEvent.click(composerBtn);
     expect(onOpenComposerMock).toHaveBeenCalled();
+
+    const particleBtn = screen.getAllByTitle('Write Particle Article')[0];
+    fireEvent.click(particleBtn);
+    expect(setActiveTabMock).toHaveBeenCalledWith('fermions');
   });
 
   it('renders Connect Wallet button when disconnected, and token-gated admin icon when connected with HIGGS tokens', () => {

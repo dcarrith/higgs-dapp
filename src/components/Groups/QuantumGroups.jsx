@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Users, Search, Plus, ShieldCheck, Database, Vote, Sparkles, CheckCircle2, ArrowLeft, ArrowUpRight, Coins, Lock, MessageSquare, Zap, Activity, Info, Layers, Cpu, Send, Copy, Share2, Check, Image as ImageIcon, Globe, Tag, ArrowRight, RefreshCw, X, Bot, Award, ShieldAlert, Terminal, Sliders, Trash2, Edit3, Upload } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { slugify, buildHashRoute } from '../../utils/urlUtils';
+import { slugify, buildHashRoute, formatMerkleRoot } from '../../utils/urlUtils';
 import { updateSocialGraph } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
+import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
 
 const AI_MODERATOR_PRESETS = [
   {
@@ -155,7 +156,7 @@ const SAMPLE_RESEARCHER_POOL = [
 ];
 
 export default function QuantumGroups({ initialSlug = '' }) {
-  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, comfyUiEndpoint, isAdmin, isHiggsDaoFounder, notBotIdentity } = useWallet();
+  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, isAdmin, isHiggsDaoFounder, notBotIdentity } = useWallet();
 
   const quantumGroupsStore = dataStores?.find(ds => ds.storeName === 'Quantum Groups & DAO Registry');
 
@@ -1093,6 +1094,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
           postAuthor: authorDisplayName,
           endpoint: quarkyEndpoint,
           token: quarkyToken,
+          model: quarkyModel,
           comfyUiEndpoint,
           postType: `${selectedGroup.name} Broadcast`,
           attachedImage: newActivity.image,
@@ -1806,11 +1808,11 @@ export default function QuantumGroups({ initialSlug = '' }) {
                           <button
                             type="submit"
                             disabled={isEmitting || isSubmittingBroadcast || !broadcastText.trim()}
-                            aria-label="Emit Particle / Broadcast"
+                            aria-label="Emit Boson / Broadcast"
                             className="btn-quantum-primary px-6 py-2.5 rounded-full text-xs uppercase font-extrabold flex items-center gap-2 cursor-pointer text-black shadow-[0_0_20px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Send className="w-3.5 h-3.5 text-black" />
-                            {isEmitting || isSubmittingBroadcast ? 'Signing...' : 'Emit Particle'}
+                            {isEmitting || isSubmittingBroadcast ? 'Signing...' : 'Emit Boson'}
                           </button>
                         </div>
                       </div>
@@ -1837,42 +1839,52 @@ export default function QuantumGroups({ initialSlug = '' }) {
                         return (
                           <div key={act.id} className="holographic-panel p-6 rounded-3xl space-y-4 hover:border-cyan-400/60 transition-all relative">
                             {/* Card Header */}
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-3">
-                                <div className="w-10 h-10 rounded-2xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-sm font-mono">
-                                  {(act.authorName || act.author || 'QR').substring(0, 2).toUpperCase()}
-                                </div>
-                                <div>
-                                  <div className="font-bold text-white text-sm flex items-center gap-1.5 font-sans">
-                                    {act.authorName || act.author}
-                                    <ShieldCheck className="w-4 h-4 text-cyan-400" />
-                                    {act.editedAt && (
-                                      <span className="text-[10px] font-mono text-slate-500">({act.editedAt})</span>
-                                    )}
-                                  </div>
-                                  <div className="text-[10px] font-mono text-slate-400">{act.time || act.timestamp || 'Just now'}</div>
-                                </div>
-                              </div>
+                            {(() => {
+                              const actAuthorHandle = getXcHandleForAddress(act.author);
+                              const rawAuthor = actAuthorHandle || act.authorName || act.author || 'Node Operator';
+                              const cleanActAuthor = rawAuthor.replace(/\s*\([^)]*\)/g, '');
+                              const actAvatarLetters = cleanActAuthor.replace(/^@/, '').substring(0, 2).toUpperCase() || 'NO';
 
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1">
-                                  <Database className="w-3 h-3 text-emerald-400" />
-                                  Merkle: {act.merkleRoot || '0x4b12...8c90'}
-                                </span>
+                              return (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="w-9 h-9 rounded-2xl bg-cyan-950/80 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-xs font-mono shrink-0 shadow-[0_0_10px_rgba(0,255,255,0.15)]">
+                                      {actAvatarLetters}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="font-bold text-white text-sm flex items-center gap-1.5 font-sans truncate">
+                                        <span className="truncate">{cleanActAuthor}</span>
+                                        <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                                        {act.editedAt && (
+                                          <span className="text-[10px] font-mono text-slate-500 shrink-0">({act.editedAt})</span>
+                                        )}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-slate-400 truncate">{act.time || act.timestamp || 'Just now'}</div>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <span 
+                                      title={act.merkleRoot ? `Chia DataLayer Merkle Root: ${act.merkleRoot}` : 'Chia DataLayer Merkle Root: 0x4b12...8c90'}
+                                      className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1 cursor-default select-none shadow-[0_0_10px_rgba(16,185,129,0.15)] shrink-0"
+                                    >
+                                      <Database className="w-3 h-3 text-emerald-400 shrink-0" />
+                                      <span className="hidden sm:inline">Mrkl</span>
+                                    </span>
 
                                 {/* Author Edit & Delete Action Buttons */}
                                 {isAuthor && !isEditingThis && (
                                   <div className="flex items-center gap-1 ml-2">
                                     <button
                                       onClick={() => handleStartEditActivity(act)}
-                                      title="Edit Boson Particle"
+                                      title="Edit Boson"
                                       className="p-1.5 rounded-lg bg-violet-950/60 border border-violet-500/30 text-violet-300 hover:text-white hover:border-cyan-400 transition-all cursor-pointer"
                                     >
                                       <Edit3 className="w-3.5 h-3.5" />
                                     </button>
                                     <button
                                       onClick={() => setDeletingActivityId(act.id)}
-                                      title="Delete Boson Particle"
+                                      title="Delete Boson"
                                       className="p-1.5 rounded-lg bg-red-950/60 border border-red-500/30 text-red-400 hover:text-red-300 hover:border-red-400 transition-all cursor-pointer"
                                     >
                                       <Trash2 className="w-3.5 h-3.5" />
@@ -1881,6 +1893,8 @@ export default function QuantumGroups({ initialSlug = '' }) {
                                 )}
                               </div>
                             </div>
+                          );
+                        })()}
 
                             {/* Inline Edit Form Mode */}
                             {isEditingThis ? (
@@ -2788,10 +2802,10 @@ export default function QuantumGroups({ initialSlug = '' }) {
           <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
             <div className="flex items-center gap-3 text-red-400">
               <Trash2 className="w-6 h-6" />
-              <h3 className="text-lg font-bold text-white">Retract Boson Particle?</h3>
+              <h3 className="text-lg font-bold text-white">Retract Boson?</h3>
             </div>
             <p className="text-xs text-slate-300 leading-relaxed font-sans">
-              Are you sure you want to retract and delete this Boson particle from this Group cluster? This action cannot be undone.
+              Are you sure you want to retract and delete this Boson from this Group cluster? This action cannot be undone.
             </p>
             <div className="flex items-center gap-3 pt-2">
               <button
@@ -2806,7 +2820,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
                 onClick={() => handleConfirmDeleteActivity(deletingActivityId)}
                 className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-extrabold uppercase cursor-pointer shadow-[0_0_15px_rgba(239,68,68,0.4)]"
               >
-                Retract Particle
+                Retract Boson
               </button>
             </div>
           </div>

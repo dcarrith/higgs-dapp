@@ -6,7 +6,7 @@ import { updateSocialGraph, extractParticleSocialImage } from '../../utils/socia
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 
 export default function FermionsPublication({ initialSlug = '' }) {
-  const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, connectWallet, profile, quarkyEndpoint, quarkyToken, comfyUiEndpoint } = useWallet();
+  const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, connectWallet, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint } = useWallet();
   
   const fermionsStore = dataStores?.find(ds => ds.storeName === 'Fermions Scientific Library');
 
@@ -500,6 +500,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
         postAuthor: authorDisplayName,
         endpoint: quarkyEndpoint,
         token: quarkyToken,
+        model: quarkyModel,
         comfyUiEndpoint,
         postType: 'Fermion Publication Discussion',
         onProgress: handleFermionProgress

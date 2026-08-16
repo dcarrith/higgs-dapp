@@ -147,7 +147,7 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       title: 'Dr. Quantum Particle Emission',
       category: 'Bosons',
       field: 'DataLayer',
-      type: 'Boson Particle',
+      type: 'Boson',
       description: 'Cryptographically signed message on testnet11 regarding DataLayer mirror state.',
       stats: '24 Likes',
       badge: 'On-Chain',

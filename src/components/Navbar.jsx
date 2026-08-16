@@ -28,9 +28,11 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
     }
   };
 
-  const userDisplayName = profile?.displayName || (isConnected && address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Guest Researcher');
-  const userUsername = profile?.username ? `@${profile.username}` : (isConnected && address ? `@${address.substring(0, 6)}` : '@guest');
+  const cleanDisplayName = profile?.displayName ? profile.displayName.replace(/\s*\([^)]*\)/g, '') : null;
   const xcHandle = formatDisplayHandle(address, profile?.username);
+  const primaryDisplayHandle = xcHandle || (profile?.username ? `@${profile.username.replace(/^@/, '')}` : (cleanDisplayName || 'Guest Researcher'));
+  const userDisplayName = cleanDisplayName || primaryDisplayHandle;
+  const avatarInitials = (primaryDisplayHandle.replace(/^@/, '') || 'NO').substring(0, 2).toUpperCase();
 
   // Token-Gated DAO Admin Access: Conditional on HIGGS Governance Tokens (balances.catTokens > 0)
   const hasDaoGovernanceTokens = balances && (balances.catTokens > 0 || balances.xch > 0);
@@ -89,28 +91,27 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
             {isConnected ? (
               <div
                 onClick={() => handleNavClick('profile')}
-                className="p-3 rounded-2xl bg-violet-950/40 border border-violet-500/20 hover:border-cyan-500/40 transition-colors cursor-pointer group space-y-2 font-mono"
+                className="p-2.5 rounded-2xl bg-violet-950/40 border border-violet-500/20 hover:border-cyan-500/40 transition-colors cursor-pointer group space-y-2 font-mono"
                 title="View Wallet & Profile"
               >
-                {/* ROW 1: Avatar + Name + XCHandle */}
-                <div className="flex items-center gap-2.5 overflow-hidden">
-                  <div className="w-8 h-8 rounded-full bg-cyan-950 border border-cyan-400/50 flex items-center justify-center font-bold text-cyan-300 text-xs shrink-0 group-hover:border-cyan-300 transition-colors">
-                    {userDisplayName.substring(0, 2)}
+                {/* ROW 1: Avatar + Name / XCHandle */}
+                <div className="flex items-center gap-2 overflow-hidden">
+                  <div className="w-8 h-8 rounded-full bg-cyan-950 border border-cyan-400/50 flex items-center justify-center font-bold text-cyan-300 text-xs shrink-0 group-hover:border-cyan-300 transition-colors font-mono">
+                    {avatarInitials}
                   </div>
-                  <div className="flex flex-col truncate flex-1">
-                    <span className="text-xs font-bold text-gray-200 group-hover:text-cyan-300 transition-colors truncate font-sans">{userDisplayName}</span>
+                  <div className="flex flex-col overflow-hidden flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 truncate">
-                      <span className="text-[10px] text-cyan-400 font-bold truncate">{xcHandle}</span>
+                      <span className="text-xs font-bold text-gray-200 group-hover:text-cyan-300 transition-colors truncate font-sans">{userDisplayName}</span>
                       <span className="px-1.5 py-0.2 text-[8px] rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-extrabold uppercase shrink-0" title="Yakuhito XCHandles (CHIP-0054)">CHIP-54</span>
-                      <span className="text-[9px] text-slate-400 font-mono truncate">({address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : userUsername})</span>
                     </div>
+                    <span className="text-[10px] text-cyan-400 font-bold truncate">{xcHandle}</span>
                   </div>
                 </div>
 
-                {/* ROW 2: Icon Actions Bar Underneath Wallet ID */}
+                {/* ROW 2: Icon Actions Bar */}
                 <div 
                   onClick={(e) => e.stopPropagation()} 
-                  className="flex items-center justify-between pt-2 border-t border-cyan-500/15"
+                  className="flex items-center justify-between pt-1.5 border-t border-cyan-500/15"
                 >
                   <div className="flex items-center gap-1.5">
                     <button
@@ -211,10 +212,10 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
             <button
               onClick={() => handleNavClick('fermions')}
               className="btn-quantum-primary py-2.5 px-2 rounded-xl text-[11px] font-extrabold uppercase flex items-center justify-center gap-1 cursor-pointer shadow-md shadow-[#8A2BE2]/20 hover:shadow-[0_0_15px_rgba(138,43,226,0.5)]"
-              title="Write Fermion Article"
+              title="Write Particle Article"
             >
               <FileText className="w-3.5 h-3.5 text-black" />
-              <span>Fermion</span>
+              <span>Particle</span>
             </button>
           </div>
 
@@ -245,28 +246,27 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
           {isConnected ? (
             <div
               onClick={() => handleNavClick('profile')}
-              className="p-3 rounded-2xl bg-violet-950/40 border border-violet-500/20 hover:border-cyan-500/40 transition-colors cursor-pointer group space-y-2 font-mono"
+              className="p-2.5 rounded-2xl bg-violet-950/40 border border-violet-500/20 hover:border-cyan-500/40 transition-colors cursor-pointer group space-y-2 font-mono"
               title="View Wallet & Profile"
             >
-              {/* ROW 1: Avatar + Name + XCHandle */}
+              {/* ROW 1: Avatar + Name / XCHandle */}
               <div className="flex items-center gap-2 overflow-hidden">
-                <div className="w-8 h-8 rounded-full bg-cyan-950 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-xs shrink-0 group-hover:border-cyan-400 transition-colors">
-                  {userDisplayName.substring(0, 2)}
+                <div className="w-8 h-8 rounded-full bg-cyan-950 border border-cyan-500/40 flex items-center justify-center font-bold text-cyan-300 text-xs shrink-0 group-hover:border-cyan-400 transition-colors font-mono">
+                  {avatarInitials}
                 </div>
-                <div className="flex flex-col overflow-hidden flex-1">
-                  <span className="text-xs font-bold text-gray-200 group-hover:text-cyan-300 transition-colors truncate font-sans">{userDisplayName}</span>
+                <div className="flex flex-col overflow-hidden flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 truncate">
-                    <span className="text-[10px] text-cyan-400 font-bold truncate">{xcHandle}</span>
+                    <span className="text-xs font-bold text-gray-200 group-hover:text-cyan-300 transition-colors truncate font-sans">{userDisplayName}</span>
                     <span className="px-1.5 py-0.2 text-[8px] rounded bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-extrabold uppercase shrink-0" title="Yakuhito XCHandles (CHIP-0054)">CHIP-54</span>
-                    <span className="text-[9px] text-slate-400 font-mono truncate">({address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : userUsername})</span>
                   </div>
+                  <span className="text-[10px] text-cyan-400 font-bold truncate">{xcHandle}</span>
                 </div>
               </div>
 
-              {/* ROW 2: Icon Actions Bar Underneath Wallet ID */}
+              {/* ROW 2: Icon Actions Bar */}
               <div 
                 onClick={(e) => e.stopPropagation()} 
-                className="flex items-center justify-between pt-2 border-t border-cyan-500/15"
+                className="flex items-center justify-between pt-1.5 border-t border-cyan-500/15"
               >
                 <div className="flex items-center gap-1">
                   <button
