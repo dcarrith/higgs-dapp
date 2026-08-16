@@ -135,4 +135,69 @@ describe('DIG DataLayer Relay Gateway Server', () => {
     const initialChunk = JSON.parse(written[0]);
     expect(initialChunk.type).toBe('INIT_SNAPSHOT');
   });
+
+  it('handles GET /api/quarky/models proxy', async () => {
+    let status = 0;
+    let headers = {};
+    let output = '';
+
+    global.fetch = vi.fn().mockImplementation(() => Promise.resolve({
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: () => Promise.resolve(JSON.stringify({ data: [{ id: 'qwen2.5-27b-instruct' }] }))
+    }));
+
+    const req = {
+      method: 'GET',
+      url: '/api/quarky/models?endpoint=http://quarky.higgs.global:1234/v1/models',
+      headers: { host: 'localhost:3001', authorization: 'Bearer test-token' }
+    };
+    const res = {
+      setHeader: (k, v) => { headers[k] = v; },
+      writeHead: (s, h) => { status = s; Object.assign(headers, h); },
+      end: (data) => { output = data; }
+    };
+
+    handleRequest(req, res);
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(status).toBe(200);
+    const parsed = JSON.parse(output);
+    expect(parsed.data[0].id).toBe('qwen2.5-27b-instruct');
+  });
+
+  it('handles POST /api/quarky/chat proxy', async () => {
+    let status = 0;
+    let headers = {};
+    let output = '';
+
+    global.fetch = vi.fn().mockImplementation(() => Promise.resolve({
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: () => Promise.resolve(JSON.stringify({ choices: [{ message: { content: 'Proxy test reply - @quarky' } }] }))
+    }));
+
+    const req = {
+      method: 'POST',
+      url: '/api/quarky/chat',
+      headers: { host: 'localhost:3001', authorization: 'Bearer test-token' },
+      on: (event, cb) => {
+        if (event === 'data') cb(JSON.stringify({ model: 'qwen2.5-27b-instruct', messages: [] }));
+        if (event === 'end') cb();
+      }
+    };
+    const res = {
+      setHeader: (k, v) => { headers[k] = v; },
+      writeHead: (s, h) => { status = s; Object.assign(headers, h); },
+      end: (data) => { output = data; }
+    };
+
+    handleRequest(req, res);
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(status).toBe(200);
+    const parsed = JSON.parse(output);
+    expect(parsed.choices[0].message.content).toContain('Proxy test reply');
+  });
 });
+

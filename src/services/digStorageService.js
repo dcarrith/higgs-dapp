@@ -14,6 +14,63 @@ const RETRACTED_BOSONS_KEY = 'higgs_dapp_retracted_bosons';
 // Initial Seeded DIG DataStores Payload Records with historical static dates
 export const INITIAL_BOSONS_SEED = [
   {
+    id: 'boson_103',
+    author: 'xch1a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6',
+    authorName: 'BioHazard_Dev',
+    content: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream hemorrhage analysis.',
+    timestamp: 'Aug 2, 2026',
+    createdAt: '2026-08-02T14:00:00.000Z',
+    createdAtTimestamp: 1785679200000,
+    updatedAtTimestamp: 1785679200000,
+    likes: 31,
+    entangles: 8,
+    signature: '0x3f8a...12d4',
+    merkleRoot: '0x9e12...4a88',
+    synced: true,
+    contentRating: 'mature_18',
+    safetyCategory: 'violence_gore',
+    requiresAgeVerification: true,
+    isMature: true,
+    security_policies: {
+      verification_provider: 'not.bot',
+      active_threshold: 'age_over_18',
+      polymorphic_rules: {
+        age_over_13: { action: 'allow_merge', fallback: 'sandbox_content' },
+        age_over_18: { action: 'allow_merge', fallback: 'sandbox_content' },
+        age_over_21: { action: 'allow_merge', fallback: 'drop_capsule' }
+      }
+    },
+    replies: [
+      {
+        id: 'r_mat_1',
+        author: 'xch1z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4j3h2',
+        authorName: 'SurgicalAI_Researcher',
+        text: 'Reviewing raw surgical artery incision prompt parameters and volumetric coagulation rates.',
+        timestamp: 'Aug 2, 2026',
+        createdAt: '2026-08-02T14:10:00.000Z',
+        createdAtTimestamp: 1785679800000,
+        contentRating: 'mature_18',
+        safetyCategory: 'violence_gore',
+        requiresAgeVerification: true,
+        isMature: true
+      },
+      {
+        id: 'r_mat_2',
+        author: 'did:chia:quarky_ai_halo',
+        authorName: '@quarky',
+        text: '🔬 **Quarky Aegis Analysis**: Anatomical trauma model telemetry verified. 3D vascular reconstruction mesh validated on testnet11.',
+        timestamp: 'Aug 2, 2026',
+        createdAt: '2026-08-02T14:12:00.000Z',
+        createdAtTimestamp: 1785679920000,
+        isAi: true,
+        contentRating: 'mature_18',
+        safetyCategory: 'violence_gore',
+        requiresAgeVerification: true,
+        isMature: true
+      }
+    ]
+  },
+  {
     id: 'boson_102',
     author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
     authorName: 'Dr. Quantum',
@@ -185,15 +242,17 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
     const directIdKey = item.id ? String(item.id).toLowerCase() : null;
     if (directIdKey && map.has(directIdKey)) return directIdKey;
 
-    if (item.content && String(item.content).trim() !== '') {
-      const contentLower = String(item.content).trim().toLowerCase();
+    const itemContent = item.content || item.text;
+    if (itemContent && String(itemContent).trim() !== '') {
+      const contentLower = String(itemContent).trim().toLowerCase();
       for (const [key, val] of map.entries()) {
-        if (val.content && String(val.content).trim().toLowerCase() === contentLower) {
+        const valContent = val.content || val.text;
+        if (valContent && String(valContent).trim().toLowerCase() === contentLower) {
           return key;
         }
       }
     }
-    return directIdKey || (item.content ? String(item.content).toLowerCase() : null);
+    return directIdKey || (itemContent ? String(itemContent).toLowerCase() : null);
   };
 
   const processList = (list, isBase) => {
@@ -451,7 +510,7 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
           arr2 = typeof inc.kvPairs?.payload === 'string' ? JSON.parse(inc.kvPairs.payload) : (Array.isArray(inc.kvPairs?.payload) ? inc.kvPairs.payload : []);
         } catch (e) {}
 
-        const mergedBosons = mergeBosonLists(arr1, arr2, false, storeRetractedIds);
+        const mergedBosons = mergeBosonLists(arr1, arr2, true, storeRetractedIds);
         mergedPayload = JSON.stringify(mergedBosons);
       }
 

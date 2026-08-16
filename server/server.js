@@ -190,6 +190,13 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
         );
         const bestImage = (item.image && String(item.image).trim() !== '') ? item.image : existing.image;
 
+        // If non-pending AI replies are present, remove any pending placeholder replies
+        const allReplies = Array.from(repliesMap.values());
+        const hasCompletedAiReply = allReplies.some(r => (r.isAi || String(r.authorName).includes('@quarky')) && !r.isPending && r.text !== '@quarky is thinking...');
+        const finalReplies = hasCompletedAiReply 
+          ? allReplies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.text).startsWith('@quarky is generating'))
+          : allReplies;
+
         map.set(key, {
           ...existing,
           ...item,
@@ -198,7 +205,7 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
           entangles: Math.max(existing.entangles || 0, item.entangles || 0),
           createdAtTimestamp: maxCreatedAt > 0 ? maxCreatedAt : (item.createdAtTimestamp || existing.createdAtTimestamp),
           updatedAtTimestamp: maxUpdatedAt > 0 ? maxUpdatedAt : (item.updatedAtTimestamp || existing.updatedAtTimestamp),
-          replies: Array.from(repliesMap.values())
+          replies: finalReplies
         });
       }
     }
@@ -436,6 +443,67 @@ export function handleRequest(req, res) {
       res.writeHead(404, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: `DataStore not found: ${storeId}` }));
     }
+    return;
+  }
+
+  // 7. GET /api/quarky/models - Proxy to LM Studio / LLM models endpoint
+  if (pathname === '/api/quarky/models' && req.method === 'GET') {
+    let target = url.searchParams.get('endpoint') || 'http://quarky.higgs.global:1234/v1/models';
+    if (!target.includes('/models')) {
+      target = target.replace(/\/chat\/completions|\/chat|\/v1\/?$/, '').replace(/\/+$/, '') + '/v1/models';
+    }
+
+    const headers = { 'Content-Type': 'application/json' };
+    if (req.headers.authorization) {
+      headers['Authorization'] = req.headers.authorization;
+    }
+
+    (async () => {
+      try {
+        const fetchRes = await fetch(target, {
+          method: 'GET',
+          headers,
+          signal: AbortSignal.timeout(10000)
+        });
+        const contentType = fetchRes.headers.get('content-type') || 'application/json';
+        const bodyText = await fetchRes.text();
+        res.writeHead(fetchRes.status, { 'Content-Type': contentType });
+        res.end(bodyText);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${target}: ${err.message}` }));
+      }
+    })();
+    return;
+  }
+
+  // 8. POST /api/quarky/chat - Proxy to LM Studio / LLM chat endpoint
+  if (pathname === '/api/quarky/chat' && req.method === 'POST') {
+    let target = url.searchParams.get('endpoint') || 'http://quarky.higgs.global:1234/v1/chat/completions';
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        if (req.headers.authorization) {
+          headers['Authorization'] = req.headers.authorization;
+        }
+
+        const fetchRes = await fetch(target, {
+          method: 'POST',
+          headers,
+          body,
+          signal: AbortSignal.timeout(90000)
+        });
+        const contentType = fetchRes.headers.get('content-type') || 'application/json';
+        const bodyText = await fetchRes.text();
+        res.writeHead(fetchRes.status, { 'Content-Type': contentType });
+        res.end(bodyText);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${target}: ${err.message}` }));
+      }
+    });
     return;
   }
 

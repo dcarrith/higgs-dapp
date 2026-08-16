@@ -10,6 +10,24 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src')
     }
   },
+  server: {
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:3001',
+        changeOrigin: true
+      },
+      '/quarky-api': {
+        target: 'http://quarky.higgs.global:1234',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/quarky-api/, '')
+      },
+      '/comfyui-api': {
+        target: 'http://quarky.higgs.global:8188',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/comfyui-api/, '')
+      }
+    }
+  },
   test: {
     globals: true,
     environment: 'jsdom',

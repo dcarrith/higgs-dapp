@@ -76,17 +76,34 @@ export function isImageGenerationRequest(content = '') {
   if (!content) return false;
   const lower = content.toLowerCase().trim();
 
+  // Vision / inspection / translation exclusion keywords - Route to LLM / Vision model, NOT ComfyUI
+  const visionKeywords = [
+    'analyze', 'analysis', 'translate', 'translation', 'transcribe',
+    'transcription', 'describe', 'explain this', 'read the', 'read text',
+    'what does this', 'what is in this', 'ocr', 'inspect this', 'vision',
+    'characters on', 'words on', 'text on'
+  ];
+  if (visionKeywords.some(vk => lower.includes(vk))) {
+    return false;
+  }
+
   // Shortcut acronyms after @quarky mention (e.g. @quarky gai bot "Lovers of lost souls")
   const acronymRegex = /@quarky\s+(gai(\s+bot|\s+nft)?|txt2img|t2i|img|gen|draw|mnft|mintnft)\b/i;
   if (acronymRegex.test(lower)) return true;
 
-  // Standard keywords
+  // Standard keywords specifically for generating new pictures
   const keywords = [
-    'generate', 'draw', 'create image', 'render image', 'make image',
-    'picture of', 'illustration of', 'visualize', 'show me an image', 'paint',
-    'image:', 'draw:', 'generate:', 'create an image', 'render an image'
+    'generate image', 'generate an image', 'generate a picture',
+    'create image', 'create an image', 'create a picture',
+    'render image', 'render an image', 'make image', 'make an image',
+    'draw an image', 'draw a picture', 'paint an image', 'paint a picture',
+    'draw:', 'generate:', 'txt2img', 't2i'
   ];
-  return keywords.some(kw => lower.includes(kw));
+  if (keywords.some(kw => lower.includes(kw))) return true;
+
+  if (/@quarky\s+(draw|paint|visualize|render|illustrate)\b/i.test(lower)) return true;
+
+  return false;
 }
 
 /**
@@ -765,9 +782,194 @@ export function removeQuarkyQueueItem(id) {
   notifySubscribers();
 }
 
-export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, token, comfyUiEndpoint, postType = 'Boson', attachedImage = null, onProgress = null, workflowConfig = null, userCredentials = null }) {
-  const targetEndpoint = endpoint || 'http://192.168.1.70:1234/v1/chat/completions';
+export async function fetchAvailableLlmModels(endpoint, token) {
+  let targetEndpoint = endpoint;
+  if (!targetEndpoint && typeof window !== 'undefined') {
+    try {
+      targetEndpoint = localStorage.getItem('quarky_ai_endpoint');
+    } catch (e) {}
+  }
+  if (!targetEndpoint || targetEndpoint.trim().length === 0) {
+    targetEndpoint = 'http://quarky.higgs.global:1234/v1/chat/completions';
+  }
+
+  let targetToken = token;
+  if ((!targetToken || targetToken.trim().length === 0) && typeof window !== 'undefined') {
+    try {
+      targetToken = localStorage.getItem('quarky_ai_bearer_token');
+    } catch (e) {}
+  }
+
+  // Derive standard models URL
+  let directModelsUrl = targetEndpoint;
+  if (directModelsUrl.includes('/v1/chat/completions')) {
+    directModelsUrl = directModelsUrl.replace('/v1/chat/completions', '/v1/models');
+  } else if (directModelsUrl.includes('/api/v1/chat')) {
+    directModelsUrl = directModelsUrl.replace('/api/v1/chat', '/api/v1/models');
+  } else if (directModelsUrl.endsWith('/chat/completions')) {
+    directModelsUrl = directModelsUrl.replace('/chat/completions', '/models');
+  } else if (directModelsUrl.endsWith('/v1')) {
+    directModelsUrl = `${directModelsUrl}/models`;
+  } else if (!directModelsUrl.includes('/models')) {
+    try {
+      const urlObj = new URL(directModelsUrl);
+      directModelsUrl = `${urlObj.origin}/v1/models`;
+    } catch (e) {
+      directModelsUrl = 'http://quarky.higgs.global:1234/v1/models';
+    }
+  }
+
+  // Build candidate endpoints to try in order (same-origin reverse proxies first when in browser to bypass Mixed Content / CORS / PNA)
+  const candidateUrls = [];
+  if (typeof window !== 'undefined') {
+    // 1. Same-origin NGINX/Vite reverse proxy
+    candidateUrls.push('/quarky-api/v1/models');
+    candidateUrls.push('/quarky-api/api/v1/models');
+    // 2. Gateway relay backend proxy
+    candidateUrls.push(`/api/quarky/models?endpoint=${encodeURIComponent(directModelsUrl)}`);
+  }
+  // 3. Direct models URL
+  candidateUrls.push(directModelsUrl);
+  if (directModelsUrl.includes('/v1/models')) {
+    candidateUrls.push(directModelsUrl.replace('/v1/models', '/api/v1/models'));
+  }
+
+  const headers = { 'Content-Type': 'application/json' };
+  if (targetToken && targetToken.trim().length > 0) {
+    headers['Authorization'] = `Bearer ${targetToken.trim()}`;
+  }
+
+  let lastError = null;
+
+  for (const url of candidateUrls) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+      const res = await fetch(url, { headers, signal: controller.signal });
+      clearTimeout(timeoutId);
+
+      if (res.ok) {
+        const json = await res.json();
+        if (json && Array.isArray(json.data)) {
+          const list = json.data.map(m => (typeof m === 'string' ? m : m.id || m.name)).filter(Boolean);
+          if (list.length > 0) return list;
+        }
+        if (json && Array.isArray(json.models)) {
+          const list = json.models.map(m => (typeof m === 'string' ? m : m.name || m.id || m.model)).filter(Boolean);
+          if (list.length > 0) return list;
+        }
+      } else {
+        const errText = await res.text().catch(() => '');
+        let parsedErr = null;
+        try { parsedErr = JSON.parse(errText); } catch (e) {}
+        const errMsg = parsedErr?.error?.message || parsedErr?.message || errText || `HTTP ${res.status} ${res.statusText}`;
+        lastError = new Error(errMsg);
+
+        // If it's a 401 Authentication error from LM Studio, stop trying other URLs and throw the auth error immediately
+        if (res.status === 401 || res.status === 403 || errMsg.toLowerCase().includes('token') || errMsg.toLowerCase().includes('api key')) {
+          throw new Error(`LM Studio authentication error: ${errMsg}. Please paste your LM Studio API token into the Token field.`);
+        }
+      }
+    } catch (err) {
+      if (err.message && err.message.includes('LM Studio authentication error')) {
+        throw err;
+      }
+      lastError = err;
+    }
+  }
+
+  if (lastError) {
+    console.warn('[Quarky AI] Failed to fetch available LLM models from candidate endpoints:', lastError);
+    throw lastError;
+  }
+
+  return [];
+}
+
+/**
+ * Calculates exponential backoff delay with jitter
+ * formula: min(maxMs, baseMs * (factor ^ attempt) + random(0, jitterMs))
+ */
+export function calculateBackoffDelay(attempt, baseMs = 1500, maxMs = 16000, factor = 2, jitterMs = 300) {
+  const exponential = baseMs * Math.pow(factor, Math.max(0, attempt));
+  const jitter = Math.floor(Math.random() * (jitterMs + 1));
+  return Math.min(maxMs, exponential + jitter);
+}
+
+export async function retryQuarkyQueueJob(jobId, customConfig = {}) {
+  const existingJob = activeQueue.find(j => j.id === jobId);
+  if (!existingJob) return null;
+
+  activeQueue = activeQueue.map(item => item.id === jobId ? {
+    ...item,
+    status: 'QUEUED',
+    retryCount: 0,
+    logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Manual retry triggered from Protocol Queue Control`]
+  } : item);
+  notifySubscribers();
+
+  return queryQuarkyFactCheck({
+    postContent: existingJob.postContent,
+    postAuthor: existingJob.postAuthor,
+    postType: existingJob.postType,
+    endpoint: customConfig.endpoint || existingJob.endpoint,
+    model: customConfig.model || existingJob.model,
+    token: customConfig.token,
+    maxRetries: customConfig.maxRetries ?? 2,
+    baseRetryDelayMs: customConfig.baseRetryDelayMs ?? 1000
+  });
+}
+
+export async function queryQuarkyFactCheck({
+  postContent,
+  postAuthor,
+  endpoint,
+  token,
+  model,
+  comfyUiEndpoint,
+  postType = 'Boson',
+  attachedImage = null,
+  onProgress = null,
+  workflowConfig = null,
+  userCredentials = null,
+  timeoutMs = 90000,
+  maxRetries = 3,
+  baseRetryDelayMs = 1500,
+  maxRetryDelayMs = 16000,
+  enableSimulatedFallback = false
+}) {
+  let targetEndpoint = endpoint;
+  if (!targetEndpoint && typeof window !== 'undefined') {
+    try {
+      targetEndpoint = localStorage.getItem('quarky_ai_endpoint');
+    } catch (e) {}
+  }
+  if (!targetEndpoint || targetEndpoint.trim().length === 0) {
+    targetEndpoint = 'http://quarky.higgs.global:1234/v1/chat/completions';
+  }
+
+  let targetToken = token;
+  if ((!targetToken || targetToken.trim().length === 0) && typeof window !== 'undefined') {
+    try {
+      targetToken = localStorage.getItem('quarky_ai_bearer_token')
+        || localStorage.getItem('quarky_ai_token')
+        || localStorage.getItem('lm_studio_token')
+        || '';
+    } catch (e) {}
+  }
+
   const startTime = Date.now();
+
+  let targetModel = model;
+  if (!targetModel && typeof window !== 'undefined') {
+    try {
+      targetModel = localStorage.getItem('quarky_ai_model');
+    } catch (e) {}
+  }
+  if (!targetModel || targetModel.trim().length === 0) {
+    targetModel = 'qwen2.5-27b-instruct';
+  }
 
   const queueId = `q_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const newQueueItem = {
@@ -775,7 +977,14 @@ export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, 
     postAuthor: postAuthor || '@researcher',
     postType,
     postContent,
+    model: targetModel,
+    endpoint: targetEndpoint,
     status: 'QUEUED',
+    retryCount: 0,
+    maxRetries,
+    backoffDelayMs: 0,
+    lastError: null,
+    logs: [`[${new Date().toLocaleTimeString()}] Request enqueued for neural inference`],
     timestamp: 'Just now',
     latencyMs: 0,
     response: null
@@ -785,14 +994,11 @@ export async function queryQuarkyFactCheck({ postContent, postAuthor, endpoint, 
   activeQueue = [newQueueItem, ...activeQueue];
   notifySubscribers();
 
-  // Transition status to PROCESSING
-  setTimeout(() => {
+  // 1. If post requests image generation or image transformation -> Route to ComfyUI Endpoint
+  if (isImageGenerationRequest(postContent) || (attachedImage && /transform|update|change|convert|render|edit/i.test(postContent) && !/analyze|translate|describe|read|inspect|ocr/i.test(postContent))) {
     activeQueue = activeQueue.map(item => item.id === queueId ? { ...item, status: 'PROCESSING' } : item);
     notifySubscribers();
-  }, 300);
 
-  // 1. If post requests image generation or image transformation -> Route to ComfyUI Endpoint
-  if (isImageGenerationRequest(postContent) || (attachedImage && /transform|update|change|convert|render|edit/i.test(postContent))) {
     const imageReply = await queryComfyUiImageGeneration({ prompt: postContent, comfyUiEndpoint, attachedImage, onProgress, workflowConfig, userCredentials });
     const duration = Date.now() - startTime;
     activeQueue = activeQueue.map(item => item.id === queueId ? { ...item, status: 'COMPLETED', latencyMs: duration, response: imageReply } : item);
@@ -816,75 +1022,218 @@ You are capable of answering ANY question on any topic — including general kno
   const userPrompt = `User ${postAuthor || 'User'} tagged you in a ${postType}: "${postContent}".
 Please answer their question or provide your expert response to their inquiry.`;
 
-  let replyText = null;
-
-  // Attempt connection to configured LLM endpoint (LM Studio, Ollama, OpenAI, or local Stryx HALO node)
-  try {
-    const headers = {
-      'Content-Type': 'application/json'
-    };
-    if (token && token.trim().length > 0) {
-      headers['Authorization'] = `Bearer ${token.trim()}`;
-    } else {
-      headers['Authorization'] = 'Bearer no-key-required';
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-    const response = await fetch(targetEndpoint, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: 'stryx-halo',
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt }
-        ],
-        temperature: 0.7,
-        max_tokens: 300
-      }),
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-
-    if (response.ok) {
-      const data = await response.json();
-      replyText = data.choices?.[0]?.message?.content;
-    }
-  } catch (err) {
-    // LLM endpoint unreachable, seamlessly use local neural knowledge synthesis
+  const headers = {
+    'Content-Type': 'application/json'
+  };
+  if (targetToken && targetToken.trim().length > 0) {
+    headers['Authorization'] = `Bearer ${targetToken.trim()}`;
   }
 
-  if (!replyText) {
-    replyText = generateSimulatedQuarkyFactCheck(postContent, postAuthor, postType);
+  let directUrl = targetEndpoint;
+  // Normalize root host URLs to /v1/chat/completions by default
+  if (!directUrl.includes('/chat') && !directUrl.includes('/completions')) {
+    const trimmedUrl = directUrl.replace(/\/+$/, '');
+    if (trimmedUrl.endsWith('/v1')) {
+      directUrl = `${trimmedUrl}/chat/completions`;
+    } else if (trimmedUrl.endsWith('/api/v1')) {
+      directUrl = `${trimmedUrl}/chat`;
+    } else {
+      directUrl = `${trimmedUrl}/v1/chat/completions`;
+    }
+  }
+
+  const candidateUrls = [];
+  if (typeof window !== 'undefined') {
+    // 1. Same-origin NGINX/Vite reverse proxy
+    if (directUrl.includes('/api/v1/chat')) {
+      candidateUrls.push('/quarky-api/api/v1/chat');
+    } else {
+      candidateUrls.push('/quarky-api/v1/chat/completions');
+    }
+    // 2. Gateway relay backend proxy
+    candidateUrls.push(`/api/quarky/chat?endpoint=${encodeURIComponent(directUrl)}`);
+  }
+  // 3. Direct URL
+  candidateUrls.push(directUrl);
+
+  let attempt = 0;
+  let replyText = null;
+  let lastError = null;
+  let isAuthError = false;
+
+  // Auto-retry with Exponential Backoff Loop
+  while (attempt <= maxRetries && !replyText && !isAuthError) {
+    if (attempt > 0) {
+      const delay = calculateBackoffDelay(attempt - 1, baseRetryDelayMs, maxRetryDelayMs, 2, 300);
+      const nextRetryInSec = Math.ceil(delay / 1000);
+
+      activeQueue = activeQueue.map(item => item.id === queueId ? {
+        ...item,
+        status: 'RETRYING',
+        retryCount: attempt,
+        backoffDelayMs: delay,
+        lastError: lastError?.message || String(lastError),
+        logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Retry attempt ${attempt}/${maxRetries} scheduled in ${nextRetryInSec}s (Backoff: ${delay}ms). Reason: ${lastError?.message || 'Connection unreachable'}`]
+      } : item);
+      notifySubscribers();
+
+      onProgress?.(`⏳ **LM Studio inference backend reconnecting. Queued for automatic retry (Attempt ${attempt}/${maxRetries} in ${nextRetryInSec}s)...**`);
+      await new Promise(r => setTimeout(r, delay));
+    }
+
+    activeQueue = activeQueue.map(item => item.id === queueId ? {
+      ...item,
+      status: 'PROCESSING',
+      logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Executing attempt ${attempt + 1}/${maxRetries + 1} across candidate endpoints...`]
+    } : item);
+    notifySubscribers();
+
+    for (const requestUrl of candidateUrls) {
+      try {
+        const isNativeLmStudio = requestUrl.includes('/api/v1/chat');
+        const userMessageContent = (attachedImage && typeof attachedImage === 'string' && attachedImage.trim().length > 0) ? [
+          { type: 'text', text: userPrompt },
+          { type: 'image_url', image_url: { url: attachedImage } }
+        ] : userPrompt;
+
+        const requestBody = isNativeLmStudio ? {
+          model: targetModel,
+          input: userPrompt,
+          system_prompt: systemPrompt,
+          temperature: 0.7,
+          ...((attachedImage && typeof attachedImage === 'string') ? { images: [attachedImage] } : {})
+        } : {
+          model: targetModel,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessageContent }
+          ],
+          temperature: 0.7,
+          max_tokens: 1200
+        };
+
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+        const response = await fetch(requestUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(requestBody),
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
+
+        if (response.ok) {
+          const data = await response.json();
+          replyText = data.choices?.[0]?.message?.content || 
+                      data.output || 
+                      (typeof data.message === 'string' ? data.message : data.message?.content) || 
+                      data.result?.content || 
+                      data.response;
+          if (replyText) {
+            lastError = null;
+            break;
+          }
+        } else {
+          const errText = await response.text().catch(() => '');
+          let parsedErr = null;
+          try { parsedErr = JSON.parse(errText); } catch (e) {}
+          const errMsg = parsedErr?.error?.message || parsedErr?.message || errText || `${response.status} ${response.statusText}`;
+          console.warn(`[Quarky AI] LLM Endpoint (${requestUrl}) responded with HTTP ${response.status}:`, errMsg);
+
+          if (response.status === 401 || response.status === 403 || errMsg.toLowerCase().includes('token') || errMsg.toLowerCase().includes('api key') || errMsg.toLowerCase().includes('authorization')) {
+            isAuthError = true;
+            replyText = `⚠️ **Quarky Authentication Notice**\n\nThe LM Studio server rejected the request: ${errMsg}\n\nPlease configure your valid LM Studio API token in the **Quarky AI Agent Control Center** (Developer Tab -> Server Settings -> Manage Tokens in LM Studio). - @quarky`;
+            lastError = new Error(errMsg);
+            break;
+          } else if (response.status === 404) {
+            lastError = new Error(`HTTP 404 Not Found at ${requestUrl}: ${errMsg}`);
+          } else {
+            lastError = new Error(`HTTP ${response.status} from ${requestUrl}: ${errMsg}`);
+          }
+        }
+      } catch (err) {
+        lastError = err;
+        console.warn(`[Quarky AI] Candidate endpoint ${requestUrl} unreachable:`, err?.message || err);
+      }
+    }
+
+    if (!replyText && !isAuthError) {
+      attempt++;
+    }
   }
 
   const duration = Date.now() - startTime;
 
-  // Transition status to COMPLETED
-  activeQueue = activeQueue.map(item => {
-    if (item.id === queueId) {
-      return {
-        ...item,
-        status: 'COMPLETED',
-        latencyMs: duration > 0 ? duration : 24,
-        response: replyText
-      };
-    }
-    return item;
-  });
+  if (replyText) {
+    activeQueue = activeQueue.map(item => item.id === queueId ? {
+      ...item,
+      status: 'COMPLETED',
+      latencyMs: duration > 0 ? duration : 24,
+      model: targetModel,
+      response: replyText,
+      logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Inference completed successfully in ${duration}ms (Attempts: ${attempt + 1})`]
+    } : item);
+    notifySubscribers();
+    return replyText;
+  }
+
+  // If retries exhausted and simulated fallback explicitly enabled
+  if (enableSimulatedFallback) {
+    replyText = generateSimulatedQuarkyFactCheck(postContent, postAuthor, postType);
+    activeQueue = activeQueue.map(item => item.id === queueId ? {
+      ...item,
+      status: 'COMPLETED',
+      latencyMs: duration > 0 ? duration : 24,
+      model: targetModel,
+      isSimulated: true,
+      response: replyText,
+      logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Fallback simulation rendered after ${maxRetries + 1} attempts`]
+    } : item);
+    notifySubscribers();
+    return replyText;
+  }
+
+  // All retries exhausted without answer: provide transparent diagnostic error notice
+  const offlineNotice = `⚠️ **LM Studio Inference Backend Offline**\n\n` +
+    `Could not connect to the neural acceleration instance at \`${targetEndpoint}\` after ${maxRetries + 1} attempts with exponential backoff.\n\n` +
+    `**Diagnostics:**\n` +
+    `- **Target Model:** \`${targetModel}\`\n` +
+    `- **Last Error:** \`${lastError?.message || 'Connection refused or timed out'}\`\n` +
+    `- **Queue Job ID:** \`${queueId}\`\n\n` +
+    `Please verify LM Studio is running with CORS enabled, or configure your endpoint in the **Quarky AI Agent Control Center**.\n\n` +
+    `- @quarky`;
+
+  activeQueue = activeQueue.map(item => item.id === queueId ? {
+    ...item,
+    status: 'FAILED',
+    latencyMs: duration > 0 ? duration : 24,
+    model: targetModel,
+    lastError: lastError?.message || 'Connection unreachable',
+    response: offlineNotice,
+    logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] All ${maxRetries + 1} inference attempts exhausted. Queue job marked FAILED.`]
+  } : item);
   notifySubscribers();
 
-  return replyText;
+  return offlineNotice;
 }
 
 function generateSimulatedQuarkyFactCheck(content, author, postType) {
   const lower = (content || '').toLowerCase();
   let analysis = '';
 
-  if (lower.includes('higgs field') || lower.includes('higgs boson') || lower.includes('brout-englert') || lower.includes('symmetry breaking') || (lower.includes('higgs') && (lower.includes('what') || lower.includes('explain') || lower.includes('how')))) {
-    analysis = `The **Higgs field** is a fundamental scalar quantum field with a non-zero vacuum expectation value (~246 GeV) permeating the entire universe. Through the **Brout-Englert-Higgs mechanism**, fundamental particles (including quarks, charged leptons, and the W± / Z0 gauge bosons) acquire invariant rest mass via their couplings to this field during electroweak symmetry breaking. The observable excitation of this field is the **Higgs boson** (mH ≈ 125.1 GeV), confirmed at CERN's Large Hadron Collider in 2012.`;
+  const hasHiggs = lower.includes('higgs') || lower.includes('hhggs') || lower.includes('higs');
+  const hasEmergent = lower.includes('emergent') || lower.includes('entropic gravity') || lower.includes('verlinde');
+  const hasGravity = lower.includes('gravity') || lower.includes('graviton') || lower.includes('spacetime') || lower.includes('general relativity');
+  const isComparison = lower.includes('difference') || lower.includes('versus') || lower.includes(' vs ') || lower.includes('compare') || lower.includes('between');
+
+  // 1. Comparison between Higgs Field and Emergent Gravity / Gravity
+  if ((hasHiggs && (hasEmergent || hasGravity)) || (hasHiggs && isComparison)) {
+    analysis = `The **Higgs field** and **emergent gravity** explain fundamentally distinct phenomena in theoretical physics:\n\n1. **Higgs Field (Mass Generation)**: A scalar quantum field with a non-zero vacuum expectation value (~246 GeV). Through the **Brout-Englert-Higgs mechanism**, elementary particles (quarks, leptons, and W/Z bosons) acquire intrinsic **rest mass** via electroweak symmetry breaking. It operates within a fixed background spacetime.\n\n2. **Emergent Gravity (Thermodynamic Spacetime)**: A theoretical framework (pioneered by Erik Verlinde and Ted Jacobson) proposing that **gravity and spacetime curvature** are not fundamental forces mediated by elementary particles (like gravitons), but rather macroscopic entropic phenomena arising from the microscopic quantum information entropy and entanglement (ΔS) of underlying quantum states.\n\n**Key Takeaway**: The Higgs mechanism explains *why fundamental particles have mass*, whereas emergent gravity explains *how gravitational attraction and spacetime geometry emerge* from collective quantum information.`;
+  } else if (hasHiggs) {
+    analysis = `The **Higgs field** is a fundamental scalar quantum field with a non-zero vacuum expectation value (~246 GeV) permeating the entire universe. Through the **Brout-Englert-Higgs mechanism**, fundamental particles (quarks, charged leptons, and the W± / Z0 gauge bosons) acquire invariant rest mass via their couplings to this field during electroweak symmetry breaking. The observable excitation of this field is the **Higgs boson** (mH ≈ 125.1 GeV), confirmed at CERN's Large Hadron Collider in 2012.`;
+  } else if (hasEmergent || (hasGravity && (lower.includes('verlinde') || lower.includes('entropic') || lower.includes('holographic')))) {
+    analysis = `**Emergent gravity** (pioneered by Erik Verlinde, Ted Jacobson, and holographic duality research) proposes that gravity and spacetime geometry are not fundamental forces mediated by elementary particles, but rather macroscopic, emergent thermodynamic phenomena arising from the microscopic quantum information entropy and entanglement of underlying quantum states.`;
   } else if (lower.includes('merkle') || lower.includes('datalayer') || lower.includes('dig')) {
     analysis = `**Chia DataLayer & DIG** implement verifiable, decentralized key-value stores synchronized across P2P networks via Merkle tree roots committed to Chia coin singletons on-chain. State reconciliation allows deterministic diff resolution and cryptographic proof of data integrity across distributed nodes.`;
   } else if (lower.includes('chialisp') || lower.includes('clvm') || lower.includes('puzzle') || lower.includes('offer') || lower.includes('swap')) {
@@ -898,8 +1247,9 @@ function generateSimulatedQuarkyFactCheck(content, author, postType) {
   } else if (lower.includes('zero-knowledge') || lower.includes('zk-') || lower.includes('not.bot') || lower.includes('did:julia') || lower.includes('did')) {
     analysis = `Zero-knowledge proofs (ZKPs) and decentralized identifiers (DIDs) enable cryptographic verification of credentials—such as proof of personhood or age qualification—without revealing underlying personally identifiable information.`;
   } else {
-    analysis = `I have analyzed your inquiry: "${content.replace(/@quarky/gi, '').trim()}". Technical parameters verified across active knowledge bases. State reconciliation and neural inference completed with high precision.`;
+    analysis = `Inquiry received regarding **${content.replace(/@quarky/gi, '').trim()}**.\n\nWhile live neural inference on the AMD Ryzen Stryx AI HALO cluster is connecting or requires a valid LM Studio API token in Quarky Settings, this concept engages core information-theoretic and computational principles. You can configure your LM Studio Bearer token in the Quarky Control Center for unconstrained live Qwen 27B neural answers.`;
   }
 
   return `🔬 **Quarky Intelligence Analysis**\n\n${analysis} - @quarky`;
 }
+

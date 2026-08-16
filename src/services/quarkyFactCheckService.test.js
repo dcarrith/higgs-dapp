@@ -1,5 +1,9 @@
-import { describe, it, expect } from 'vitest';
-import { isImageGenerationRequest, extractImagePrompt, queryComfyUiImageGeneration, queryQuarkyFactCheck } from './quarkyFactCheckService';
+import { describe, it, expect, vi } from 'vitest';
+import { 
+  isImageGenerationRequest, extractImagePrompt, queryComfyUiImageGeneration, 
+  queryQuarkyFactCheck, fetchAvailableLlmModels, calculateBackoffDelay, 
+  retryQuarkyQueueJob, getQuarkyQueue, clearQuarkyQueue 
+} from './quarkyFactCheckService';
 
 describe('Quarky AI & ComfyUI Image Generation Service', () => {
   it('correctly identifies image generation requests via phrases and shortcut acronyms', () => {
@@ -209,12 +213,33 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
 
     const reply = await queryQuarkyFactCheck({
       postContent: '@quarky what is the the higgs field?',
-      postAuthor: 'Researcher_Quantum'
+      postAuthor: 'Researcher_Quantum',
+      enableSimulatedFallback: true,
+      maxRetries: 0,
+      baseRetryDelayMs: 0
     });
 
     expect(reply).toContain('Higgs field');
     expect(reply).toContain('Brout-Englert-Higgs');
     expect(reply).toContain('invariant rest mass');
+    expect(reply).toContain('- @quarky');
+  });
+
+  it('answers comparative questions on Higgs field vs emergent gravity with typo tolerance', async () => {
+    global.fetch = vi.fn().mockImplementation(() => Promise.reject(new Error('Endpoint offline')));
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: '@quarky what is the difference between the hHggs field and emergent gravity?',
+      postAuthor: 'QuantumPhysicist',
+      enableSimulatedFallback: true,
+      maxRetries: 0,
+      baseRetryDelayMs: 0
+    });
+
+    expect(reply).toContain('Higgs Field (Mass Generation)');
+    expect(reply).toContain('Emergent Gravity (Thermodynamic Spacetime)');
+    expect(reply).toContain('Brout-Englert-Higgs');
+    expect(reply).toContain('Erik Verlinde');
     expect(reply).toContain('- @quarky');
   });
 
@@ -265,4 +290,258 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
     expect(negativeNode).toBeDefined();
     expect(negativeNode.inputs.text).toContain('deformed, bad anatomy:1.4, extra limbs, missing fingers, blurry, low quality, cartoon, painting, illustration, CGI, 3d render, watermark, text, oversaturated');
   });
+
+  it('fetchAvailableLlmModels parses OpenAI and Ollama formatted model lists', async () => {
+    // 1. Test OpenAI format
+    global.fetch = vi.fn().mockImplementationOnce(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({
+        data: [
+          { id: 'qwen2.5-27b-instruct', object: 'model' },
+          { id: 'mistral-large', object: 'model' }
+        ]
+      })
+    }));
+
+    const openAiModels = await fetchAvailableLlmModels('http://quarky.higgs.global:1234/v1/chat/completions');
+    expect(openAiModels).toEqual(['qwen2.5-27b-instruct', 'mistral-large']);
+
+    // 2. Test Ollama format
+    global.fetch = vi.fn().mockImplementationOnce(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({
+        models: [
+          { name: 'qwen2.5:27b', size: 15000000000 }
+        ]
+      })
+    }));
+
+    const ollamaModels = await fetchAvailableLlmModels('http://quarky.higgs.global:11434/v1/chat/completions');
+    expect(ollamaModels).toEqual(['qwen2.5:27b']);
+  });
+
+  it('queryQuarkyFactCheck queries configured LLM endpoint with specified model and returns live inference response', async () => {
+    let capturedBody = null;
+    let capturedHeaders = null;
+
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      capturedHeaders = opts.headers;
+      capturedBody = JSON.parse(opts.body);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          choices: [
+            {
+              message: {
+                content: 'The Higgs field gives mass to fundamental fermions and gauge bosons via electroweak symmetry breaking, while gravitons mediate the gravitational interaction as hypothetical spin-2 massless bosons. - @quarky'
+              }
+            }
+          ]
+        })
+      });
+    });
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'What is the difference between the Higgs field and gravitons?',
+      postAuthor: '@QuantumPhysicist',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      model: 'qwen2.5-27b-instruct',
+      token: 'sk-quarky-secret-key'
+    });
+
+    expect(capturedBody).not.toBeNull();
+    expect(capturedBody.model).toBe('qwen2.5-27b-instruct');
+    expect(capturedHeaders.Authorization).toBe('Bearer sk-quarky-secret-key');
+    expect(reply).toContain('gravitons mediate the gravitational interaction');
+    expect(reply).toContain('- @quarky');
+  });
+
+  it('queryQuarkyFactCheck supports native LM Studio REST API /api/v1/chat format', async () => {
+    let capturedUrl = null;
+    let capturedBody = null;
+
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(opts.body);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          output: 'Emergent gravity is an entropic macroscopic manifestation of underlying quantum information. - @quarky'
+        })
+      });
+    });
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'What is emergent gravity?',
+      postAuthor: '@QuantumPhysicist',
+      endpoint: 'http://quarky.higgs.global:1234/api/v1/chat',
+      model: 'qwen2.5-27b-instruct'
+    });
+
+    expect(capturedUrl).toMatch(/(quarky-api\/api\/v1\/chat|1234\/api\/v1\/chat)/);
+    expect(capturedBody.input).toContain('What is emergent gravity?');
+    expect(reply).toContain('Emergent gravity is an entropic macroscopic manifestation');
+  });
+
+  it('queryQuarkyFactCheck returns authentication notice when LM Studio returns 401 unauthorized', async () => {
+    global.fetch = vi.fn().mockImplementation(() => Promise.resolve({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      text: () => Promise.resolve(JSON.stringify({
+        error: { message: 'An LM Studio API token is required to make requests to this server' }
+      }))
+    }));
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'What is emergent gravity?',
+      postAuthor: '@QuantumPhysicist',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      maxRetries: 3
+    });
+
+    expect(reply).toContain('Quarky Authentication Notice');
+    expect(reply).toContain('LM Studio API token');
+  });
+
+  it('calculateBackoffDelay computes exponential growth within max delay and adds jitter', () => {
+    const delay0 = calculateBackoffDelay(0, 1000, 16000, 2, 200);
+    expect(delay0).toBeGreaterThanOrEqual(1000);
+    expect(delay0).toBeLessThanOrEqual(1200);
+
+    const delay1 = calculateBackoffDelay(1, 1000, 16000, 2, 200);
+    expect(delay1).toBeGreaterThanOrEqual(2000);
+    expect(delay1).toBeLessThanOrEqual(2200);
+
+    const delay2 = calculateBackoffDelay(2, 1000, 16000, 2, 200);
+    expect(delay2).toBeGreaterThanOrEqual(4000);
+    expect(delay2).toBeLessThanOrEqual(4200);
+
+    const delayCap = calculateBackoffDelay(10, 1000, 16000, 2, 200);
+    expect(delayCap).toBe(16000);
+  });
+
+  it('queryQuarkyFactCheck queues request, retries with backoff on network failure, and succeeds on retry', async () => {
+    let callCount = 0;
+    const progressUpdates = [];
+
+    global.fetch = vi.fn().mockImplementation(() => {
+      callCount++;
+      if (callCount <= 3) {
+        return Promise.reject(new TypeError('Failed to fetch (LM Studio connection timeout)'));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          choices: [{ message: { content: 'Gravitational wave strain detected and verified on-chain. - @quarky' } }]
+        })
+      });
+    });
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'Is gravitational wave strain detected?',
+      postAuthor: '@LIGO_Observer',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      model: 'qwen2.5-27b-instruct',
+      maxRetries: 2,
+      baseRetryDelayMs: 10,
+      onProgress: (msg) => progressUpdates.push(msg)
+    });
+
+    expect(callCount).toBeGreaterThan(2);
+    expect(progressUpdates.some(p => p.includes('Queued for automatic retry'))).toBe(true);
+    expect(reply).toContain('Gravitational wave strain detected and verified on-chain');
+    expect(reply).toContain('- @quarky');
+  });
+
+  it('queryQuarkyFactCheck returns transparent offline diagnostic error after all retries fail (no fake generic analysis)', async () => {
+    global.fetch = vi.fn().mockImplementation(() => Promise.reject(new Error('Connection refused by LM Studio host')));
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'Can you solve the quantum measurement problem?',
+      postAuthor: '@Physicist99',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      model: 'qwen2.5-27b-instruct',
+      maxRetries: 1,
+      baseRetryDelayMs: 10
+    });
+
+    expect(reply).toContain('LM Studio Inference Backend Offline');
+    expect(reply).toContain('qwen2.5-27b-instruct');
+    expect(reply).toContain('Queue Job ID:');
+    expect(reply).not.toContain('Technical parameters verified across active knowledge bases');
+    expect(reply).not.toContain('While live neural inference on the AMD Ryzen Stryx AI HALO cluster is connecting');
+  });
+
+  it('retryQuarkyQueueJob re-enqueues and executes job from active queue', async () => {
+    clearQuarkyQueue();
+    global.fetch = vi.fn().mockImplementation(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({
+        choices: [{ message: { content: 'Retried inference output ready. - @quarky' } }]
+      })
+    }));
+
+    // Seed a failed job
+    const queue = getQuarkyQueue();
+    const testJobId = 'q_test_manual_retry_123';
+    queue.push({
+      id: testJobId,
+      postAuthor: '@ManualTester',
+      postType: 'Boson',
+      postContent: 'Testing manual retry button from admin queue',
+      model: 'qwen2.5-27b-instruct',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      status: 'FAILED',
+      logs: []
+    });
+
+    const retryResult = await retryQuarkyQueueJob(testJobId, { maxRetries: 0, baseRetryDelayMs: 5 });
+    expect(retryResult).toContain('Retried inference output ready');
+  });
+
+  it('correctly classifies vision photo analysis and character translation queries as LLM/Vision instead of ComfyUI generation', () => {
+    expect(isImageGenerationRequest('@quarky please analyze this photo and use vision skills to translate the characters on the image')).toBe(false);
+    expect(isImageGenerationRequest('@quarky can you translate the characters on this picture?')).toBe(false);
+    expect(isImageGenerationRequest('@quarky inspect this image and describe what is in it')).toBe(false);
+    expect(isImageGenerationRequest('@quarky what does this sign say? OCR this image')).toBe(false);
+    expect(isImageGenerationRequest('@quarky generate image of a futuristic quantum supercomputer')).toBe(true);
+    expect(isImageGenerationRequest('@quarky gai bot "Quantum nebula"')).toBe(true);
+  });
+
+  it('passes multimodal image_url and resolves bearer token from localStorage in queryQuarkyFactCheck', async () => {
+    localStorage.setItem('quarky_ai_bearer_token', 'lm_token_secret_xyz999');
+    let capturedHeaders = null;
+    let capturedBody = null;
+
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      capturedHeaders = opts.headers;
+      capturedBody = JSON.parse(opts.body);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({
+          choices: [{ message: { content: 'The characters on the image translate to "Quantum Superconductivity". - @quarky' } }]
+        })
+      });
+    });
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: '@quarky please analyze this photo and use vision skills to translate the characters on the image',
+      postAuthor: '@VisionResearcher',
+      attachedImage: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      maxRetries: 0,
+      baseRetryDelayMs: 0
+    });
+
+    expect(capturedHeaders['Authorization']).toBe('Bearer lm_token_secret_xyz999');
+    expect(capturedBody.messages[1].content).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'text' }),
+      expect.objectContaining({
+        type: 'image_url',
+        image_url: { url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }
+      })
+    ]));
+    expect(reply).toContain('The characters on the image translate to "Quantum Superconductivity"');
+  });
 });
+
