@@ -42,7 +42,28 @@ describe('DataLayerInspector Component', () => {
     fireEvent.click(submitBtn);
 
     expect(screen.getByText(/Quantum Metadata Store/i)).toBeInTheDocument();
-    expect(screen.getByText(/Active DataLayer Stores \(11\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Active DataLayer Stores \(12\)/i)).toBeInTheDocument();
+  });
+
+  it('displays 18+ mature label on mature DataStores and gates payload for unverified users', () => {
+    render(
+      <WalletProvider>
+        <DataLayerInspector />
+      </WalletProvider>
+    );
+
+    // Verify 18+ Mature label exists on mature store card
+    expect(screen.getByText(/🔞 Mature Neural Synthesis & Medical Trauma Archive/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/🔞 18\+/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/18\+ Age-Restricted Payload/i)).toBeInTheDocument();
+
+    // Click to view mature store details
+    const matureStoreCard = screen.getByText(/🔞 Mature Neural Synthesis & Medical Trauma Archive/i);
+    fireEvent.click(matureStoreCard);
+
+    // Verify age-gate active warning card and verify button
+    expect(screen.getByText(/Polymorphic DataLayer Age-Gate Active/i)).toBeInTheDocument();
+    expect(screen.getByText(/Verify not.bot Zero-Knowledge Clearance/i)).toBeInTheDocument();
   });
 
   it('mutates key-value payload and triggers DIG replication', () => {

@@ -94,10 +94,10 @@ describe('WalletContext', () => {
     expect(screen.getByTestId('is-connected').textContent).toBe('Disconnected');
     expect(screen.getByTestId('address').textContent).toBe('');
     expect(screen.getByTestId('did').textContent).toBe('did:chia:19a8f4e12c9b45678d901e234f567a890b12c34d');
-    expect(screen.getByTestId('display-name').textContent).toBe('Node Operator (xch1q8x9...)');
+    expect(screen.getByTestId('display-name').textContent).toBe('Node Operator');
     expect(screen.getByTestId('wallet-type').textContent).toBe('Goby Wallet (Simulated)');
     expect(screen.getByTestId('xch-balance').textContent).toBe('142.85');
-    expect(screen.getByTestId('data-stores-count').textContent).toBe('10');
+    expect(screen.getByTestId('data-stores-count').textContent).toBe('11');
   });
 
   it('loads persistent wallet state from localStorage if available and valid', () => {
@@ -267,6 +267,6 @@ describe('WalletContext', () => {
     act(() => {
       fireEvent.click(screen.getByTestId('btn-add-store'));
     });
-    expect(screen.getByTestId('data-stores-count').textContent).toBe('11');
+    expect(screen.getByTestId('data-stores-count').textContent).toBe('12');
   });
 });

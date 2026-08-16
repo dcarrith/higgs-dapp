@@ -60,6 +60,77 @@ describe('useDigContentGate Hook (Polymorphic Decentralized Age-Gating)', () => 
     expect(result.current[2].isSandboxed).toBe(false);
   });
 
+  it('sandboxes mature content for completely empty / disconnected guest credentials', () => {
+    const { result } = renderHook(() => useDigContentGate(sampleCapsules, {}));
+
+    expect(result.current).toHaveLength(2);
+    expect(result.current[0].isSandboxed).toBe(false);
+    expect(result.current[1].isSandboxed).toBe(true);
+    expect(result.current[1].gateStatus).toBe('sandbox_content');
+  });
+
+  it('correctly gates capsules tagged with contentRating: mature_18 without explicit security_policies', () => {
+    const rawCapsules = [
+      { id: 'mat_1', content: 'Trauma surgery and explicit medical gore', contentRating: 'mature_18' },
+      { id: 'gen_1', content: 'Open quantum mechanics article', contentRating: 'general' }
+    ];
+
+    const { result: unverified } = renderHook(() => useDigContentGate(rawCapsules, { isAgeOver18Verified: false }));
+    expect(unverified.current[0].isSandboxed).toBe(true);
+    expect(unverified.current[1].isSandboxed).toBe(false);
+
+    const { result: verified } = renderHook(() => useDigContentGate(rawCapsules, { isAgeOver18Verified: true }));
+    expect(verified.current[0].isSandboxed).toBe(false);
+    expect(verified.current[1].isSandboxed).toBe(false);
+  });
+
+  it('sandboxes all replies when parent particle is age-gated', () => {
+    const capsulesWithReplies = [
+      {
+        id: 'mat_parent',
+        content: 'Graphic surgery procedure simulation',
+        contentRating: 'mature_18',
+        replies: [
+          { id: 'r1', text: 'Artery incision telemetry prompt', authorName: 'Doc1' },
+          { id: 'r2', text: 'Quarky AI generated image prompt', authorName: '@quarky' }
+        ]
+      }
+    ];
+
+    const { result: unverified } = renderHook(() => useDigContentGate(capsulesWithReplies, { isAgeOver18Verified: false }));
+    expect(unverified.current[0].isSandboxed).toBe(true);
+    expect(unverified.current[0].replies).toHaveLength(2);
+    expect(unverified.current[0].replies[0].isSandboxed).toBe(true);
+    expect(unverified.current[0].replies[1].isSandboxed).toBe(true);
+
+    const { result: verified } = renderHook(() => useDigContentGate(capsulesWithReplies, { isAgeOver18Verified: true }));
+    expect(verified.current[0].isSandboxed).toBe(false);
+    expect(verified.current[0].replies[0].isSandboxed).toBe(false);
+    expect(verified.current[0].replies[1].isSandboxed).toBe(false);
+  });
+
+  it('sandboxes individual mature replies on open particles for unverified users', () => {
+    const openWithMatureReply = [
+      {
+        id: 'open_parent',
+        content: 'Open scientific inquiry on physics',
+        contentRating: 'general',
+        replies: [
+          { id: 'r_open', text: 'Physics calculation', contentRating: 'general' },
+          { id: 'r_mature', text: 'Explicit gore prompt reply', contentRating: 'mature_18' }
+        ]
+      }
+    ];
+
+    const { result: unverified } = renderHook(() => useDigContentGate(openWithMatureReply, { isAgeOver18Verified: false }));
+    expect(unverified.current[0].isSandboxed).toBe(false);
+    expect(unverified.current[0].replies[0].isSandboxed).toBe(false);
+    expect(unverified.current[0].replies[1].isSandboxed).toBe(true);
+
+    const { result: verified } = renderHook(() => useDigContentGate(openWithMatureReply, { isAgeOver18Verified: true }));
+    expect(verified.current[0].replies[1].isSandboxed).toBe(false);
+  });
+
   it('grants full clearance exception to Higgs DAO Founders without requiring explicit age verification', () => {
     const { result } = renderHook(() => useDigContentGate(sampleCapsules, { isHiggsDaoFounder: true }));
 

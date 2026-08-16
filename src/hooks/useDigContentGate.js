@@ -16,9 +16,16 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
       if (!capsule || typeof capsule !== 'object') return null;
 
       // Extract or synthesize security_policies metadata schema
+      const isMature = Boolean(
+        capsule.requiresAgeVerification || 
+        capsule.contentRating === 'mature_18' || 
+        capsule.isMature ||
+        (capsule.safetyCategory && capsule.safetyCategory !== 'general')
+      );
+
       const securityPolicies = capsule.security_policies || {
         verification_provider: 'not.bot',
-        active_threshold: (capsule.requiresAgeVerification || capsule.contentRating === 'mature_18') ? 'age_over_18' : null,
+        active_threshold: isMature ? 'age_over_18' : null,
         polymorphic_rules: {
           age_over_13: { action: 'allow_merge', fallback: 'sandbox_content' },
           age_over_18: { action: 'allow_merge', fallback: 'sandbox_content' },
@@ -28,22 +35,15 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
 
       const activeThreshold = securityPolicies.active_threshold;
 
-      // If no security threshold is required, allow capsule to merge freely
-      if (!activeThreshold) {
-        return { ...capsule, gateStatus: 'allow_merge', isSandboxed: false };
-      }
-
-      // Check zero-knowledge credential clearance against active threshold (with Founder exception)
-      const isStoredFounderMode = typeof window !== 'undefined' ? localStorage.getItem('higgs_dao_founder_mode') !== 'false' : true;
+      // Check zero-knowledge credential clearance against active threshold (with strict Founder exception)
       const isFounderOrAdmin = Boolean(
-        userCredentials.isHiggsDaoFounder || 
-        userCredentials.isAdmin || 
-        userCredentials.isFounderBypass ||
-        (userCredentials.isHiggsDaoFounder !== false && userCredentials.isAdmin !== false && isStoredFounderMode)
+        userCredentials.isHiggsDaoFounder === true || 
+        userCredentials.isAdmin === true || 
+        userCredentials.isFounderBypass === true
       );
       let hasClearance = isFounderOrAdmin;
 
-      if (!hasClearance) {
+      if (!hasClearance && activeThreshold) {
         if (activeThreshold === 'age_over_13') {
           hasClearance = Boolean(userCredentials.isAgeOver13Verified || userCredentials.isAgeOver18Verified || userCredentials.isAgeOver21Verified);
         } else if (activeThreshold === 'age_over_18') {
@@ -53,8 +53,59 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
         }
       }
 
+      const rawReplies = Array.isArray(capsule.replies) ? capsule.replies : [];
+
+      // If no activeThreshold on parent capsule, check clearance for individual replies
+      if (!activeThreshold) {
+        const processedReplies = rawReplies.map(reply => {
+          if (!reply || typeof reply !== 'object') return reply;
+          const isReplyMature = Boolean(
+            reply.requiresAgeVerification ||
+            reply.contentRating === 'mature_18' ||
+            reply.isMature ||
+            (reply.safetyCategory && reply.safetyCategory !== 'general')
+          );
+          if (isReplyMature && !hasClearance) {
+            const hasReplyClearance = Boolean(
+              isFounderOrAdmin ||
+              userCredentials.isAgeOver18Verified ||
+              userCredentials.isAgeOver21Verified
+            );
+            if (!hasReplyClearance) {
+              return {
+                ...reply,
+                isSandboxed: true,
+                gateStatus: 'sandbox_content',
+                requiredThreshold: 'age_over_18'
+              };
+            }
+          }
+          return {
+            ...reply,
+            isSandboxed: false,
+            gateStatus: 'allow_merge'
+          };
+        });
+
+        return {
+          ...capsule,
+          gateStatus: 'allow_merge',
+          isSandboxed: false,
+          replies: processedReplies
+        };
+      }
+
       if (hasClearance) {
-        return { ...capsule, gateStatus: 'allow_merge', isSandboxed: false };
+        return {
+          ...capsule,
+          gateStatus: 'allow_merge',
+          isSandboxed: false,
+          replies: rawReplies.map(r => ({
+            ...r,
+            isSandboxed: false,
+            gateStatus: 'allow_merge'
+          }))
+        };
       }
 
       // Evaluate Polymorphic Fallback Action
@@ -70,6 +121,14 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
         return null;
       }
 
+      // Sandbox all replies when parent capsule is age-gated/sandboxed
+      const sandboxedReplies = rawReplies.map(reply => ({
+        ...reply,
+        isSandboxed: true,
+        gateStatus: 'sandbox_content',
+        requiredThreshold: activeThreshold
+      }));
+
       if (fallbackAction === 'strip_adult_metadata') {
         // Redact adult fields
         return {
@@ -78,7 +137,8 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
           image: null,
           gateStatus: 'strip_adult_metadata',
           isSandboxed: true,
-          requiredThreshold: activeThreshold
+          requiredThreshold: activeThreshold,
+          replies: sandboxedReplies
         };
       }
 
@@ -87,7 +147,8 @@ export function useDigContentGate(capsules = [], userCredentials = {}) {
         ...capsule,
         gateStatus: 'sandbox_content',
         isSandboxed: true,
-        requiredThreshold: activeThreshold
+        requiredThreshold: activeThreshold,
+        replies: sandboxedReplies
       };
     }).filter(Boolean); // Filter out dropped capsules
   }, [capsules, userCredentials]);

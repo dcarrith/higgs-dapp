@@ -32,3 +32,22 @@ export function buildHashRoute(tab, itemTitleOrSlug = '') {
   const slug = slugify(itemTitleOrSlug);
   return `#/${tab}/${slug}`;
 }
+
+/**
+ * Truncate a Merkle root hash string for clean compact pill representation (e.g., 0x4b12...a7b8)
+ * @param {string} hash - Merkle root hash string
+ * @param {number} [startChars=6] - Number of characters at start to keep
+ * @param {number} [endChars=4] - Number of characters at end to keep
+ * @returns {string} Truncated Merkle root representation
+ */
+export function formatMerkleRoot(hash, startChars = 6, endChars = 4) {
+  if (!hash || typeof hash !== 'string') return '0x4b12...8c90';
+  const trimmed = hash.trim();
+  if (trimmed.includes('...')) {
+    return trimmed;
+  }
+  if (trimmed.length <= startChars + endChars + 3) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, startChars)}...${trimmed.slice(-endChars)}`;
+}

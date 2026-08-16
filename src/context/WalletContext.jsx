@@ -20,6 +20,63 @@ const WalletContext = createContext();
 // Initial Seeded DIG DataStores Payload Records with historical static dates
 const INITIAL_BOSONS_SEED = [
   {
+    id: 'boson_103',
+    author: 'xch1a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6',
+    authorName: 'BioHazard_Dev',
+    content: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream hemorrhage analysis.',
+    timestamp: 'Aug 2, 2026',
+    createdAt: '2026-08-02T14:00:00.000Z',
+    createdAtTimestamp: 1785679200000,
+    updatedAtTimestamp: 1785679200000,
+    likes: 31,
+    entangles: 8,
+    signature: '0x3f8a...12d4',
+    merkleRoot: '0x9e12...4a88',
+    synced: true,
+    contentRating: 'mature_18',
+    safetyCategory: 'violence_gore',
+    requiresAgeVerification: true,
+    isMature: true,
+    security_policies: {
+      verification_provider: 'not.bot',
+      active_threshold: 'age_over_18',
+      polymorphic_rules: {
+        age_over_13: { action: 'allow_merge', fallback: 'sandbox_content' },
+        age_over_18: { action: 'allow_merge', fallback: 'sandbox_content' },
+        age_over_21: { action: 'allow_merge', fallback: 'drop_capsule' }
+      }
+    },
+    replies: [
+      {
+        id: 'r_mat_1',
+        author: 'xch1z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4j3h2',
+        authorName: 'SurgicalAI_Researcher',
+        text: 'Reviewing raw surgical artery incision prompt parameters and volumetric coagulation rates.',
+        timestamp: 'Aug 2, 2026',
+        createdAt: '2026-08-02T14:10:00.000Z',
+        createdAtTimestamp: 1785679800000,
+        contentRating: 'mature_18',
+        safetyCategory: 'violence_gore',
+        requiresAgeVerification: true,
+        isMature: true
+      },
+      {
+        id: 'r_mat_2',
+        author: 'did:chia:quarky_ai_halo',
+        authorName: '@quarky',
+        text: '🔬 **Quarky Aegis Analysis**: Anatomical trauma model telemetry verified. 3D vascular reconstruction mesh validated on testnet11.',
+        timestamp: 'Aug 2, 2026',
+        createdAt: '2026-08-02T14:12:00.000Z',
+        createdAtTimestamp: 1785679920000,
+        isAi: true,
+        contentRating: 'mature_18',
+        safetyCategory: 'violence_gore',
+        requiresAgeVerification: true,
+        isMature: true
+      }
+    ]
+  },
+  {
     id: 'boson_102',
     author: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
     authorName: 'Dr. Quantum',
@@ -600,7 +657,7 @@ const INITIAL_GROUPS_SEED = [
 ];
 
 const DEFAULT_PROFILE = {
-  displayName: 'Node Operator (xch1q8x9...)',
+  displayName: 'Node Operator',
   username: '@demo',
   did: 'did:chia:19a8f4e12c9b45678d901e234f567a890b12c34d',
   bio: 'Chia Node Operator & Sovereign DIG DataStore Architect on Testnet11',
@@ -756,7 +813,7 @@ export function WalletProvider({ children }) {
           if (data.address) {
             return {
               ...DEFAULT_PROFILE,
-              displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || `Node Operator (${data.address.substring(0, 6)}...)`) : `Node Operator (${data.address.substring(0, 6)}...)`,
+              displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || officialHandle) : (data.profile?.displayName || 'Node Operator'),
               username: officialHandle || `@user_${data.address.substring(0, 8)}`,
               did: data.did || data.address
             };
@@ -787,25 +844,32 @@ export function WalletProvider({ children }) {
     });
   };
 
-  // Admin & Official Higgs.global DAO Founder Authority Check
+  // Admin & Official Higgs.global DAO Founder Authority Check (Requires connected wallet)
   const isHiggsDaoFounder = Boolean(
-    isFounderMode ||
-    (profile?.username && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.username.toLowerCase().includes(h.toLowerCase()))) ||
-    (profile?.displayName && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.displayName.toLowerCase().includes(h.toLowerCase()))) ||
-    (address && HIGGS_DAO_FOUNDER_HANDLES.some(h => address.toLowerCase().includes(h.toLowerCase()))) ||
-    (did && HIGGS_DAO_FOUNDER_HANDLES.some(h => did.toLowerCase().includes(h.toLowerCase())))
+    isConnected && (
+      isFounderMode ||
+      (profile?.username && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.username.toLowerCase().includes(h.toLowerCase()))) ||
+      (profile?.displayName && HIGGS_DAO_FOUNDER_HANDLES.some(h => profile.displayName.toLowerCase().includes(h.toLowerCase()))) ||
+      (address && HIGGS_DAO_FOUNDER_HANDLES.some(h => address.toLowerCase().includes(h.toLowerCase()))) ||
+      (did && HIGGS_DAO_FOUNDER_HANDLES.some(h => did.toLowerCase().includes(h.toLowerCase())))
+    )
   );
   const isAdmin = isHiggsDaoFounder;
 
-  // Persistent Quarky AI Stryx HALO Endpoint & Bearer Token Config
+  // Persistent Quarky AI Stryx HALO Endpoint, Bearer Token & Model Config
   const [quarkyEndpoint, setQuarkyEndpoint] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
         const saved = localStorage.getItem('quarky_ai_endpoint');
-        if (saved) return saved;
+        if (saved && !saved.includes('192.168.1.70')) return saved;
+        if (saved && saved.includes('192.168.1.70')) {
+          const migrated = saved.replace('192.168.1.70', 'quarky.higgs.global');
+          localStorage.setItem('quarky_ai_endpoint', migrated);
+          return migrated;
+        }
       } catch (e) {}
     }
-    return 'http://192.168.1.70:1234/v1/chat/completions';
+    return 'http://quarky.higgs.global:1234/v1/chat/completions';
   });
 
   const [quarkyToken, setQuarkyToken] = useState(() => {
@@ -818,6 +882,16 @@ export function WalletProvider({ children }) {
     return '';
   });
 
+  const [quarkyModel, setQuarkyModel] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('quarky_ai_model');
+        if (saved) return saved;
+      } catch (e) {}
+    }
+    return 'qwen2.5-27b-instruct';
+  });
+
   const [comfyUiEndpoint, setComfyUiEndpoint] = useState(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -828,11 +902,14 @@ export function WalletProvider({ children }) {
     return 'http://quarky.higgs.global:8188';
   });
 
-  const updateQuarkyConfig = (newEndpoint, newToken, newComfyEndpoint) => {
+  const updateQuarkyConfig = (newEndpoint, newToken, newComfyEndpoint, newModel) => {
     setQuarkyEndpoint(newEndpoint);
     setQuarkyToken(newToken);
     if (newComfyEndpoint !== undefined) {
       setComfyUiEndpoint(newComfyEndpoint);
+    }
+    if (newModel !== undefined) {
+      setQuarkyModel(newModel);
     }
     if (typeof window !== 'undefined') {
       try {
@@ -840,6 +917,9 @@ export function WalletProvider({ children }) {
         localStorage.setItem('quarky_ai_bearer_token', newToken);
         if (newComfyEndpoint !== undefined) {
           localStorage.setItem('comfyui_ai_endpoint', newComfyEndpoint);
+        }
+        if (newModel !== undefined) {
+          localStorage.setItem('quarky_ai_model', newModel);
         }
       } catch (e) {}
     }
@@ -1157,7 +1237,28 @@ export function WalletProvider({ children }) {
       createDataLayerStore('Decentralized Identity Indexer', {
         type: 'did_credentials',
         verified_dids: '185',
-        schema_version: 'W3C-v1.0'
+        zkp_schemes: 'did:julia'
+      }),
+      createDataLayerStore('🔞 Mature Neural Synthesis & Medical Trauma Archive', {
+        owner: 'did:chia:bio_trauma_node',
+        type: 'mature_content',
+        contentRating: 'mature_18',
+        safetyCategory: 'violence_gore',
+        requiresAgeVerification: true,
+        isMature: true,
+        categoryTag: '18+ Mature DataStore',
+        records_count: '1',
+        payload: JSON.stringify([{
+          id: 'boson_mature_01',
+          author: 'xch1a8f9e0d1c2b3a4f5e6d7c8b9a0f1e2d3c4b5a6',
+          authorName: 'BioHazard_Dev',
+          content: 'Graphic medical trauma simulation: battlefield injury surgery with detailed incisions and bloodstream hemorrhage analysis.',
+          contentRating: 'mature_18',
+          safetyCategory: 'violence_gore',
+          requiresAgeVerification: true,
+          isMature: true,
+          timestamp: 'Aug 2, 2026'
+        }])
       }),
       createDataLayerStore('Testnet11 Spend Height Telemetry', {
         type: 'blockchain_telemetry',
@@ -1337,7 +1438,7 @@ export function WalletProvider({ children }) {
             }));
           } else if (data.address) {
             setProfile({
-              displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || `Node Operator (${data.address.substring(0, 6)}...)`) : `Node Operator (${data.address.substring(0, 6)}...)`,
+              displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || officialHandle) : 'Node Operator',
               username: officialHandle || `@user_${data.address.substring(0, 8)}`,
               did: data.did || data.address,
               bio: officialHandle ? `${officialHandle} - Verified Chia XCHandle Holder (CHIP-0054)` : 'Chia Wallet Connected Node Operator on Testnet11',
@@ -1414,7 +1515,7 @@ export function WalletProvider({ children }) {
           const userDid = `did:chia:${userAddr.substring(4)}`;
           const officialHandle = getXcHandleForAddress(userAddr || userDid);
           const userProfile = {
-            displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || `Node Operator (${userAddr.substring(0, 6)}...)`) : `Node Operator (${userAddr.substring(0, 6)}...)`,
+            displayName: officialHandle ? (resolveXcHandle(officialHandle)?.owner || officialHandle) : 'Node Operator',
             username: officialHandle || `@user_${userAddr.substring(0, 8)}`,
             did: userDid,
             bio: officialHandle ? `${officialHandle} - Verified Chia XCHandle Holder (CHIP-0054)` : 'Chia Wallet Connected Node Operator on Testnet11',
@@ -1439,7 +1540,7 @@ export function WalletProvider({ children }) {
     const officialHandle = getXcHandleForAddress(simulatedAddr || simulatedDid);
     const simProfile = {
       ...DEFAULT_PROFILE,
-      displayName: 'Node Operator (xch1q8x9...)',
+      displayName: 'Node Operator',
       username: officialHandle || '@demo',
       did: simulatedDid
     };
@@ -1868,6 +1969,8 @@ export function WalletProvider({ children }) {
       setQuarkyEndpoint,
       quarkyToken,
       setQuarkyToken,
+      quarkyModel,
+      setQuarkyModel,
       comfyUiEndpoint,
       setComfyUiEndpoint,
       updateQuarkyConfig,
