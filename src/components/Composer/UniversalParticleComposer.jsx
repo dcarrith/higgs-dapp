@@ -34,7 +34,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
       <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-xl w-full space-y-6 border-cyan-500/40 relative">
         <button
           onClick={onClose}

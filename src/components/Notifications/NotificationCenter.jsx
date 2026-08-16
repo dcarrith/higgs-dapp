@@ -209,7 +209,7 @@ export default function NotificationCenter({ setActiveTab }) {
 
       {/* Notification Details & Trigger Inspection Modal */}
       {selectedNotification && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-sans animate-fadeIn">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80 overflow-y-auto font-sans animate-fadeIn">
           <div className="holographic-panel p-6 sm:p-8 rounded-3xl border border-cyan-500/40 max-w-xl w-full space-y-6 relative shadow-[0_0_40px_rgba(0,255,255,0.3)]">
             <button
               onClick={() => setSelectedNotification(null)}

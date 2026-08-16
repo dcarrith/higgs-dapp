@@ -27,7 +27,7 @@ export default function NotBotVerifyModal({ isOpen, onClose }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
       <div className="relative w-full max-w-lg holographic-panel p-6 sm:p-8 rounded-3xl border-cyan-500/40 shadow-[0_0_50px_rgba(0,255,255,0.2)] text-white space-y-6">
         
         {/* Header & Close Button */}

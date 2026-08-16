@@ -1536,7 +1536,7 @@ export default function AdminDashboard() {
 
       {/* Holographic Job Telemetry & Payload Inspector Modal */}
       {selectedJob && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
           <div className="holographic-panel w-full max-w-3xl p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_40px_rgba(0,255,255,0.35)] relative font-mono max-h-[90vh] flex flex-col">
             <button
               onClick={() => setSelectedJob(null)}
@@ -1982,7 +1982,7 @@ export default function AdminDashboard() {
 
       {/* Holographic Aegis AI Safety Audit Detail Inspector Modal */}
       {selectedAegisLog && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
           <div className="holographic-panel w-full max-w-3xl p-6 sm:p-8 rounded-3xl space-y-6 border-pink-500/60 shadow-[0_0_40px_rgba(236,72,153,0.35)] relative font-mono max-h-[90vh] flex flex-col">
             <button
               onClick={() => setSelectedAegisLog(null)}

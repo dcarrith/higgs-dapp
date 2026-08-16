@@ -2542,7 +2542,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* MEMBER CONTRIBUTION & GAMIFIED BADGES MODAL */}
       {selectedMemberModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
           <div className="holographic-panel w-full max-w-lg p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_30px_rgba(0,255,255,0.3)] relative font-mono">
             <button
               onClick={() => setSelectedMemberModal(null)}
@@ -2636,7 +2636,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* ASSIGN AI AGENT MODERATOR MODAL */}
       {isAiModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
           <div className="holographic-panel w-full max-w-xl p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_30px_rgba(0,255,255,0.3)] relative font-mono">
             <button
               onClick={() => setIsAiModalOpen(false)}
@@ -2648,59 +2648,72 @@ export default function QuantumGroups({ initialSlug = '' }) {
             <div className="space-y-1">
               <h3 className="text-xl font-extrabold text-white font-sans flex items-center gap-2">
                 <Bot className="w-6 h-6 text-cyan-400" />
-                Assign AI Moderator
+                Assign AI Agent Moderator
               </h3>
-              <p className="text-xs text-slate-400 font-sans">
-                Deploy an autonomous AI agent to enforce DAO governance rules, audit smart coin puzzles, and moderate broadcasts.
-              </p>
+              <p className="text-xs text-slate-400">Deploy an autonomous AI agent to safeguard this Quantum Group</p>
             </div>
 
-            <form onSubmit={handleAddAiModerator} className="space-y-4">
-              {/* Agent Presets Selection */}
-              <div className="space-y-2">
-                <label className="text-xs text-cyan-300 font-bold">Select AI Moderator Agent Preset</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {AI_MODERATOR_PRESETS.map(preset => (
-                    <div
-                      key={preset.id}
-                      onClick={() => setSelectedAiPreset(preset.id)}
-                      className={`p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1.5 ${
-                        selectedAiPreset === preset.id
-                          ? 'bg-cyan-950/80 border-cyan-400 shadow-[0_0_15px_rgba(0,255,255,0.3)]'
-                          : 'bg-black/60 border-cyan-500/20 hover:border-cyan-500/40'
+            <form onSubmit={handleAssignAiAgent} className="space-y-4 pt-2">
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-bold uppercase tracking-wider block">Select Agent Model</label>
+                <select
+                  value={aiFormAgent}
+                  onChange={(e) => setAiFormAgent(e.target.value)}
+                  className="w-full bg-black/80 border border-cyan-500/40 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
+                >
+                  <option value="Quarky AI (AMD Ryzen Stryx HALO)">Quarky AI (AMD Ryzen Stryx HALO - 80 TOPS)</option>
+                  <option value="Higgs Aegis (Rule-Enforcer v3.2)">Higgs Aegis (Rule-Enforcer v3.2)</option>
+                  <option value="Auto-FactChecker (Chia DataLayer Verified)">Auto-FactChecker (Chia DataLayer Verified)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-300 font-bold uppercase tracking-wider block">Autonomy Level</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {['Advisory', 'Active Moderation', 'Full Autonomous'].map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      onClick={() => setAiFormAutonomy(level)}
+                      className={`p-2.5 rounded-xl border text-[11px] font-bold transition-all text-center ${
+                        aiFormAutonomy === level
+                          ? 'bg-cyan-950/80 border-cyan-400 text-cyan-300 shadow-[0_0_12px_rgba(0,255,255,0.4)]'
+                          : 'bg-black/60 border-slate-700 text-slate-400 hover:border-slate-500'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="text-xl p-1 bg-black/40 rounded-lg">{preset.avatar}</span>
-                        <div>
-                          <div className="text-xs font-bold text-white font-sans">{preset.name}</div>
-                          <div className="text-[9px] text-cyan-300">{preset.role}</div>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-slate-400 font-sans leading-relaxed">{preset.description}</p>
-                    </div>
+                      {level}
+                    </button>
                   ))}
                 </div>
               </div>
 
-              {/* Custom Rules Input */}
               <div className="space-y-1.5">
-                <label className="text-xs text-cyan-300 font-bold">DAO Rule Guidelines & Policy Constraints</label>
+                <label className="text-xs text-slate-300 font-bold uppercase tracking-wider block">Moderation Directives & Rules</label>
                 <textarea
+                  value={aiFormDirectives}
+                  onChange={(e) => setAiFormDirectives(e.target.value)}
+                  placeholder="e.g. Ensure strict scientific rigor. Flag speculative math and reject abusive content."
                   rows={3}
-                  placeholder="Specify custom governance rules or parameters voted on by the DAO (e.g. Enforce 66% supermajority and audit BLS proofs)..."
-                  value={customAiRules}
-                  onChange={(e) => setCustomAiRules(e.target.value)}
-                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-sans"
+                  className="w-full bg-black/80 border border-cyan-500/40 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-sans resize-none"
                 />
               </div>
 
-              <button
-                type="submit"
-                className="w-full btn-quantum-primary py-3.5 rounded-xl text-xs uppercase font-extrabold cursor-pointer shadow-[0_0_20px_rgba(0,255,255,0.3)] text-black"
-              >
-                Deploy AI Moderator to DAO
-              </button>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAiModalOpen(false)}
+                  className="py-2.5 px-4 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-quantum-primary py-2.5 px-6 rounded-xl text-xs uppercase font-extrabold text-black flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,255,255,0.4)]"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Deploy Agent</span>
+                </button>
+              </div>
             </form>
           </div>
         </div>
@@ -2708,7 +2721,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* AI AGENT MODERATOR ACTION LOG AUDIT LEDGER MODAL */}
       {selectedAiAgentModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
           <div className="holographic-panel w-full max-w-xl p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_30px_rgba(0,255,255,0.3)] relative font-mono mt-4">
             <button
               onClick={() => setSelectedAiAgentModal(null)}
@@ -2798,7 +2811,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* Retract/Delete Boson Particle Confirmation Modal */}
       {deletingActivityId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
             <div className="flex items-center gap-3 text-red-400">
               <Trash2 className="w-6 h-6" />
@@ -2829,7 +2842,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* Image Attach Modal */}
       {showImageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <div className="flex items-center justify-between text-white">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -2890,7 +2903,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* NFT Picker Modal */}
       {showNftPicker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-xl bg-slate-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(236,72,153,0.2)] max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between text-white shrink-0">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -2940,7 +2953,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       {/* Lightbox Modal */}
       {lightboxImageUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setLightboxImageUrl(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md md:pl-64 xl:pr-80" onClick={() => setLightboxImageUrl(null)}>
           <div className="relative max-w-4xl max-h-[90vh] rounded-3xl overflow-hidden border border-cyan-500/40" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxImageUrl} alt="Full view" className="max-w-full max-h-[85vh] object-contain" />
             <button

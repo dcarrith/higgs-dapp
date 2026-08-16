@@ -1353,7 +1353,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Delete Confirmation Modal */}
       {deletingBosonId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
             <div className="flex items-center gap-3 text-red-400">
               <Trash2 className="w-6 h-6" />
@@ -1382,7 +1382,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Image Attach Modal */}
       {showImageModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <div className="flex items-center justify-between text-white">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -1398,14 +1398,18 @@ export default function BosonFeed({ initialSlug = '' }) {
               <button
                 type="button"
                 onClick={() => setImageTab('url')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold ${imageTab === 'url' ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  imageTab === 'url' ? 'bg-cyan-500 text-black font-extrabold' : 'text-slate-400 hover:text-white'
+                }`}
               >
                 Image URL
               </button>
               <button
                 type="button"
                 onClick={() => setImageTab('upload')}
-                className={`px-3 py-1 rounded-lg text-xs font-bold ${imageTab === 'upload' ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40' : 'text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                  imageTab === 'upload' ? 'bg-cyan-500 text-black font-extrabold' : 'text-slate-400 hover:text-white'
+                }`}
               >
                 Upload File
               </button>
@@ -1418,7 +1422,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                   placeholder="https://example.com/image.jpg"
                   value={imageUrlInput}
                   onChange={(e) => setImageUrlInput(e.target.value)}
-                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
                   required
                 />
                 <button
@@ -1429,12 +1433,27 @@ export default function BosonFeed({ initialSlug = '' }) {
                 </button>
               </form>
             ) : (
-              <div className="space-y-3 text-center">
-                <label className="block p-6 rounded-2xl border-2 border-dashed border-cyan-500/40 hover:border-cyan-400 bg-black/40 cursor-pointer">
-                  <Upload className="w-8 h-8 text-cyan-400 mx-auto mb-2" />
-                  <span className="text-xs text-slate-300 block">Click to select image file from your device</span>
-                  <input type="file" accept="image/*" onChange={(e) => handleImageFileUpload(e, Boolean(editingBosonId))} className="hidden" />
+              <div className="space-y-3">
+                <label className="border-2 border-dashed border-cyan-500/30 hover:border-cyan-400 rounded-2xl p-6 flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors bg-black/40">
+                  <Upload className="w-8 h-8 text-cyan-400" />
+                  <span className="text-xs text-slate-300 font-bold">Choose an image from your device</span>
+                  <span className="text-[10px] text-slate-500 font-mono">Auto-scaled client-side for ultra-fast P2P broadcast</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => handleImageFileUpload(e, Boolean(editingBosonId))}
+                    className="hidden"
+                  />
                 </label>
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowImageModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1443,7 +1462,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* NFT Picker Modal */}
       {showNftPicker && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-xl bg-slate-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(236,72,153,0.2)] max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between text-white shrink-0">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -1493,7 +1512,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Lightbox Modal */}
       {lightboxImageUrl && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setLightboxImageUrl(null)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md md:pl-64 xl:pr-80" onClick={() => setLightboxImageUrl(null)}>
           <div className="relative max-w-4xl max-h-[90vh] rounded-3xl overflow-hidden border border-cyan-500/40" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxImageUrl} alt="Full view" className="max-w-full max-h-[85vh] object-contain" />
             <button
@@ -1508,7 +1527,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Micro-Tipping Modal */}
       {activeTipBoson && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
           <div className="w-full max-w-md bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <div className="space-y-1 text-center">
               <h3 className="text-xl font-bold text-white flex items-center justify-center gap-2">
