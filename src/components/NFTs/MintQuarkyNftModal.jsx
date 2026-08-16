@@ -70,7 +70,7 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn md:pl-64 xl:pr-80">
+    <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
       <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-lg w-full space-y-6 border-cyan-500/40 relative shadow-[0_0_50px_rgba(0,255,255,0.3)]">
         
         {/* Close Button */}

@@ -412,7 +412,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
 
       {/* Insert Key-Value Modal */}
       {activeStoreToMutate && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md md:pl-64 xl:pr-80">
+        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="holographic-panel p-6 rounded-3xl max-w-md w-full space-y-4 border-emerald-500/40 relative">
             <button
               onClick={() => setActiveStoreToMutate(null)}

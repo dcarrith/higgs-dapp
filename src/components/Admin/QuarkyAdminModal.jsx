@@ -102,7 +102,7 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
   const completedCount = queueItems.filter(i => i.status === 'COMPLETED').length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 md:pl-64 xl:pr-80">
+    <div className="fixed inset-0 md:left-60 lg:left-64 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
       <div className="holographic-panel w-full max-w-2xl p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-400/60 shadow-[0_0_30px_rgba(0,255,255,0.3)] relative font-mono mt-4 max-h-[90vh] flex flex-col">
         <button
           onClick={onClose}
