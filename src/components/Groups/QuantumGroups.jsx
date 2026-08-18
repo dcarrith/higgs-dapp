@@ -1,48 +1,32 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Users, Search, Plus, ShieldCheck, Database, Vote, Sparkles, CheckCircle2, ArrowLeft, ArrowUpRight, Coins, Lock, MessageSquare, Zap, Activity, Info, Layers, Cpu, Send, Copy, Share2, Check, Image as ImageIcon, Globe, Tag, ArrowRight, RefreshCw, X, Bot, Award, ShieldAlert, Terminal, Sliders, Trash2, Edit3, Upload } from 'lucide-react';
+import { Users, Search, Plus, ShieldCheck, Database, Sparkles, CheckCircle2, ArrowLeft, Coins, Lock, Activity, Info, Layers, Cpu, Send, Copy, Check, Image as ImageIcon, Tag, ArrowRight, RefreshCw, X, Bot, Award, ShieldAlert, Terminal, Trash2, Edit3, Upload } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { slugify, buildHashRoute, formatMerkleRoot } from '../../utils/urlUtils';
+import { slugify, buildHashRoute } from '../../utils/urlUtils';
 import { updateSocialGraph } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
-import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
-import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
+import { getXcHandleForAddress } from '../../services/xcHandleService';
 
-const AI_MODERATOR_PRESETS = [
+const AI_AGENT_MODELS = [
   {
-    id: 'agent_sentinel',
-    name: 'QuantumSentinel-AI',
-    role: 'Cryptographic Proof & Merkle Guard',
-    avatar: '🤖',
-    badgeColor: 'border-cyan-400 text-cyan-300 bg-cyan-950',
-    description: 'Enforces 32-byte Merkle tree root integrity, verifies BLS signatures on incoming signals, and auto-quarantines invalid payloads.',
-    defaultRules: 'Enforce sub-20ms Merkle root verification & block unsigned coin spends.'
+    id: 'Quarky AI (AMD Ryzen Stryx HALO)',
+    name: 'Quarky AI Agent',
+    role: 'Stryx HALO Research & Fact-Check Companion',
+    avatar: '⚛️',
+    defaultRules: 'Queries AMD Ryzen Stryx HALO LLM for research assistance and cross-domain fact-checking.'
   },
   {
-    id: 'agent_lisp',
-    name: 'LispVerifier-Bot',
-    role: 'Smart Coin & CLVM Auditor',
-    avatar: '⚡',
-    badgeColor: 'border-amber-400 text-amber-300 bg-amber-950',
-    description: 'Audits Chialisp smart coin puzzle hashes and enforces maximum CLVM cost ceilings on proposed DAO transactions.',
-    defaultRules: 'Verify timelock conditions & cap CLVM compute cost at 11,000,000.'
-  },
-  {
-    id: 'agent_guard',
-    name: 'DecoherenceGuard-AI',
-    role: 'Reputation & Etiquette Overseer',
+    id: 'Higgs Aegis (Rule-Enforcer v3.2)',
+    name: 'Higgs Aegis Agent',
+    role: 'Protocol Rule Enforcement & Safety Shield',
     avatar: '🛡️',
-    badgeColor: 'border-emerald-400 text-emerald-300 bg-emerald-950',
-    description: 'Monitors member contribution XP scores, filters spam/off-topic broadcasts, and rewards active research engagement.',
-    defaultRules: 'Auto-promote members reaching Level 5 & suppress low-reputation spam.'
+    defaultRules: 'Enforces Higgs.global protocol rules, quarantines abusive payloads and flags policy violations.'
   },
   {
-    id: 'agent_governor',
-    name: 'GovernanceGovernor-Agent',
-    role: 'DAO Vote Tally & Timelock Executor',
-    avatar: '🏛️',
-    badgeColor: 'border-violet-400 text-violet-300 bg-violet-950',
-    description: 'Tallies DAO vote quorum in real-time, verifies voter token power, and automatically triggers timelock execution upon pass threshold.',
-    defaultRules: 'Enforce 66% supermajority quorum & 6-block timelock delay.'
+    id: 'Auto-FactChecker (Chia DataLayer Verified)',
+    name: 'Auto-FactChecker Agent',
+    role: 'DataLayer Verified Claim Auditor',
+    avatar: '✅',
+    defaultRules: 'Verifies claims against Chia DataLayer Merkle store records before allowing propagation.'
   }
 ];
 
@@ -156,7 +140,7 @@ const SAMPLE_RESEARCHER_POOL = [
 ];
 
 export default function QuantumGroups({ initialSlug = '' }) {
-  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, isAdmin, isHiggsDaoFounder, notBotIdentity } = useWallet();
+  const { isConnected, address, did, profile, dataStores, userStoreId, addGroupToDataStore, signMessage, connectWallet, balances, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, isAdmin, isHiggsDaoFounder } = useWallet();
 
   const quantumGroupsStore = dataStores?.find(ds => ds.storeName === 'Quantum Groups & DAO Registry');
 
@@ -173,8 +157,10 @@ export default function QuantumGroups({ initialSlug = '' }) {
   const [selectedMemberModal, setSelectedMemberModal] = useState(null);
   const [selectedAiAgentModal, setSelectedAiAgentModal] = useState(null);
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [selectedAiPreset, setSelectedAiPreset] = useState('agent_sentinel');
-  const [customAiRules, setCustomAiRules] = useState('');
+  const [aiFormAgent, setAiFormAgent] = useState('Quarky AI (AMD Ryzen Stryx HALO)');
+  const [aiFormAutonomy, setAiFormAutonomy] = useState('Active Moderation');
+  const [aiFormDirectives, setAiFormDirectives] = useState('');
+  const [aiFormError, setAiFormError] = useState(null);
 
   // Emitter Attachment & Modal States inside Group Feed
   const [attachedImage, setAttachedImage] = useState(null);
@@ -786,27 +772,27 @@ export default function QuantumGroups({ initialSlug = '' }) {
     });
   };
 
-  const handleAddAiModerator = (e) => {
+  const handleAssignAiAgent = (e) => {
     e.preventDefault();
     if (!selectedGroup) return;
 
     const roleInfo = getGroupUserRole(selectedGroup);
     if (!roleInfo.isFounder) {
-      alert('Only the cluster founder can deploy AI Agent Moderators.');
-      setIsAiModalOpen(false);
+      setAiFormError('Only the cluster founder can deploy AI Agent Moderators.');
       return;
     }
 
-    const preset = AI_MODERATOR_PRESETS.find(p => p.id === selectedAiPreset) || AI_MODERATOR_PRESETS[0];
+    const modelMeta = AI_AGENT_MODELS.find(m => m.id === aiFormAgent) || AI_AGENT_MODELS[0];
     const newAgent = {
       id: `ai_mod_${Date.now()}`,
-      name: preset.name,
-      role: preset.role,
-      avatar: preset.avatar,
+      name: modelMeta.name,
+      role: `${modelMeta.role} · ${aiFormAutonomy}`,
+      avatar: modelMeta.avatar,
       status: 'ACTIVE',
-      rulesEnforced: customAiRules.trim() || preset.defaultRules,
+      autonomyLevel: aiFormAutonomy,
+      rulesEnforced: aiFormDirectives.trim() || modelMeta.defaultRules,
       activityCount: 1,
-      lastAction: 'Agent deployed & initialized by cluster founder (Just now)'
+      lastAction: `Agent deployed at ${aiFormAutonomy} level by cluster founder (Just now)`
     };
 
     const currentAiList = Array.isArray(selectedGroup.aiModerators) ? selectedGroup.aiModerators : [];
@@ -823,7 +809,8 @@ export default function QuantumGroups({ initialSlug = '' }) {
       addGroupToDataStore(updatedGroup);
     }
     setIsAiModalOpen(false);
-    setCustomAiRules('');
+    setAiFormDirectives('');
+    setAiFormError(null);
   };
 
   const handleRemoveAiModerator = (agentId, e) => {
@@ -831,10 +818,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
     if (!selectedGroup) return;
 
     const roleInfo = getGroupUserRole(selectedGroup);
-    if (!roleInfo.isFounder) {
-      alert('Only the cluster founder can remove AI Agent Moderators.');
-      return;
-    }
+    if (!roleInfo.isFounder) return;
 
     const currentAiList = Array.isArray(selectedGroup.aiModerators) && selectedGroup.aiModerators.length > 0
       ? selectedGroup.aiModerators
@@ -2654,6 +2638,9 @@ export default function QuantumGroups({ initialSlug = '' }) {
             </div>
 
             <form onSubmit={handleAssignAiAgent} className="space-y-4 pt-2">
+              {aiFormError && (
+                <div className="p-3 rounded-xl border border-red-500/40 bg-red-950/60 text-red-300 text-xs font-mono">{aiFormError}</div>
+              )}
               <div className="space-y-1.5">
                 <label className="text-xs text-slate-300 font-bold uppercase tracking-wider block">Select Agent Model</label>
                 <select

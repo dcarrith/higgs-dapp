@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Sparkles, Send, FileText, Zap, X, ShieldCheck } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 

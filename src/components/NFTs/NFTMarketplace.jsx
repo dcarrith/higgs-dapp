@@ -1,13 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Shield, Plus, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, Coins, ExternalLink } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Shield, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { parseChiaOffer } from '../../services/chiaOfferService';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 
 export default function NFTMarketplace({ initialTab = 'offers', initialSlug = '' }) {
-  const { isConnected, address, dataStores, userStoreId, createOffer, executeOffer, addNftOfferToDataStore, connectWallet } = useWallet();
+  const { isConnected, address, dataStores, createOffer, executeOffer, addNftOfferToDataStore, connectWallet } = useWallet();
   
-  const [activeTab, setActiveTab] = useState(initialTab); // 'offers' | 'create' | 'import'
+  const [activeTab] = useState(initialTab); // 'offers' | 'create' | 'import'
   const [activeView, setActiveView] = useState('list'); // 'list' | 'detail'
   const [selectedNft, setSelectedNft] = useState(null);
 
@@ -26,6 +26,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   const [inputOfferStr, setInputOfferStr] = useState('');
   const [parsedOfferInfo, setParsedOfferInfo] = useState(null);
   const [acceptStatus, setAcceptStatus] = useState(null);
+  const [offerParseError, setOfferParseError] = useState(null);
   const [copiedLauncherId, setCopiedLauncherId] = useState(false);
   const [isAccepting, setIsAccepting] = useState(false);
 
@@ -481,8 +482,9 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     try {
       const parsed = parseChiaOffer(inputOfferStr);
       setParsedOfferInfo(parsed);
+      setOfferParseError(null);
     } catch (err) {
-      alert(err.message);
+      setOfferParseError(err.message || 'Failed to parse offer payload');
       setParsedOfferInfo(null);
     }
   };
@@ -540,7 +542,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
         try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (err) {}
       }
     } catch (err) {
-      alert(err.message);
+      setAcceptStatus({ txId: null, summary: err.message || 'Atomic swap execution failed', isError: true });
     } finally {
       setTimeout(() => {
         setIsAccepting(false);
@@ -624,9 +626,9 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   return (
     <div className="w-full max-w-full space-y-4 pb-16 font-sans min-w-0 box-border relative z-10">
       {acceptStatus && (
-        <div className="p-4 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 font-mono text-xs space-y-1">
-          <div className="font-bold text-sm">Transaction Successfully Executed!</div>
-          <div>Tx ID: {acceptStatus.txId}</div>
+        <div className={`p-4 rounded-2xl border font-mono text-xs space-y-1 ${acceptStatus.isError ? 'bg-red-950/80 border-red-500/50 text-red-300' : 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'}`}>
+          <div className="font-bold text-sm">{acceptStatus.isError ? 'Transaction Execution Failed' : 'Transaction Successfully Executed!'}</div>
+          {acceptStatus.txId && <div>Tx ID: {acceptStatus.txId}</div>}
           <div>Summary: {acceptStatus.summary}</div>
         </div>
       )}
@@ -1148,6 +1150,13 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                 <ArrowUpRight className="w-4 h-4 text-black" />
                 {isAccepting ? 'Executing Swap...' : 'Execute Atomic Swap On-Chain'}
               </button>
+            </div>
+          )}
+
+          {offerParseError && (
+            <div className="p-4 rounded-2xl bg-red-950/80 border border-red-500/50 text-red-300 font-mono text-xs">
+              <div className="font-bold text-sm font-sans">Offer Parse Error</div>
+              <div>{offerParseError}</div>
             </div>
           )}
         </div>

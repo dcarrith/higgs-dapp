@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FileText, Plus, Clock, ShieldCheck, Heart, Repeat2, BookOpen, Sparkles, ArrowLeft, Share2, MessageSquare, Coins, Bookmark, CheckCircle2, Search, Edit3, Image as ImageIcon, Send, ArrowRight, Layers, RefreshCw, PenLine, Cpu, Trash2, Copy, Database } from 'lucide-react';
+import { FileText, Plus, Clock, ShieldCheck, Heart, Repeat2, Sparkles, ArrowLeft, MessageSquare, Coins, CheckCircle2, Search, Edit3, RefreshCw, Copy, Database } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 import { updateSocialGraph, extractParticleSocialImage } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 
 export default function FermionsPublication({ initialSlug = '' }) {
-  const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, connectWallet, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint } = useWallet();
+  const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint } = useWallet();
   
   const fermionsStore = dataStores?.find(ds => ds.storeName === 'Fermions Scientific Library');
 

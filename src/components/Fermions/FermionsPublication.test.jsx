@@ -1,6 +1,5 @@
-import React from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import FermionsPublication from './FermionsPublication';
 import { WalletProvider } from '../../context/WalletContext';
 

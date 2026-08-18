@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Hexagon, Wallet, Shield, Home, Database, Users, User, ShoppingBag, FileText, Compass, Server, Bell, PlusCircle, Menu, X, LogOut, Plus, ShieldCheck, UserCheck, Sparkles } from 'lucide-react';
+import { useState } from 'react';
+import { Wallet, Home, Database, Users, ShoppingBag, FileText, Compass, Server, Bell, Menu, X, LogOut, Plus, ShieldCheck } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
 import { formatDisplayHandle } from '../services/xcHandleService';
 import NotBotVerifyModal from './Identity/NotBotVerifyModal';

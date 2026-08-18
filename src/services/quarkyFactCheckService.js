@@ -1218,7 +1218,7 @@ Please answer their question or provide your expert response to their inquiry.`;
   return offlineNotice;
 }
 
-function generateSimulatedQuarkyFactCheck(content, author, postType) {
+function generateSimulatedQuarkyFactCheck(content, _author, _postType) {
   const lower = (content || '').toLowerCase();
   let analysis = '';
 

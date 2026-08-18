@@ -1,9 +1,6 @@
-import React from 'react';
-import { Hexagon, Zap, Network, Shield, ArrowRight, Database, Code, CheckCircle } from 'lucide-react';
-import { useWallet } from '../../context/WalletContext';
+import { Zap, Shield, ArrowRight, Database } from 'lucide-react';
 
 export default function Hero({ setActiveTab }) {
-  const { isConnected, connectWallet } = useWallet();
 
   return (
     <div className="space-y-16 pb-16">

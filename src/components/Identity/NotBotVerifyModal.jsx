@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { ShieldCheck, QrCode, Lock, CheckCircle2, AlertCircle, X, Sparkles, UserCheck, ShieldAlert, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { ShieldCheck, QrCode, Lock, CheckCircle2, AlertCircle, X, Sparkles, UserCheck, RefreshCw } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { generateNotBotChallenge, simulateNotBotVerification } from '../../services/notBotService';
 
 export default function NotBotVerifyModal({ isOpen, onClose }) {
-  const { notBotIdentity, verifyNotBotIdentity, disconnectNotBotIdentity, toggleAgeVerification } = useWallet();
+  const { notBotIdentity, verifyNotBotIdentity, disconnectNotBotIdentity } = useWallet();
   const [challenge, setChallenge] = useState(() => generateNotBotChallenge());
   const [isVerifying, setIsVerifying] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Users, Vote, CheckCircle2, Plus, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
+import { Users, CheckCircle2, Plus } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 
 export default function QuantumDAOs() {

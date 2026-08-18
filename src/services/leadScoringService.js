@@ -163,7 +163,7 @@ export function getLeadTier(score) {
 /**
  * Fetches and ranks lead intelligence list for a user profile
  */
-export function getLeadsForProfile(userDidOrAddress) {
+export function getLeadsForProfile(_userDidOrAddress) {
   const processedLeads = SEEDED_LEADS.map(lead => {
     const qeiScore = calculateQEI(lead.interactions);
     const tierInfo = getLeadTier(qeiScore);

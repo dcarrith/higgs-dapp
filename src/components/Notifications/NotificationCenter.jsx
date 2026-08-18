@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, Check, Trash2, Shield, ArrowUpRight, Database, Users, MessageSquare, X, ExternalLink, CheckCircle2, Eye, Info, Sparkles } from 'lucide-react';
+import { Bell, Check, Trash2, ArrowUpRight, Database, Users, MessageSquare, X, ExternalLink, Eye, Info } from 'lucide-react';
 
 export default function NotificationCenter({ setActiveTab }) {
   const [activeFilter, setActiveFilter] = useState('All');
@@ -143,7 +143,7 @@ export default function NotificationCenter({ setActiveTab }) {
       <div className="space-y-3 font-mono">
         {filteredNotifications.length === 0 ? (
           <div className="holographic-panel p-8 rounded-2xl text-center text-xs font-mono text-slate-400 space-y-2">
-            <div>No notification signals found for "{activeFilter}".</div>
+            <div>No notification signals found for &quot;{activeFilter}&quot;.</div>
           </div>
         ) : (
           filteredNotifications.map((n) => {

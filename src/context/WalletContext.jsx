@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect } from 'react';
 import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../services/chiaOfferService';
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay, subscribeToStreamableRelay } from '../services/digNetworkService';
-import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle } from '../services/xcHandleService';
+import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle, formatDisplayHandle } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
 import {
   sanitizeBoson,
@@ -1565,7 +1565,7 @@ export function WalletProvider({ children }) {
     }
   };
 
-  const signMessage = async (message) => {
+  const signMessage = async (_message) => {
     return {
       signature: '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
       publicAddress: address,
@@ -1657,17 +1657,6 @@ export function WalletProvider({ children }) {
     const newStore = createDataLayerStore(label, kvPairs);
     setDataStores(prev => [newStore, ...prev]);
     return newStore;
-  };
-
-  const sanitizeBosonForDataStore = (b) => {
-    if (!b) return b;
-    const cleanReplies = Array.isArray(b.replies)
-      ? b.replies.filter(r => !r.isPending && r.text !== '@quarky is thinking...' && !String(r.id || '').startsWith('pending_'))
-      : [];
-    return {
-      ...b,
-      replies: cleanReplies
-    };
   };
 
   // Helper method to write or update a Boson particle in DIG Bosons Feed Store & Sovereign DataStore
@@ -1959,6 +1948,7 @@ export function WalletProvider({ children }) {
       addGroupToDataStore,
       addFermionToDataStore,
       addNftOfferToDataStore,
+      mintQuarkyNft,
       followingUsers,
       toggleFollowUser,
       isFounderMode,

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   sanitizeBoson,
   mergeBosonLists,
@@ -7,8 +7,7 @@ import {
   saveStoresToPersistentStorage,
   loadStoresFromLocalStorage,
   recordRetractedBosonId,
-  isBosonRetracted,
-  getRetractedBosonIds
+  isBosonRetracted
 } from './digStorageService';
 
 describe('DIG DataStore Storage Service', () => {

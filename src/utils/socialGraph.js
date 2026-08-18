@@ -33,7 +33,7 @@ export function extractParticleSocialImage(article = {}, fallback = '/assets/hig
   const content = article.content || article.body || article.abstract || '';
   
   // Markdown ![alt](url)
-  const mdImgMatch = content.match(/!\[.*?\]\((https?:\/\/.*?\.(?:png|jpg|jpeg|gif|webp|svg)[^\)]*)\)/i);
+  const mdImgMatch = content.match(/!\[.*?\]\((https?:\/\/.*?\.(?:png|jpg|jpeg|gif|webp|svg)[^)]*)\)/i);
   if (mdImgMatch && mdImgMatch[1]) {
     return mdImgMatch[1];
   }
@@ -45,7 +45,7 @@ export function extractParticleSocialImage(article = {}, fallback = '/assets/hig
   }
 
   // Raw URL match ending in image extension
-  const rawUrlMatch = content.match(/(https?:\/\/[\w\.\-\/]+\.(?:png|jpg|jpeg|gif|webp))/i);
+  const rawUrlMatch = content.match(/(https?:\/\/[\w./-]+\.(?:png|jpg|jpeg|gif|webp))/i);
   if (rawUrlMatch && rawUrlMatch[1]) {
     return rawUrlMatch[1];
   }

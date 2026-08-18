@@ -3,7 +3,6 @@ import {
   generateNotBotChallenge,
   verifyNotBotPresentation,
   getStoredNotBotIdentity,
-  saveNotBotIdentity,
   clearNotBotIdentity,
   simulateNotBotVerification
 } from './notBotService';

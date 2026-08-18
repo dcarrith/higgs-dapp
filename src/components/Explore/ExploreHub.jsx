@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Search, Compass, Zap, FileText, Database, Shield, Users, TrendingUp, Sparkles, Heart, MessageSquare, ArrowRight, UserPlus, Check, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Search, Compass, Users, TrendingUp, Sparkles, Heart, MessageSquare, ArrowRight, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 
 export default function ExploreHub({ setActiveTab, onNavigate }) {
@@ -325,13 +325,6 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'fermions'
     }
   ];
-
-  const toggleFollow = (userId) => {
-    setFollowingUsers(prev => ({
-      ...prev,
-      [userId]: !prev[userId]
-    }));
-  };
 
   const filteredItems = exploreItems.filter(item => {
     const matchesFilter = activeFilter === 'All' || item.category === activeFilter;

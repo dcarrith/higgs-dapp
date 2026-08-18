@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import React from 'react';
+
 import ReactDOM from 'react-dom/client';
 
 describe('main.jsx entry point', () => {

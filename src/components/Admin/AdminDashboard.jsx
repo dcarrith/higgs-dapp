@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { 
   ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, 
   Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap, ShieldAlert, 
-  ArrowUp, ArrowDown, Search, Layers, X, Copy, ExternalLink, Play, Pause, Download, 
-  ChevronRight, Eye, Code, Terminal, Filter, CheckCheck
+  ArrowUp, ArrowDown, Search, Layers, X, Copy, ExternalLink, Play, 
+  ChevronRight, Eye, Code, Terminal, CheckCheck
 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels, retryQuarkyQueueJob } from '../../services/quarkyFactCheckService';
@@ -1239,7 +1239,7 @@ export default function AdminDashboard() {
                           </div>
 
                           <p className="text-xs text-slate-200 font-sans italic pt-0.5">
-                            "{item.postContent}"
+                            &quot;{item.postContent}&quot;
                           </p>
 
                           {item.response && (
@@ -1425,7 +1425,7 @@ export default function AdminDashboard() {
             {/* Jobs List */}
             {filteredJobs.length === 0 ? (
               <div className="p-8 text-center rounded-2xl holographic-panel border-cyan-500/10 text-xs text-slate-400 font-sans">
-                No protocol jobs found matching your active queue and status filter. Click <strong className="text-cyan-300 font-mono">"Enqueue Test Job"</strong> to run a live diagnostic pass.
+                No protocol jobs found matching your active queue and status filter. Click <strong className="text-cyan-300 font-mono">&quot;Enqueue Test Job&quot;</strong> to run a live diagnostic pass.
               </div>
             ) : (
               <div className="space-y-3">
@@ -1899,7 +1899,7 @@ export default function AdminDashboard() {
 
                         {/* Text Snippet / Prompt */}
                         <p className="text-xs text-slate-200 font-sans italic pt-0.5 leading-relaxed">
-                          "{item.prompt || item.fullText || item.textSnippet}"
+                          &quot;{item.prompt || item.fullText || item.textSnippet}&quot;
                         </p>
                       </div>
 

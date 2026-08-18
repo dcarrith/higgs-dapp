@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Server, Activity, Plus, RefreshCw, ShieldCheck, Globe, Wifi } from 'lucide-react';
+import { useState } from 'react';
+import { Server, Activity, Plus, ShieldCheck, Wifi } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 
 export default function DigMirrorsInspector() {

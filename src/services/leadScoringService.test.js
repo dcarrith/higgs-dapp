@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateQEI, getLeadTier, getLeadsForProfile, getLeadsSummaryMetrics, ACTION_WEIGHTS, LEAD_TIERS } from './leadScoringService';
+import { calculateQEI, getLeadTier, getLeadsForProfile, getLeadsSummaryMetrics, LEAD_TIERS } from './leadScoringService';
 
 describe('leadScoringService - Quantum Engagement Index & CRM Logic', () => {
   it('calculates QEI score correctly based on action weights', () => {

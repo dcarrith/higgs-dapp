@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { 
-  Send, Heart, Repeat2, MessageSquare, ShieldCheck, ShieldAlert, Lock, Database, Zap, Coins, Sparkles, 
-  TrendingUp, Filter, CheckCircle2, RefreshCw, ArrowLeft, Search, Image as ImageIcon, 
-  Tag, Trash2, Edit3, X, ExternalLink, Eye, Paperclip, Upload, Check 
+  Send, Heart, Repeat2, MessageSquare, ShieldCheck, ShieldAlert, Lock, Database, Coins, Sparkles, 
+  Filter, CheckCircle2, RefreshCw, ArrowLeft, Search, Image as ImageIcon, 
+  Tag, Trash2, Edit3, X, ExternalLink, Eye, Upload
 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { slugify, formatMerkleRoot } from '../../utils/urlUtils';
+import { slugify } from '../../utils/urlUtils';
 import { queryQuarkyFactCheck, getActiveQuarkyJobs, removeActiveQuarkyJob, checkComfyUiPromptResult } from '../../services/quarkyFactCheckService';
 import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
 import { useDigContentGate } from '../../hooks/useDigContentGate';
@@ -84,7 +84,7 @@ export default function BosonFeed({ initialSlug = '' }) {
   const { 
     isConnected, address, balances, dataStores, userStoreId, addBosonToDataStore, 
     deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
-    quarkyToken, quarkyModel, comfyUiEndpoint, updateLastQuarkyImage, isAdmin, isHiggsDaoFounder,
+    quarkyToken, quarkyModel, comfyUiEndpoint, isAdmin, isHiggsDaoFounder,
     notBotIdentity, quarkyWorkflowConfig
   } = useWallet();
 

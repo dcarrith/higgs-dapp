@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { X, Sparkles, CheckCircle2, ShieldCheck, Layers, Users, HardDrive, ArrowRight, Coins } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Sparkles, CheckCircle2, ShieldCheck, Users, HardDrive, ArrowRight } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 
 export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
-  const { isConnected, address, profile, dataStores, mintQuarkyNft, lastQuarkyImage } = useWallet();
+  const { mintQuarkyNft, lastQuarkyImage } = useWallet();
 
   const activeImage = imageObj || lastQuarkyImage;
   const [destinationType, setDestinationType] = useState('media'); // 'media' | 'group'
@@ -28,7 +28,6 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
   };
 
   // Filter joined groups from DataStores or preset list
-  const groupDataStores = (dataStores || []).filter(ds => ds.storeName?.includes('Group') || ds.groupId);
 
   const getImageUrl = (img) => {
     if (!img) return '';
@@ -100,7 +99,7 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
           <div className="relative rounded-xl overflow-hidden aspect-video border border-cyan-500/30">
             <img src={getImageUrl(activeImage)} alt="Generated AI NFT" className="w-full h-full object-cover" />
             <div className="absolute bottom-2 left-2 right-2 p-2 rounded-lg bg-black/80 backdrop-blur-sm border border-cyan-500/30 text-[10px] font-mono text-cyan-300 flex items-center justify-between">
-              <span className="truncate pr-2">Prompt: "{getImagePrompt(activeImage)}"</span>
+              <span className="truncate pr-2">Prompt: &quot;{getImagePrompt(activeImage)}&quot;</span>
               <span className="shrink-0 text-emerald-400 font-bold">1024 x 1024</span>
             </div>
           </div>

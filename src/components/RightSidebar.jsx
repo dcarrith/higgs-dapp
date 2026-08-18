@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Activity, Sparkles, TrendingUp, Users, ShieldCheck, Database, Server, Plus, ArrowLeft, Cpu } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Activity, TrendingUp, Users, ShieldCheck, Plus, Cpu } from 'lucide-react';
 
 export default function RightSidebar({ activeTab, setActiveTab }) {
   const [activeGroupDetail, setActiveGroupDetail] = useState(null);
@@ -36,11 +36,6 @@ export default function RightSidebar({ activeTab, setActiveTab }) {
 
   const handleCreateFermionClick = () => {
     window.dispatchEvent(new CustomEvent('higgs:create-fermion'));
-  };
-
-  const handleResetGroupView = () => {
-    window.dispatchEvent(new CustomEvent('higgs:reset-view', { detail: { tab: 'groups' } }));
-    setActiveGroupDetail(null);
   };
 
   const getPopulatedMemberCount = (group) => {

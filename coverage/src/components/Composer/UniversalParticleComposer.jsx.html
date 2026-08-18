@@ -23,16 +23,16 @@
         <div class='clearfix'>
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">97.27% </span>
+                <span class="strong">96.49% </span>
                 <span class="quiet">Statements</span>
-                <span class='fraction'>107/110</span>
+                <span class='fraction'>110/114</span>
             </div>
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">96.96% </span>
+                <span class="strong">94.44% </span>
                 <span class="quiet">Branches</span>
-                <span class='fraction'>32/33</span>
+                <span class='fraction'>34/36</span>
             </div>
         
             
@@ -44,9 +44,9 @@
         
             
             <div class='fl pad1y space-right2'>
-                <span class="strong">97.27% </span>
+                <span class="strong">96.49% </span>
                 <span class="quiet">Lines</span>
-                <span class='fraction'>107/110</span>
+                <span class='fraction'>110/114</span>
             </div>
         
             
@@ -198,7 +198,11 @@
 <a name='L133'></a><a href='#L133'>133</a>
 <a name='L134'></a><a href='#L134'>134</a>
 <a name='L135'></a><a href='#L135'>135</a>
-<a name='L136'></a><a href='#L136'>136</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
+<a name='L136'></a><a href='#L136'>136</a>
+<a name='L137'></a><a href='#L137'>137</a>
+<a name='L138'></a><a href='#L138'>138</a>
+<a name='L139'></a><a href='#L139'>139</a>
+<a name='L140'></a><a href='#L140'>140</a></td><td class="line-coverage quiet"><span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-yes">1x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -306,16 +310,20 @@
 <span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
+<span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-yes">37x</span>
-<span class="cline-any cline-yes">16x</span>
-<span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-yes">19x</span>
+<span class="cline-any cline-yes">19x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
-<span class="cline-any cline-yes">16x</span>
+<span class="cline-any cline-yes">19x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
-<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-no">&nbsp;</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
 <span class="cline-any cline-yes">37x</span>
 <span class="cline-any cline-neutral">&nbsp;</span>
@@ -369,7 +377,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
   };
 &nbsp;
   return (
-    &lt;div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"&gt;
+    &lt;div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"&gt;
       &lt;div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-xl w-full space-y-6 border-cyan-500/40 relative"&gt;
         &lt;button
           onClick={onClose}
@@ -398,7 +406,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
             }`}
           &gt;
             &lt;Zap className="w-3.5 h-3.5" /&gt;
-            Boson Particle (Short)
+            Boson (Short)
           &lt;/button&gt;
 &nbsp;
           &lt;button
@@ -411,7 +419,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
             }`}
           &gt;
             &lt;FileText className="w-3.5 h-3.5" /&gt;
-            Fermion Paper (Long)
+            Particle Article (Long)
           &lt;/button&gt;
         &lt;/div&gt;
 &nbsp;
@@ -430,12 +438,16 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
           )}
 &nbsp;
           &lt;div className="space-y-1"&gt;
-            &lt;label className="text-xs font-mono text-slate-300"&gt;
-              {mode === 'fermion' ? 'Research Content (Markdown Supported)' : 'Boson Particle Message'}
-            &lt;/label&gt;
+            &lt;div className="flex items-center justify-between text-xs font-mono text-slate-300"&gt;
+              &lt;label&gt;
+                {mode === 'fermion' ? 'Research Content (Markdown Supported)' : 'Boson Message'}
+              &lt;/label&gt;
+              {mode === 'boson' &amp;&amp; &lt;span className="text-[10px] text-cyan-400"&gt;{563 - content.length} chars left&lt;/span&gt;}
+            &lt;/div&gt;
             &lt;textarea
               rows={mode === 'fermion' ? 6 : 4}
-              placeholder={mode === 'fermion' ? 'Write research paper...' : 'Emit message into superposition...'}
+              maxLength={mode === 'boson' ? 563 : undefined}
+              placeholder={mode === 'fermion' ? 'Write particle article...' : 'Emit message into superposition...'}
               value={content}
               onChange={(e) =&gt; setContent(e.target.value)}
               className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-sans"
@@ -448,9 +460,9 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
                 &lt;span className="text-cyan-400 flex items-center gap-1"&gt;
                   &lt;ShieldCheck className="w-3.5 h-3.5" /&gt;
                   Signing with wallet
-                &lt;/span&gt;
+<span class="branch-0 cbranch-no" title="branch not covered" >                &lt;/span&gt;</span>
               ) : (
-                &lt;span&gt;Connect wallet to sign particle&lt;/span&gt;
+<span class="cstat-no" title="statement not covered" >                &lt;span&gt;Connect wallet to sign&lt;/span&gt;</span>
               )}
             &lt;/div&gt;
 &nbsp;
@@ -460,7 +472,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
               className="btn-quantum-primary px-6 py-2.5 rounded-full text-xs uppercase font-extrabold flex items-center gap-2 cursor-pointer disabled:opacity-50"
             &gt;
               &lt;Send className="w-3.5 h-3.5 text-black" /&gt;
-              {isEmitting ? 'Signing...' : mode === 'fermion' ? 'Publish Fermion' : 'Emit Boson'}
+              {isEmitting ? 'Signing...' : mode === 'fermion' ? 'Publish Particle' : 'Emit Boson'}
             &lt;/button&gt;
           &lt;/div&gt;
         &lt;/form&gt;
@@ -475,7 +487,7 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
             <div class='footer quiet pad2 space-top1 center small'>
                 Code coverage generated by
                 <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
-                at 2026-08-07T03:25:22.544Z
+                at 2026-08-16T06:55:53.715Z
             </div>
         <script src="../../../prettify.js"></script>
         <script>

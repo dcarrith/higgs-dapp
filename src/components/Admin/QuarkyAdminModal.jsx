@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { X, Bot, ShieldCheck, Cpu, Check, AlertCircle, RefreshCw, ListFilter, Trash2, Zap, Clock, CheckCircle2, Search, Layers } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels } from '../../services/quarkyFactCheckService';
@@ -453,7 +453,7 @@ export default function QuarkyAdminModal({ isOpen, onClose }) {
                         </div>
 
                         <p className="text-xs text-slate-200 font-sans italic pt-0.5">
-                          "{item.postContent}"
+                          &quot;{item.postContent}&quot;
                         </p>
 
                         {item.response && (

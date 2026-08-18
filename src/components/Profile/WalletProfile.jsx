@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Wallet, ShieldCheck, Database, Layers, Copy, ExternalLink, ArrowRight, Settings, CheckCircle2, Key, Image as ImageIcon, Edit3, X, Sparkles, Check, ArrowLeft, User, Lock, Eye, Save, Coins, Shield, FileText, Heart, Repeat2, Users, Download, Tag, UserPlus, TrendingUp, Send, MessageSquare, Award, Zap, UserCheck, BarChart3 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Wallet, ShieldCheck, Database, Layers, ExternalLink, ArrowRight, CheckCircle2, Key, Image as ImageIcon, Edit3, X, Sparkles, Check, ArrowLeft, User, Lock, Eye, Save, Coins, FileText, Heart, Repeat2, Users, Download, UserPlus, TrendingUp, Send, Zap, UserCheck } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { formatDisplayHandle, getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle } from '../../services/xcHandleService';
 import { getLeadsForProfile, getLeadsSummaryMetrics } from '../../services/leadScoringService';
@@ -7,7 +7,7 @@ import { updateSocialGraph } from '../../utils/socialGraph';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 
 export default function WalletProfile({ setActiveTab, targetUser = null }) {
-  const { isConnected, address, did, profile, walletType, balances, dataStores, userStoreId, userStoreMode, selectDataStoreMode, createNewSovereignDataStore, connectWallet, disconnectWallet, updateProfile, signMessage, lastQuarkyImage, mintQuarkyNft, mirrorDigDataStore } = useWallet();
+  const { isConnected, address, did, profile, walletType, balances, dataStores, userStoreId, userStoreMode, selectDataStoreMode, createNewSovereignDataStore, connectWallet, updateProfile, signMessage, lastQuarkyImage, mirrorDigDataStore } = useWallet();
 
   const [mintModalOpen, setMintModalOpen] = useState(false);
   const [mirrorInput, setMirrorInput] = useState('');
@@ -192,7 +192,8 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
         username: targetHandle,
         bio: editBio,
         avatarUrl: editAvatarUrl,
-        bannerUrl: editBannerUrl
+        bannerUrl: editBannerUrl,
+        signature: signedProof
       });
 
       setSaveSuccessMsg(`Physicist profile successfully updated & anchored to Chia DID (${did ? did.substring(0, 16) : 'did:chia...'})!`);
@@ -770,7 +771,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                             <Sparkles className="w-3 h-3 text-cyan-400 animate-pulse" />
                             <span>Last @quarky AI Render</span>
                           </div>
-                          <h4 className="font-bold text-white text-sm line-clamp-1">"{lastQuarkyImage.prompt}"</h4>
+                          <h4 className="font-bold text-white text-sm line-clamp-1">&quot;{lastQuarkyImage.prompt}&quot;</h4>
                           <p className="text-xs text-slate-300 font-mono">Ready for 1-click NFT Minting on Chia Testnet11</p>
                         </div>
                       </div>

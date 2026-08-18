@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Database, Plus, RefreshCw, Layers, Server, ShieldCheck, ShieldAlert, Sparkles, Copy, Edit2, CheckCircle2, X, ArrowLeft, ExternalLink, Activity } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Database, Plus, RefreshCw, Server, ShieldCheck, ShieldAlert, Sparkles, Edit2, CheckCircle2, X, ArrowLeft } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute, formatMerkleRoot } from '../../utils/urlUtils';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';

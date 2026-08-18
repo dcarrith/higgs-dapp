@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { WalletProvider } from './context/WalletContext';
 import QuantumLattice from './components/3D/QuantumLattice';
 import Navbar from './components/Navbar';
@@ -17,7 +17,6 @@ import WalletProfile from './components/Profile/WalletProfile';
 import UniversalParticleComposer from './components/Composer/UniversalParticleComposer';
 import { parseHashRoute, buildHashRoute, slugify } from './utils/urlUtils';
 import { updateSocialGraph } from './utils/socialGraph';
-import { Hexagon } from 'lucide-react';
 
 function AppContent() {
   const [{ tab: activeTab, slug: activeSlug }, setRoute] = useState(parseHashRoute);

@@ -1,4 +1,3 @@
-import React from 'react';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import BosonFeed from './BosonFeed';
@@ -175,7 +174,7 @@ describe('BosonFeed Component', () => {
       JSON.stringify({ isConnected: true, address: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' })
     );
 
-    const { container } = render(
+    render(
       <WalletProvider>
         <BosonFeed />
       </WalletProvider>
