@@ -90,9 +90,23 @@ describe('NFTMarketplace Component', () => {
       'nft1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0q9w8e7r6t5y4u3i2'
     );
 
-    // Accept offer from detail view
+    // Accept offer from detail view — opens the confirmation modal
     const detailAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(Swap 1.5 XCH\)/i });
     fireEvent.click(detailAcceptBtn);
+
+    // Confirmation modal surfaces human-readable offer details for review.
+    // The listing is partially-seeded test data (price but no raw .offer payload),
+    // so the modal derives the details from listing metadata and notes the missing payload.
+    expect(screen.getByText(/Accept Atomic Offer/i)).toBeInTheDocument();
+    expect(screen.getByText(/Asset You Will Receive/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total Price to Pay/i)).toBeInTheDocument();
+    expect(screen.getByText('Seller')).toBeInTheDocument();
+    expect(screen.getAllByText(/1\.5 XCH/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/partially-seeded test data/i)).toBeInTheDocument();
+
+    // Confirming executes the atomic swap
+    const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
+    fireEvent.click(confirmBtn);
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i)[0]).toBeInTheDocument();
 

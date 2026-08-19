@@ -153,6 +153,12 @@ export default function QuantumGroups({ initialSlug = '' }) {
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [detailSubTab, setDetailSubTab] = useState('feed'); // 'feed' | 'members' | 'about' | 'assets' | 'dao'
 
+  // Tracks the last slug for which we auto-scrolled to top on entering its detail
+  // view. The 3s P2P relay re-syncs `groups` with a fresh array reference, which
+  // re-runs the initialSlug effect below; without this guard the user would be
+  // yanked back to the top every few seconds, preventing manual scroll-down.
+  const slugScrollRef = useRef('');
+
   // Modal States
   const [selectedMemberModal, setSelectedMemberModal] = useState(null);
   const [selectedAiAgentModal, setSelectedAiAgentModal] = useState(null);
@@ -660,8 +666,15 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
       setSelectedGroup(match);
       setActiveView('detail');
-      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+      // Auto-scroll to top only when the slug genuinely changes (initial deep-link
+      // load or navigating to a different group). The 3s relay re-sync re-runs this
+      // effect with a fresh `groups` reference; guarding on the slug prevents it from
+      // repeatedly yanking the user back to the top and blocking manual scroll-down.
+      if (slugScrollRef.current !== initialSlug) {
+        slugScrollRef.current = initialSlug;
+        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+        }
       }
     }
   }, [initialSlug, groups]);

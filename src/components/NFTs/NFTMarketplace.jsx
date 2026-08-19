@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Shield, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check } from 'lucide-react';
+import { Shield, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, X } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { parseChiaOffer } from '../../services/chiaOfferService';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
@@ -29,6 +29,10 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   const [offerParseError, setOfferParseError] = useState(null);
   const [copiedLauncherId, setCopiedLauncherId] = useState(false);
   const [isAccepting, setIsAccepting] = useState(false);
+
+  // Confirmation modal: the NFT whose offer the user is about to accept.
+  // Set by the show-view "ACCEPT OFFER" button; cleared on Confirm or Cancel.
+  const [pendingAcceptNft, setPendingAcceptNft] = useState(null);
 
   const fieldsList = [
     'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'
@@ -550,6 +554,70 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     }
   };
 
+  // Opens the "Accept Offer" confirmation modal from the show view. The modal
+  // renders the parsed offer in human-readable form so the user can confirm the
+  // details before the atomic swap is executed.
+  const handleOpenAcceptConfirm = (nft, e = null) => {
+    e && e.stopPropagation();
+    if (isAccepting) return;
+    const target = nft || selectedNft;
+    if (target && target.isSold) return;
+    setPendingAcceptNft(target);
+  };
+
+  // Closes the confirmation modal and executes the atomic swap for the pending offer.
+  const handleConfirmAccept = () => {
+    const nft = pendingAcceptNft;
+    if (!nft) return;
+    setPendingAcceptNft(null);
+    handleAcceptOffer(nft.rawOffer, parseFloat(nft.price), nft);
+  };
+
+  // Builds a human-readable offer summary for the accept-confirmation modal.
+  // Works even for partially-seeded listings (no raw .offer payload) by falling
+  // back to the listing's own metadata. When a parseable rawOffer is present, the
+  // parsed payload (maker, fee, nonce, timestamp) is merged in and the raw string
+  // is retained for display/copy.
+  const buildOfferSummary = (nft) => {
+    const rawOffer = nft && typeof nft.rawOffer === 'string' && nft.rawOffer.length > 0 ? nft.rawOffer : null;
+    const summary = {
+      hasRawOffer: rawOffer !== null,
+      rawOffer,
+      parseError: null,
+      parsed: null,
+      // Core fields — always sourced from the listing metadata.
+      assetName: nft?.title || nft?.name || 'Unknown Asset',
+      assetType: 'NFT',
+      priceAmount: nft ? (parseFloat(nft.price) || 0) : 0,
+      priceToken: 'XCH',
+      sellerName: nft?.makerName || 'Unknown Maker',
+      sellerAddress: nft?.maker || '—',
+      // Optional fields — only populated when a raw offer payload parses.
+      fee: null,
+      nonce: null,
+      timestamp: null,
+    };
+    if (rawOffer) {
+      try {
+        const parsed = parseChiaOffer(rawOffer);
+        summary.parsed = parsed;
+        summary.assetName = (parsed.offered && (parsed.offered.name || parsed.offered.type)) || summary.assetName;
+        summary.assetType = (parsed.offered && parsed.offered.type) || summary.assetType;
+        if (parsed.requested) {
+          if (parsed.requested.amount != null) summary.priceAmount = parsed.requested.amount;
+          summary.priceToken = parsed.requested.name || parsed.requested.type || summary.priceToken;
+        }
+        summary.sellerAddress = parsed.maker || summary.sellerAddress;
+        summary.fee = parsed.fee ?? null;
+        summary.nonce = parsed.nonce ?? null;
+        summary.timestamp = parsed.timestamp ?? null;
+      } catch (err) {
+        summary.parseError = err.message || 'Failed to parse offer payload';
+      }
+    }
+    return summary;
+  };
+
   const copyToClipboard = (text, setFn) => {
     navigator.clipboard.writeText(text);
     setFn(true);
@@ -622,6 +690,9 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       window.location.hash = '#/market';
     }
   };
+
+  // Derived: human-readable offer summary for the accept-confirmation modal.
+  const pendingOfferSummary = pendingAcceptNft ? buildOfferSummary(pendingAcceptNft) : null;
 
   return (
     <div className="w-full max-w-full space-y-4 pb-16 font-sans min-w-0 box-border relative z-10">
@@ -1025,7 +1096,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                 )}
 
                 <button
-                  onClick={(e) => handleAcceptOffer(selectedNft.rawOffer, parseFloat(selectedNft.price), selectedNft, e)}
+                  onClick={(e) => handleOpenAcceptConfirm(selectedNft, e)}
                   disabled={isAccepting || selectedNft.isSold}
                   className={`w-full py-3.5 rounded-2xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                     selectedNft.isSold
@@ -1159,6 +1230,118 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               <div>{offerParseError}</div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Accept Offer Confirmation Modal (Show View) */}
+      {pendingAcceptNft && pendingOfferSummary && (
+        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-lg w-full space-y-5 border-cyan-500/40 relative shadow-[0_0_40px_rgba(0,255,255,0.3)] max-h-[90vh] overflow-y-auto">
+            <button
+              onClick={() => setPendingAcceptNft(null)}
+              className="absolute top-5 right-5 p-2 rounded-full bg-black/60 border border-cyan-500/40 text-slate-400 hover:text-white"
+              aria-label="Close offer confirmation"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="space-y-1 pr-8">
+              <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-cyan-400" />
+                Accept Atomic Offer
+              </h3>
+              <p className="text-xs text-slate-400">
+                Review the offer below. Confirming executes a zero-escrow P2P atomic swap on Chia Testnet11.
+              </p>
+            </div>
+
+            <div className="space-y-3 font-mono text-xs">
+              {/* Asset to receive */}
+              <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-1.5">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Asset You Will Receive</div>
+                <div className="text-base font-bold text-white font-sans flex items-center gap-2 flex-wrap">
+                  <Tag className="w-4 h-4 text-cyan-400 shrink-0" />
+                  {pendingOfferSummary.assetName}
+                  <span className="text-[10px] font-mono bg-cyan-500/20 text-cyan-300 px-2 py-0.5 rounded-full border border-cyan-500/40">{pendingOfferSummary.assetType}</span>
+                </div>
+              </div>
+
+              {/* Total price */}
+              <div className="p-4 rounded-2xl bg-black/60 border border-emerald-500/30 space-y-1">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Total Price to Pay</div>
+                <div className="text-2xl font-extrabold text-emerald-300">
+                  {pendingOfferSummary.priceAmount} {pendingOfferSummary.priceToken}
+                </div>
+              </div>
+
+              {/* Seller + optional fee/nonce from parsed payload */}
+              <div className="p-3.5 rounded-2xl bg-black/60 border border-violet-500/30 space-y-1">
+                <div className="text-[10px] uppercase tracking-wider text-slate-400">Seller</div>
+                <div className="font-bold text-white font-sans">{pendingOfferSummary.sellerName}</div>
+                <div className="text-slate-400 break-all">{pendingOfferSummary.sellerAddress}</div>
+                {pendingOfferSummary.fee != null && (
+                  <div className="text-slate-400">
+                    Network Fee: <span className="text-slate-300">{pendingOfferSummary.fee} XCH</span>
+                    {pendingOfferSummary.nonce != null && <> · Nonce: <span className="text-slate-300">{pendingOfferSummary.nonce}</span></>}
+                  </div>
+                )}
+              </div>
+
+              {pendingOfferSummary.timestamp != null && (
+                <div className="text-[11px] text-slate-400">
+                  Offer created: <span className="text-slate-300">{new Date(pendingOfferSummary.timestamp).toLocaleString()}</span>
+                </div>
+              )}
+
+              {/* Raw offer payload — only when the listing carries one */}
+              {pendingOfferSummary.hasRawOffer ? (
+                <div className="p-3.5 rounded-2xl bg-black/60 border border-slate-600/40 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] uppercase tracking-wider text-slate-400">Raw .offer Payload</span>
+                    <button
+                      onClick={() => copyToClipboard(pendingOfferSummary.rawOffer, setCopiedLauncherId)}
+                      className="text-[10px] text-cyan-300 hover:text-cyan-200 flex items-center gap-1"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {copiedLauncherId ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-slate-400 break-all leading-relaxed max-h-20 overflow-y-auto">{pendingOfferSummary.rawOffer}</div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-amber-200/90 font-sans text-[11px] leading-relaxed">
+                  {pendingOfferSummary.parseError
+                    ? <>This listing's raw .offer payload could not be parsed: <span className="font-mono text-amber-100">{pendingOfferSummary.parseError}</span>. The details above are derived from the listing metadata.</>
+                    : 'This listing does not include a raw .offer payload (partially-seeded test data). The details above are derived from the listing metadata.'}
+                </div>
+              )}
+            </div>
+
+            {/* Actions */}
+            <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              <button
+                onClick={() => setPendingAcceptNft(null)}
+                disabled={isAccepting}
+                className="flex-1 py-3 rounded-xl text-xs uppercase font-extrabold border border-slate-600 text-slate-300 hover:bg-slate-800 hover:text-white transition-all cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmAccept}
+                disabled={isAccepting}
+                className="flex-1 btn-quantum-primary py-3 rounded-xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isAccepting ? (
+                  'Executing Swap...'
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-black" />
+                    Confirm &amp; Accept Offer
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
