@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NFTMarketplace from './NFTMarketplace';
 import { WalletProvider } from '../../context/WalletContext';
@@ -106,6 +106,11 @@ describe('NFTMarketplace Component', () => {
     expect(screen.getAllByText(/1\.5 XCH/i).length).toBeGreaterThan(0);
     expect(screen.getByText(/partially-seeded test data/i)).toBeInTheDocument();
 
+    // The backdrop fully covers the listing, so the modal itself must show
+    // the NFT artwork to confirm which asset the user is about to accept.
+    const detailModal = screen.getByText(/Accept Atomic Offer/i).closest('.holographic-panel');
+    expect(within(detailModal).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
+
     // Confirming executes the atomic swap
     const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
     fireEvent.click(confirmBtn);
@@ -143,6 +148,10 @@ describe('NFTMarketplace Component', () => {
     expect(screen.getByText(/Accept Atomic Offer/i)).toBeInTheDocument();
     expect(screen.getByText(/Asset You Will Receive/i)).toBeInTheDocument();
     expect(screen.getByText(/Total Price to Pay/i)).toBeInTheDocument();
+
+    // Modal shows the NFT artwork so the user can confirm the exact listing.
+    const listModal = screen.getByText(/Accept Atomic Offer/i).closest('.holographic-panel');
+    expect(within(listModal).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
     // Cancelling closes the modal without executing the swap.
     const cancelBtn = screen.getByRole('button', { name: /Cancel/i });

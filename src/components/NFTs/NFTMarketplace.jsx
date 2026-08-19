@@ -1255,6 +1255,18 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               </p>
             </div>
 
+            {/* NFT Artwork — the backdrop fully covers the listing, so show the
+                artwork to confirm the exact asset before the swap is executed. */}
+            {pendingAcceptNft.image && (
+              <div className="rounded-2xl overflow-hidden border border-cyan-400/40 bg-gradient-to-br from-violet-950 via-cyan-950 to-black shadow-[0_0_25px_rgba(0,255,255,0.2)]">
+                <img
+                  src={pendingAcceptNft.image}
+                  alt={pendingAcceptNft.title || 'NFT artwork'}
+                  className="w-full h-44 sm:h-52 object-cover"
+                />
+              </div>
+            )}
+
             <div className="space-y-3 font-mono text-xs">
               {/* Asset to receive */}
               <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-1.5">
