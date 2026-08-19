@@ -96,20 +96,19 @@ describe('NFTMarketplace Component', () => {
     const detailAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(Swap 1.5 XCH\)/i });
     fireEvent.click(detailAcceptBtn);
 
-    // Confirmation modal surfaces human-readable offer details for review.
-    // The listing is partially-seeded test data (price but no raw .offer payload),
-    // so the modal derives the details from listing metadata and notes the missing payload.
-    expect(screen.getByText(/Accept Atomic Offer/i)).toBeInTheDocument();
-    expect(screen.getByText(/Asset You Will Receive/i)).toBeInTheDocument();
-    expect(screen.getByText(/Total Price to Pay/i)).toBeInTheDocument();
-    expect(screen.getByText('Seller')).toBeInTheDocument();
-    expect(screen.getAllByText(/1\.5 XCH/i).length).toBeGreaterThan(0);
-    expect(screen.getByText(/partially-seeded test data/i)).toBeInTheDocument();
+    // Confirmation modal — compact review surface: asset name on top,
+    // artwork with the price pill overlaid, seller details. The raw .offer
+    // string is never dumped; with no payload there is no download option.
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1\.5 XCH/i)).toBeInTheDocument();
+    expect(within(dialog).getByText('Seller')).toBeInTheDocument();
+    expect(within(dialog).getByText(/derived from listing metadata/i)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
 
     // The backdrop fully covers the listing, so the modal itself must show
     // the NFT artwork to confirm which asset the user is about to accept.
-    const detailModal = screen.getByText(/Accept Atomic Offer/i).closest('.holographic-panel');
-    expect(within(detailModal).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
     // Confirming executes the atomic swap
     const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
@@ -145,19 +144,20 @@ describe('NFTMarketplace Component', () => {
     const listAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i });
     fireEvent.click(listAcceptBtn);
 
-    expect(screen.getByText(/Accept Atomic Offer/i)).toBeInTheDocument();
-    expect(screen.getByText(/Asset You Will Receive/i)).toBeInTheDocument();
-    expect(screen.getByText(/Total Price to Pay/i)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1\.5 XCH/i)).toBeInTheDocument();
 
     // Modal shows the NFT artwork so the user can confirm the exact listing.
-    const listModal = screen.getByText(/Accept Atomic Offer/i).closest('.holographic-panel');
-    expect(within(listModal).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
+    expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
+
+    // No raw .offer payload → no download option and no raw text dump.
+    expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
 
     // Cancelling closes the modal without executing the swap.
-    const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
-    fireEvent.click(cancelBtn);
+    fireEvent.click(within(dialog).getByRole('button', { name: /Cancel/i }));
 
-    expect(screen.queryByText(/Accept Atomic Offer/i)).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryAllByText(/Transaction Successfully Executed!/i)).toHaveLength(0);
 
     // Reopening and confirming executes the swap exactly once.
@@ -166,6 +166,99 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(confirmBtn);
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i).length).toBe(1);
+  });
+
+  it('modal offers a .offer file download when the listing carries a raw offer payload', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
+    );
+
+    // Seed the DIG provenance store with a listing whose rawOffer is a real
+    // Chia offer string (offer1 prefix + base64 JSON payload).
+    const offerData = {
+      version: 1,
+      timestamp: 1785679200000,
+      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      offered: { type: 'NFT', amount: 1, id: 'nft1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0q9w8e7r6t5y4u3i2', name: 'Quantum Entanglement #007' },
+      requested: { type: 'XCH', amount: 1.5, name: 'XCH' },
+      fee: 0.002,
+      nonce: 'a1b2c3d4e5f6g7'
+    };
+    const rawOffer = `offer1${btoa(JSON.stringify(offerData)).replace(/=/g, '')}`;
+    const nftWithRawOffer = {
+      id: 'offer_raw',
+      title: 'Quantum Entanglement #007',
+      collection: 'Higgs Quantum Superposition',
+      field: 'DataLayer',
+      assetType: 'nft',
+      image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+      makerName: 'Dr. Quantum',
+      price: '1.5',
+      listingType: 'buy_now',
+      description: 'Authentic 3D Quantum Entanglement digital artifact registered on Chia DataLayer.',
+      rawOffer
+    };
+    localStorage.setItem('higgs_dapp_datastores', JSON.stringify([
+      {
+        storeName: 'Higgs NFT Provenance Ledger',
+        storeId: 'st_higgs_nft_seed',
+        type: 'nft_provenance',
+        records_count: '1',
+        kvPairs: {
+          contract: '0xhiggs_nft_master',
+          type: 'nft_provenance',
+          records_count: '1',
+          payload: JSON.stringify([nftWithRawOffer])
+        }
+      }
+    ]));
+
+    render(
+      <WalletProvider>
+        <NFTMarketplace />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i }));
+
+    const dialog = screen.getByRole('dialog');
+    // Parsed payload surfaces fee and nonce; the raw string itself is not dumped.
+    expect(within(dialog).getByText('0.002 XCH')).toBeInTheDocument();
+    expect(within(dialog).getByText('a1b2c3d4e5f6g7')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/derived from listing metadata/i)).not.toBeInTheDocument();
+
+    // Download .offer triggers a file download named after the slugified asset.
+    const createObjectURL = vi.fn(() => 'blob:mock-offer');
+    const revokeObjectURL = vi.fn();
+    URL.createObjectURL = createObjectURL;
+    URL.revokeObjectURL = revokeObjectURL;
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    try {
+      fireEvent.click(within(dialog).getByRole('button', { name: /Download/i }));
+
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const anchor = anchorClick.mock.instances[0];
+      expect(anchor.download).toBe('quantum-entanglement-007.offer');
+      expect(anchor.href).toBe('blob:mock-offer');
+    } finally {
+      anchorClick.mockRestore();
+    }
+
+    // The object URL is released by the deferred cleanup.
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 1100));
+    });
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1);
+
+    delete URL.createObjectURL;
+    delete URL.revokeObjectURL;
   });
 
   it('generates offer file string in create tab and copies to clipboard', () => {
