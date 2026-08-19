@@ -4,10 +4,12 @@ import NFTMarketplace from './NFTMarketplace';
 import { WalletProvider } from '../../context/WalletContext';
 
 import { createChiaOffer } from '../../services/chiaOfferService';
+import { inMemoryStoreRelay } from '../../services/digNetworkService';
 
 describe('NFTMarketplace Component', () => {
   beforeEach(() => {
     localStorage.clear();
+    inMemoryStoreRelay.clear();
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockImplementation(() => Promise.resolve())
@@ -115,6 +117,46 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(backBtn);
 
     expect(screen.getByPlaceholderText(/Search marketplace for NFTs/i)).toBeInTheDocument();
+  });
+
+  it('accepting from the list-view card opens the confirmation modal and only swaps on confirm', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
+    );
+
+    render(
+      <WalletProvider>
+        <NFTMarketplace />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    // Accept from the list-view card — must open the confirmation modal,
+    // NOT execute the swap immediately.
+    const listAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i });
+    fireEvent.click(listAcceptBtn);
+
+    expect(screen.getByText(/Accept Atomic Offer/i)).toBeInTheDocument();
+    expect(screen.getByText(/Asset You Will Receive/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total Price to Pay/i)).toBeInTheDocument();
+
+    // Cancelling closes the modal without executing the swap.
+    const cancelBtn = screen.getByRole('button', { name: /Cancel/i });
+    fireEvent.click(cancelBtn);
+
+    expect(screen.queryByText(/Accept Atomic Offer/i)).toBeNull();
+    expect(screen.queryAllByText(/Transaction Successfully Executed!/i)).toHaveLength(0);
+
+    // Reopening and confirming executes the swap exactly once.
+    fireEvent.click(screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i }));
+    const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
+    fireEvent.click(confirmBtn);
+
+    expect(screen.getAllByText(/Transaction Successfully Executed!/i).length).toBe(1);
   });
 
   it('generates offer file string in create tab and copies to clipboard', () => {

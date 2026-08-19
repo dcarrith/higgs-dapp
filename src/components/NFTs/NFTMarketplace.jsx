@@ -897,7 +897,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                       </div>
 
                       <button
-                        onClick={(e) => handleAcceptOffer(nft.rawOffer, parseFloat(nft.price), nft, e)}
+                        onClick={(e) => handleOpenAcceptConfirm(nft, e)}
                         disabled={isAccepting || nft.isSold}
                         className={`w-full py-2.5 rounded-full text-xs font-extrabold uppercase flex items-center justify-center gap-2 transition-all cursor-pointer ${
                           nft.isSold
