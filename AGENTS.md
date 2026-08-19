@@ -37,15 +37,16 @@ As configured in `~/.omp/agent/config.yml` and `~/.omp/agent/models.yml`:
 
 ### 3.1 Responsive Layout & Modal Viewport Anchoring
 - **Desktop Sidebar Offsets:** The dApp uses fixed sidebars (`w-60` on `md:`, `w-64` on `lg:+` for navigation; `w-80` on `xl:` for trending diagnostics).
-- **Modal Centering Rule:** All modals, lightbox dialogs, and drilldown telemetry inspectors MUST use the explicit left offset anchor:
+- **Modal Centering Rule:** All modals, lightbox dialogs, and drilldown telemetry inspectors MUST center within the visible content area — between the left nav sidebar and the right trending sidebar. Use the left offset anchors AND the `xl:` right padding together:
   ```jsx
-  <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+  <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
     <div className="holographic-panel ...">
       {/* Modal Content */}
     </div>
   </div>
   ```
-- **Never** use right padding (`xl:pr-80`) on modal overlays, as this pulls the modal back under the left sidebar.
+- The offsets mirror the app frame in `App.jsx` (`md:pl-64 xl:pr-80`): on `xl:+` the right trending sidebar (`w-80`) is present, so `xl:pr-80` keeps the modal centered in the content area. Without it the modal sits ~10rem right of the content center.
+- **Never** use right padding (`xl:pr-80`) *without* the left offset anchors — that shifts the modal left, under the left sidebar.
 
 ### 3.2 Polymorphic Age-Gating & Reply Sandboxing
 - Content ratings are evaluated against verified guest age (`isHuman`, `isOver18` from `WalletContext` or `notBotIdentity`).

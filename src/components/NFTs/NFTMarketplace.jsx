@@ -1235,7 +1235,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
 
       {/* Accept Offer Confirmation Modal (Show View) */}
       {pendingAcceptNft && pendingOfferSummary && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="holographic-panel p-6 sm:p-8 rounded-3xl max-w-lg w-full space-y-5 border-cyan-500/40 relative shadow-[0_0_40px_rgba(0,255,255,0.3)] max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setPendingAcceptNft(null)}
