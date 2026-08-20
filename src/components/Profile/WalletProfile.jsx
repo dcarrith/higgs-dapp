@@ -692,7 +692,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
                   {/* DAO / Group Recruitment Invitation Modal */}
                   {invitedLead && (
-                    <div className="fixed inset-0 md:left-60 lg:left-64 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-sans animate-fadeIn">
+                    <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-sans animate-fadeIn">
                       <div className="holographic-panel p-6 sm:p-8 rounded-3xl border border-cyan-500/40 max-w-lg w-full space-y-6 relative shadow-[0_0_40px_rgba(0,255,255,0.3)] font-mono text-xs">
                         <button
                           onClick={() => setInvitedLead(null)}
@@ -1045,7 +1045,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
       {/* 1-CLICK / CUSTOM DATASTORE CREATION MODAL OVERLAY */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans">
           <div className="max-w-lg w-full holographic-panel p-6 rounded-3xl border border-cyan-500/40 space-y-5 relative shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <button
               onClick={() => setIsCreateModalOpen(false)}
@@ -1149,7 +1149,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
       {/* DATASTORE DETAIL & PAYLOAD MANAGER MODAL OVERLAY */}
       {selectedStoreForDetail && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md font-sans">
           <div className="max-w-2xl w-full holographic-panel p-6 sm:p-8 rounded-3xl border border-cyan-500/40 space-y-6 relative shadow-[0_0_30px_rgba(0,255,255,0.3)] max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setSelectedStoreForDetail(null)}
@@ -1622,7 +1622,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
       {/* NFT Provenance Detail Modal */}
       {selectedProfileNft && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-sans animate-fadeIn">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto font-sans animate-fadeIn">
           <div className="holographic-panel p-6 sm:p-8 rounded-3xl border border-cyan-500/40 max-w-2xl w-full space-y-6 relative max-h-[90vh] overflow-y-auto shadow-[0_0_40px_rgba(0,255,255,0.2)]">
             <button
               onClick={() => setSelectedProfileNft(null)}

@@ -1353,7 +1353,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Delete Confirmation Modal */}
       {deletingBosonId && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="w-full max-w-md bg-slate-950 border border-red-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(239,68,68,0.2)]">
             <div className="flex items-center gap-3 text-red-400">
               <Trash2 className="w-6 h-6" />
@@ -1382,7 +1382,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Image Attach Modal */}
       {showImageModal && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="w-full max-w-lg bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <div className="flex items-center justify-between text-white">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -1462,7 +1462,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* NFT Picker Modal */}
       {showNftPicker && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="w-full max-w-xl bg-slate-950 border border-pink-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(236,72,153,0.2)] max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between text-white shrink-0">
               <h3 className="text-base font-bold flex items-center gap-2">
@@ -1512,7 +1512,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Lightbox Modal */}
       {lightboxImageUrl && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setLightboxImageUrl(null)}>
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md" onClick={() => setLightboxImageUrl(null)}>
           <div className="relative max-w-4xl max-h-[90vh] rounded-3xl overflow-hidden border border-cyan-500/40" onClick={(e) => e.stopPropagation()}>
             <img src={lightboxImageUrl} alt="Full view" className="max-w-full max-h-[85vh] object-contain" />
             <button
@@ -1527,7 +1527,7 @@ export default function BosonFeed({ initialSlug = '' }) {
 
       {/* Micro-Tipping Modal */}
       {activeTipBoson && (
-        <div className="fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+        <div className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
           <div className="w-full max-w-md bg-slate-950 border border-cyan-500/40 rounded-3xl p-6 space-y-4 font-mono shadow-[0_0_30px_rgba(0,255,255,0.2)]">
             <div className="space-y-1 text-center">
               <h3 className="text-xl font-bold text-white flex items-center justify-center gap-2">
