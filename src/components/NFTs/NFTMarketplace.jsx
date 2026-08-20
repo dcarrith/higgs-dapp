@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { Shield, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, X, Download } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { parseChiaOffer } from '../../services/chiaOfferService';
+import { QRCodeSVG } from 'qrcode.react';
+import QRCode from 'qrcode';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 
 export default function NFTMarketplace({ initialTab = 'offers', initialSlug = '' }) {
@@ -709,6 +711,19 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   // Derived: human-readable offer summary for the accept-confirmation modal.
   const pendingOfferSummary = pendingAcceptNft ? buildOfferSummary(pendingAcceptNft) : null;
 
+  // The offer file as a scannable QR code — accepted offline in a
+  // third-party Chia wallet. Pre-checked against QR capacity; offers too
+  // large to encode fall back to the Download .offer action.
+  const offerQrValue = useMemo(() => {
+    if (!pendingOfferSummary?.hasRawOffer || !pendingOfferSummary.rawOffer) return null;
+    try {
+      QRCode.create(pendingOfferSummary.rawOffer, { errorCorrectionLevel: 'L' });
+      return pendingOfferSummary.rawOffer;
+    } catch {
+      return null;
+    }
+  }, [pendingOfferSummary]);
+
   return (
     <div className="w-full max-w-full space-y-4 pb-16 font-sans min-w-0 box-border relative z-10">
       {acceptStatus && (
@@ -1325,6 +1340,28 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               </div>
             )}
 
+
+            {/* Offer file as a scannable QR — accept offline in a third-party Chia wallet */}
+            {offerQrValue && (
+              <div className="flex items-center gap-4 p-3.5 rounded-2xl bg-black/60 border border-cyan-500/30">
+                <div className="bg-white p-2 rounded-xl shrink-0">
+                  <QRCodeSVG
+                    value={offerQrValue}
+                    size={132}
+                    level="L"
+                    marginSize={1}
+                    title="Atomic offer file — scan to accept offline in a Chia wallet"
+                    className="qrcode-offer block"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Accept Offline</div>
+                  <p className="text-[11px] text-slate-300 leading-snug">
+                    Scan with a third-party Chia wallet to sign and accept this offer offline.
+                  </p>
+                </div>
+              </div>
+            )}
             {/* Actions — download the offer file, or confirm the swap */}
             <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <button

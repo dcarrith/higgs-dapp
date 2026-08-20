@@ -105,6 +105,8 @@ describe('NFTMarketplace Component', () => {
     expect(within(dialog).getByText('Seller')).toBeInTheDocument();
     expect(within(dialog).getByText(/derived from listing metadata/i)).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
+    // No raw .offer payload → no scannable QR either.
+    expect(dialog.querySelector('.qrcode-offer')).toBeNull();
 
     // The backdrop fully covers the listing, so the modal itself must show
     // the NFT artwork to confirm which asset the user is about to accept.
@@ -153,6 +155,7 @@ describe('NFTMarketplace Component', () => {
 
     // No raw .offer payload → no download option and no raw text dump.
     expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
+    expect(dialog.querySelector('.qrcode-offer')).toBeNull();
 
     // Cancelling closes the modal without executing the swap.
     fireEvent.click(within(dialog).getByRole('button', { name: /Cancel/i }));
@@ -232,6 +235,13 @@ describe('NFTMarketplace Component', () => {
     expect(within(dialog).getByText('0.002 XCH')).toBeInTheDocument();
     expect(within(dialog).getByText('a1b2c3d4e5f6g7')).toBeInTheDocument();
     expect(within(dialog).queryByText(/derived from listing metadata/i)).not.toBeInTheDocument();
+
+    // Offer file is presented as a scannable QR for offline acceptance
+    // in a third-party Chia wallet.
+    const qr = dialog.querySelector('.qrcode-offer');
+    expect(qr).not.toBeNull();
+    expect(qr.querySelector('path')).not.toBeNull();
+    expect(within(dialog).getByText('Accept Offline')).toBeInTheDocument();
 
     // Download .offer triggers a file download named after the slugified asset.
     const createObjectURL = vi.fn(() => 'blob:mock-offer');
