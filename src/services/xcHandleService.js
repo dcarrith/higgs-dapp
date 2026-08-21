@@ -101,6 +101,139 @@ export function isValidXcHandle(handle) {
   return /^@[a-z0-9_]{3,64}$/i.test(norm);
 }
 
+// ============================== CHIP-0054 Registration & Dynamic Fees ==============================
+
+/**
+ * Base CHIP-0054 registration fee in XCH.
+ * The dynamic portion (length/rarity premium + time-of-registration factor) is added on top.
+ */
+export const XCHANDLE_FEE_BASE_XCH = 0.05;
+
+/**
+ * FNV-1a 32-bit hash — deterministic string fingerprint used for the
+ * time-of-registration factor and XCHandle NFT id derivation.
+ */
+function hashString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function roundXch(value, digits = 8) {
+  const factor = Math.pow(10, digits);
+  return Math.round(value * factor) / factor;
+}
+
+/**
+ * Calculate the dynamic CHIP-0054 registration fee for an XCHandle.
+ *
+ * Fee = (base fee + length/rarity premium) × time-of-registration factor
+ *
+ * - base fee: 0.05 XCH (CHIP-0054 registration base)
+ * - length premium: shorter handles are rarer → costlier (≤5 chars most expensive)
+ * - time factor: deterministic 0.90×–1.10× derived from hash(handle + UTC day),
+ *   so the fee is stable for a given handle within a registration day and
+ *   varies across days — fully deterministic for a given (handle, date).
+ *
+ * @param {string} handle - Username handle (with or without @)
+ * @param {{ now?: Date }} [opts]
+ * @returns {{ handle: string, chars: number, base: number, lengthPremium: number, timeFactor: number, total: number }}
+ * @throws {Error} If the handle is not a valid XCHandle
+ */
+export function calculateXcHandleFee(handle, { now = new Date() } = {}) {
+  const norm = normalizeXcHandle(handle);
+  if (!isValidXcHandle(norm)) {
+    throw new Error(`Invalid XCHandle for fee calculation: "${handle}" (CHIP-0054 requires @ + 3-64 alphanumerics)`);
+  }
+
+  const chars = norm.length - 1; // exclude @
+
+  // Rarity premium: shorter handles are scarcer and therefore more expensive.
+  let lengthPremium = 0;
+  if (chars <= 5) lengthPremium = 0.45;
+  else if (chars <= 8) lengthPremium = 0.20;
+  else if (chars <= 12) lengthPremium = 0.08;
+
+  // Time-of-registration factor: deterministic per handle + UTC day, bounded to [0.9, 1.1].
+  const dayKey = `${norm}::${now.getUTCFullYear()}-${now.getUTCMonth() + 1}-${now.getUTCDate()}`;
+  const timeFactor = roundXch(0.9 + (hashString(dayKey) % 1000) / 1000 * 0.2, 6);
+
+  const total = roundXch((XCHANDLE_FEE_BASE_XCH + lengthPremium) * timeFactor);
+
+  return { handle: norm, chars, base: XCHANDLE_FEE_BASE_XCH, lengthPremium, timeFactor, total };
+}
+
+function persistRegistry() {
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem('xchandles_registry', JSON.stringify(localRegistry));
+    } catch (e) {
+      // localStorage may be unavailable — registry still lives in memory.
+    }
+  }
+}
+
+/**
+ * Register an XCHandle for a connected wallet (CHIP-0054 one-click registration).
+ *
+ * - Validates the handle and verifies it is not already registered to another wallet.
+ * - Enforces the dynamic registration fee (see calculateXcHandleFee).
+ * - Writes the official registry record and reverse lookup (address/did → handle).
+ * - Persists the registry to localStorage.
+ *
+ * @param {string} handle - Username handle to register
+ * @param {{ ownerAddress?: string, ownerDid?: string, ownerName?: string, signature?: string, feePaid?: number, now?: Date }} [opts]
+ * @returns {object} The official XCHandle registry record
+ * @throws {Error} If the handle is invalid, already registered, the fee is insufficient, or no owner wallet is provided
+ */
+export function registerXcHandle(handle, { ownerAddress, ownerDid, ownerName, signature, feePaid, now = new Date() } = {}) {
+  const norm = normalizeXcHandle(handle);
+  if (!isValidXcHandle(norm)) {
+    throw new Error(`Invalid XCHandle (CHIP-0054 requires @ + 3-64 alphanumerics): "${handle}"`);
+  }
+
+  const existing = localRegistry[norm];
+  if (existing && typeof existing === 'object') {
+    throw new Error(`XCHandle ${norm} is already registered to another wallet.`);
+  }
+
+  const fee = calculateXcHandleFee(norm, { now });
+  if (typeof feePaid === 'number' && feePaid + 1e-9 < fee.total) {
+    throw new Error(`Insufficient registration fee: ${fee.total} XCH required, ${feePaid} XCH offered.`);
+  }
+
+  if (!ownerAddress && !ownerDid) {
+    throw new Error('Cannot register XCHandle without a connected wallet (address or DID).');
+  }
+
+  const ownerKey = ownerAddress || ownerDid;
+  const domainBase = norm.slice(1).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const record = {
+    handle: norm,
+    xchDomain: `${domainBase}.xch`,
+    address: ownerAddress || null,
+    did: ownerDid || null,
+    owner: ownerName || norm,
+    nftId: `nft1xch${hashString(`${norm}:${ownerKey}`).toString(16).padStart(8, '0')}`,
+    isRegistered: true,
+    registeredAt: new Date(now).toISOString(),
+    feePaidXch: fee.total,
+    signature: signature || null,
+    chipStandard: 'CHIP-0054'
+  };
+
+  localRegistry[norm] = record;
+  if (ownerAddress) localRegistry[ownerAddress] = norm;
+  if (ownerDid) localRegistry[ownerDid] = norm;
+  persistRegistry();
+
+  return record;
+}
+
+
 /**
  * Forward Resolution (CHIP-0054): Resolves @handle -> Wallet Address & DID record
  */

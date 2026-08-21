@@ -214,6 +214,80 @@ describe('WalletProfile Component', () => {
 
     expect(screen.getByText(/Cannot squat on @ChiaBuilder99/i)).toBeInTheDocument();
   });
+  it('registers an unclaimed XCHandle with one click and deducts the CHIP-0054 fee', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({
+        isConnected: true,
+        address: 'xch1newwallet999888777666555444333222111000',
+        did: 'did:chia:newwallet99',
+        profile: { displayName: 'Quantum Newcomer', username: '@new_handle' }
+      })
+    );
+    localStorage.setItem('higgs_dapp_balances', JSON.stringify({ xch: 142.85, catTokens: 5000, nfts: [] }));
+
+    render(
+      <WalletProvider>
+        <WalletProfile setActiveTab={vi.fn()} />
+      </WalletProvider>
+    );
+
+    const registerBtn = screen.getByRole('button', { name: /Register XCHandle/i });
+    expect(registerBtn).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(registerBtn);
+    });
+
+    // Success message with the dynamic fee is displayed
+    expect(screen.getByText(/@new_handle is now your official XCHandle/i)).toBeInTheDocument();
+    // The profile now shows the registered badge (handle owned by this wallet)
+    expect(screen.getByText(/@new_handle Registered/i)).toBeInTheDocument();
+    // The register button is no longer present
+    expect(screen.queryByRole('button', { name: /Register XCHandle/i })).not.toBeInTheDocument();
+  });
+
+  it('shows the registered XCHandle badge when the wallet already owns the handle', () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({
+        isConnected: true,
+        address: 'xch1builder99abcdefghijklmnopqrstuvwxyz123',
+        did: 'did:chia:builder',
+        profile: { displayName: 'ChiaBuilder_99', username: '@ChiaBuilder99' }
+      })
+    );
+
+    render(
+      <WalletProvider>
+        <WalletProfile setActiveTab={vi.fn()} />
+      </WalletProvider>
+    );
+
+    expect(screen.getByText(/@ChiaBuilder99 Registered/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Register XCHandle/i })).not.toBeInTheDocument();
+  });
+
+  it('shows a taken warning when the handle is registered to another wallet', () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({
+        isConnected: true,
+        address: 'xch1impersonator000111222333444555666777888999',
+        did: 'did:chia:impersonator',
+        profile: { displayName: 'Handle Impersonator', username: '@ChiaBuilder99' }
+      })
+    );
+
+    render(
+      <WalletProvider>
+        <WalletProfile setActiveTab={vi.fn()} />
+      </WalletProvider>
+    );
+
+    expect(screen.getByText(/is registered to another wallet/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Register XCHandle/i })).not.toBeInTheDocument();
+  });
 
   it('renders targetUser profile when targetUser prop is passed', () => {
     localStorage.setItem(

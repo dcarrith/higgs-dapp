@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../services/chiaOfferService';
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay, subscribeToStreamableRelay } from '../services/digNetworkService';
-import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle, formatDisplayHandle } from '../services/xcHandleService';
+import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle, formatDisplayHandle, calculateXcHandleFee, registerXcHandle as registerXcHandleService } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
 import {
   sanitizeBoson,
@@ -1598,6 +1598,64 @@ export function WalletProvider({ children }) {
     };
   };
 
+  /**
+   * One-click XCHandle registration (CHIP-0054).
+   * Registers the user's current username handle as their official XCHandle:
+   * verifies availability, enforces the dynamic registration fee against the
+   * connected wallet balance, deducts the fee, and signs an attestation.
+   *
+   * @param {string} [handle] - Handle to register (defaults to the profile username)
+   * @returns {Promise<object>} The official XCHandle registry record
+   */
+  const registerXcHandle = async (handle) => {
+    if (!address && !did) {
+      throw new Error('Connect your Chia wallet before registering an XCHandle (CHIP-0054).');
+    }
+
+    const target = normalizeXcHandle(handle || profile?.username || '');
+    if (!target) {
+      throw new Error('No username handle available to register.');
+    }
+
+    const now = new Date();
+    const fee = calculateXcHandleFee(target, { now });
+
+    if (typeof fee.total === 'number' && (balances?.xch ?? 0) < fee.total) {
+      throw new Error(`Insufficient XCH balance for registration fee: ${fee.total} XCH required, ${balances?.xch ?? 0} XCH available.`);
+    }
+
+    const attestation = await signMessage(`XCHandle registration (CHIP-0054): ${target}`);
+    const record = registerXcHandleService(target, {
+      ownerAddress: address,
+      ownerDid: did,
+      ownerName: profile?.displayName,
+      signature: attestation?.signature,
+      feePaid: fee.total,
+      now
+    });
+
+    // Deduct the dynamic registration fee from the wallet balance.
+    setBalances(prev => ({
+      ...prev,
+      xch: Math.round((prev.xch - fee.total) * 1e8) / 1e8
+    }));
+
+    // Sync the profile to the official XCHandle.
+    setProfile(prev => {
+      const updated = { ...prev, username: record.handle };
+      if (typeof window !== 'undefined') {
+        try {
+          const saved = JSON.parse(localStorage.getItem('higgs_dapp_wallet') || '{}');
+          localStorage.setItem('higgs_dapp_wallet', JSON.stringify({ ...saved, profile: updated }));
+        } catch (e) {}
+      }
+      return updated;
+    });
+
+    return record;
+  };
+
+
   const createOffer = (offered, requested) => {
     return createChiaOffer({
       makerAddress: address,
@@ -1962,6 +2020,7 @@ export function WalletProvider({ children }) {
       selectDataStoreMode,
       createNewSovereignDataStore,
       updateProfile,
+      registerXcHandle,
       connectWallet,
       disconnectWallet,
       signMessage,

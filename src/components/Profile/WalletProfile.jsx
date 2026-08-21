@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react';
 import { Wallet, ShieldCheck, Database, Layers, ExternalLink, ArrowRight, CheckCircle2, Key, Image as ImageIcon, Edit3, X, Sparkles, Check, ArrowLeft, User, Lock, Eye, Save, Coins, FileText, Heart, Repeat2, Users, Download, UserPlus, TrendingUp, Send, Zap, UserCheck } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { formatDisplayHandle, getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle } from '../../services/xcHandleService';
+import { formatDisplayHandle, getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, calculateXcHandleFee } from '../../services/xcHandleService';
 import { getLeadsForProfile, getLeadsSummaryMetrics } from '../../services/leadScoringService';
 import { updateSocialGraph } from '../../utils/socialGraph';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 
 export default function WalletProfile({ setActiveTab, targetUser = null }) {
-  const { isConnected, address, did, profile, walletType, balances, dataStores, userStoreId, userStoreMode, selectDataStoreMode, createNewSovereignDataStore, connectWallet, updateProfile, signMessage, lastQuarkyImage, mirrorDigDataStore } = useWallet();
+  const { isConnected, address, did, profile, walletType, balances, dataStores, userStoreId, userStoreMode, selectDataStoreMode, createNewSovereignDataStore, connectWallet, updateProfile, registerXcHandle, signMessage, lastQuarkyImage, mirrorDigDataStore } = useWallet();
 
   const [mintModalOpen, setMintModalOpen] = useState(false);
   const [mirrorInput, setMirrorInput] = useState('');
@@ -81,6 +81,26 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
   );
 
   const [isFollowing, setIsFollowing] = useState(false);
+
+  // XCHandle One-Click Registration (CHIP-0054) — available to any connected wallet with a username handle
+  const [xcReg, setXcReg] = useState({ status: 'idle', message: null });
+  const xcOwnHandle = isConnected && isSelfProfile ? normalizeXcHandle(profile?.username || '') : '';
+  const xcAlreadyOwned = Boolean(xcOwnHandle && isXcHandleOwnedBy(xcOwnHandle, address || did));
+  const xcTaken = Boolean(xcOwnHandle && isXcHandleRegistered(xcOwnHandle) && !xcAlreadyOwned);
+  let xcFee = null;
+  if (xcOwnHandle && !xcAlreadyOwned && !xcTaken) {
+    try { xcFee = calculateXcHandleFee(xcOwnHandle); } catch (e) { xcFee = null; }
+  }
+  const handleRegisterXcHandle = async () => {
+    if (xcReg.status === 'busy') return;
+    setXcReg({ status: 'busy', message: null });
+    try {
+      const record = await registerXcHandle(profile?.username);
+      setXcReg({ status: 'success', message: `✓ ${record.handle} is now your official XCHandle (CHIP-0054) — paid ${record.feePaidXch} XCH dynamic registration fee.` });
+    } catch (err) {
+      setXcReg({ status: 'error', message: err?.message || 'XCHandle registration failed.' });
+    }
+  };
 
   // Full-Page View Mode State ('show' | 'edit')
   const [profileMode, setProfileMode] = useState('show');
@@ -308,6 +328,36 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                         <span className="text-[8px] bg-cyan-500/30 px-1 py-0.2 rounded text-cyan-200 uppercase font-black" title="Yakuhito XCHandles (CHIP-0054)">CHIP-54</span>
                       </div>
                     </div>
+                    {isSelfProfile && isConnected && (
+                      <div className="flex items-center gap-2 flex-wrap pt-1">
+                        {xcAlreadyOwned ? (
+                          <div className="px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-400/70 text-emerald-300 text-[10px] font-extrabold font-mono flex items-center gap-1.5">
+                            <Check className="w-3 h-3" />
+                            <span>✓ {normalizeXcHandle(profile?.username)} Registered — Official XCHandle (CHIP-0054)</span>
+                          </div>
+                        ) : xcTaken ? (
+                          <div className="px-2.5 py-1 rounded-full bg-red-950/70 border border-red-500/50 text-red-300 text-[10px] font-bold font-mono">
+                            ⚠️ {normalizeXcHandle(profile?.username)} is registered to another wallet
+                          </div>
+                        ) : (
+                          <button
+                            onClick={handleRegisterXcHandle}
+                            disabled={xcReg.status === 'busy' || !xcFee}
+                            className="px-3 py-1 rounded-full text-[10px] font-extrabold font-mono transition-all cursor-pointer flex items-center gap-1.5 bg-cyan-400/10 border border-cyan-400/60 text-cyan-200 hover:bg-cyan-400/20 shadow-[0_0_10px_rgba(0,255,255,0.25)] disabled:opacity-60 disabled:cursor-wait"
+                            title={`Dynamic CHIP-0054 fee: ${xcFee ? `${xcFee.base} XCH base + ${xcFee.lengthPremium} XCH rarity premium × ${xcFee.timeFactor} time-of-registration factor` : 'handle unavailable'}`}
+                          >
+                            <Zap className="w-3 h-3" />
+                            <span>{xcReg.status === 'busy' ? 'Registering…' : `Register XCHandle · ${xcFee ? `${xcFee.total.toFixed(4)} XCH` : 'fee unavailable'}`}</span>
+                          </button>
+                        )}
+                        {xcReg.status === 'success' && (
+                          <span className="text-[10px] font-mono text-emerald-300 font-bold">{xcReg.message}</span>
+                        )}
+                        {xcReg.status === 'error' && (
+                          <span className="text-[10px] font-mono text-red-400 font-bold">{xcReg.message}</span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
