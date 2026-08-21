@@ -2,13 +2,24 @@ import { useState, useEffect, useRef } from 'react';
 import { 
   ShieldCheck, Activity, Cpu, HardDrive, Server, AlertTriangle, CheckCircle2, Clock, 
   Users, RefreshCw, Bot, Check, AlertCircle, ListFilter, Trash2, Zap, ShieldAlert, 
-  ArrowUp, ArrowDown, Search, Layers, X, Copy, ExternalLink, Play, 
-  ChevronRight, Eye, Code, Terminal, CheckCheck
+  ArrowUp, ArrowDown, Search, Layers, X, Copy, ExternalLink, Play, Pencil, 
+  ChevronRight, Eye, Code, Terminal, CheckCheck, SlidersHorizontal
 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels, retryQuarkyQueueJob } from '../../services/quarkyFactCheckService';
+import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels, retryQuarkyQueueJob, matchQuarkyProfile, QUARKY_THINKING_LEVELS, sanitizeSamplingParams } from '../../services/quarkyFactCheckService';
 import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
+
+const QUARKY_PARAM_FIELDS = [
+  { key: 'temperature', label: 'temperature', placeholder: '0.7' },
+  { key: 'top_p', label: 'top_p', placeholder: '0.95' },
+  { key: 'top_k', label: 'top_k', placeholder: '40' },
+  { key: 'min_p', label: 'min_p', placeholder: '0.05' },
+  { key: 'max_tokens', label: 'max_tokens', placeholder: '1200' },
+  { key: 'frequency_penalty', label: 'freq_penalty', placeholder: '0.0' },
+  { key: 'presence_penalty', label: 'pres_penalty', placeholder: '0.0' },
+  { key: 'repeat_penalty', label: 'repeat_penalty', placeholder: '1.1' }
+];
 
 export default function AdminDashboard() {
   const isMountedRef = useRef(true);
@@ -17,7 +28,7 @@ export default function AdminDashboard() {
     return () => { isMountedRef.current = false; };
   }, []);
 
-  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig } = useWallet();
+  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig, quarkyProfiles, updateQuarkyProfiles } = useWallet();
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'quarky' | 'nodes' | 'audit'
 
   // Quarky Config Form State
@@ -89,7 +100,139 @@ export default function AdminDashboard() {
 
   // Live Quarky Queue State
   const [queueItems, setQueueItems] = useState([]);
-  const [quarkySubTab, setQuarkySubTab] = useState('queue'); // 'queue' | 'config'
+  const [quarkySubTab, setQuarkySubTab] = useState('queue'); // 'queue' | 'config' | 'profiles'
+
+  // Quarky Inference Profile Editor State
+  const [profileEditor, setProfileEditor] = useState(null); // draft profile being edited
+  const [profileKeywordInput, setProfileKeywordInput] = useState('');
+
+  const buildEmptyProfile = () => ({
+    id: `qp_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    name: '',
+    keywords: [],
+    enabled: true,
+    params: {
+      temperature: '',
+      top_p: '',
+      top_k: '',
+      min_p: '',
+      max_tokens: '',
+      thinking_level: '',
+      frequency_penalty: '',
+      presence_penalty: '',
+      repeat_penalty: ''
+    }
+  });
+
+  const startNewProfile = () => {
+    const draft = buildEmptyProfile();
+    setProfileEditor(draft);
+    setProfileKeywordInput('');
+  };
+
+  const editProfile = (profile) => {
+    const normalizedParams = {
+      temperature: profile.params?.temperature ?? '',
+      top_p: profile.params?.top_p ?? '',
+      top_k: profile.params?.top_k ?? '',
+      min_p: profile.params?.min_p ?? '',
+      max_tokens: profile.params?.max_tokens ?? '',
+      thinking_level: profile.params?.thinking_level ?? '',
+      frequency_penalty: profile.params?.frequency_penalty ?? '',
+      presence_penalty: profile.params?.presence_penalty ?? '',
+      repeat_penalty: profile.params?.repeat_penalty ?? '',
+      model: profile.params?.model ?? ''
+    };
+    setProfileEditor({
+      ...profile,
+      keywords: Array.isArray(profile.keywords) ? [...profile.keywords] : [],
+      params: normalizedParams
+    });
+    setProfileKeywordInput('');
+  };
+
+  const cancelProfileEditor = () => { setProfileEditor(null); setProfileKeywordInput(''); };
+
+  const updateProfileField = (field, value) => {
+    setProfileEditor((prev) => (prev ? { ...prev, [field]: value } : prev));
+  };
+
+  const updateProfileParam = (key, value) => {
+    setProfileEditor((prev) => (prev ? { ...prev, params: { ...prev.params, [key]: value } } : prev));
+  };
+
+  const addProfileKeyword = (raw) => {
+    const kw = String(raw || '').trim().toLowerCase();
+    if (!kw || !profileEditor) return;
+    setProfileKeywordInput('');
+    setProfileEditor((prev) => (prev && !prev.keywords.includes(kw) ? { ...prev, keywords: [...prev.keywords, kw] } : prev));
+  };
+
+  const removeProfileKeyword = (kw) => {
+    setProfileEditor((prev) => (prev ? { ...prev, keywords: prev.keywords.filter(k => k !== kw) } : prev));
+  };
+
+  const parseProfileParam = (value) => {
+    if (value === '' || value === null || value === undefined) return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? num : null;
+  };
+
+  const saveProfileDraft = () => {
+    if (!profileEditor) return;
+    const cleanedParams = {};
+    ['temperature', 'top_p', 'top_k', 'min_p', 'max_tokens', 'frequency_penalty', 'presence_penalty', 'repeat_penalty'].forEach((key) => {
+      const parsed = parseProfileParam(profileEditor.params?.[key]);
+      if (parsed !== null) cleanedParams[key] = parsed;
+    });
+    if (profileEditor.params?.thinking_level) {
+      cleanedParams.thinking_level = String(profileEditor.params.thinking_level).trim().toLowerCase();
+    }
+    if (profileEditor.params?.model) {
+      cleanedParams.model = String(profileEditor.params.model).trim();
+    }
+    const keywords = (Array.isArray(profileEditor.keywords) ? profileEditor.keywords : [])
+      .map(k => String(k || '').trim().toLowerCase())
+      .filter(Boolean);
+
+    const cleanedProfile = {
+      id: profileEditor.id,
+      name: String(profileEditor.name || '').trim() || `Quarky Profile`,
+      keywords,
+      enabled: profileEditor.enabled !== false,
+      params: cleanedParams
+    };
+
+    const exists = quarkyProfiles.some(p => p.id === cleanedProfile.id);
+    const nextProfiles = exists
+      ? quarkyProfiles.map(p => (p.id === cleanedProfile.id ? cleanedProfile : p))
+      : [...quarkyProfiles, cleanedProfile];
+
+    updateQuarkyProfiles(nextProfiles);
+    setProfileEditor(null);
+  };
+
+  const deleteProfile = (id) => {
+    updateQuarkyProfiles(quarkyProfiles.filter(p => p.id !== id));
+  };
+
+  const toggleProfileEnabled = (id) => {
+    updateQuarkyProfiles(quarkyProfiles.map(p => (p.id === id ? { ...p, enabled: p.enabled === false } : p)));
+  };
+
+  const moveProfile = (index, direction) => {
+    const target = index + direction;
+    if (target < 0 || target >= quarkyProfiles.length) return;
+    const next = [...quarkyProfiles];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    updateQuarkyProfiles(next);
+  };
+
+  // Match-preview: simulate which profile a boson request would resolve to
+  const [matchPreviewText, setMatchPreviewText] = useState('');
+  const previewMatch = (text) => matchQuarkyProfile(text, quarkyProfiles);
+  const previewProfile = matchPreviewText.trim() ? previewMatch(matchPreviewText) : null;
 
   // Live Aegis Safety Moderator Logs
   const [aegisLogs, setAegisLogs] = useState([]);
@@ -720,8 +863,8 @@ export default function AdminDashboard() {
       {/* Tab Filter Navigation */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2 font-mono">
         {[
-          { id: 'quarky', label: '⚛️ @quarky AI HALO Center' },
-          { id: 'aegis', label: '🛡️ Aegis AI Safety Logs' },
+          { id: 'quarky', label: 'Quarky' },
+          { id: 'aegis', label: 'Aegis' },
           { id: 'overview', label: 'Protocol Queues' },
           { id: 'nodes', label: 'DIG Node Operators' },
           { id: 'audit', label: 'Security Audit Logs' }
@@ -777,6 +920,15 @@ export default function AdminDashboard() {
               >
                 <Cpu className="w-3.5 h-3.5 text-cyan-400" />
                 <span>Bearer Token Config</span>
+              </button>
+              <button
+                onClick={() => setQuarkySubTab('profiles')}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  quarkySubTab === 'profiles' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50' : 'bg-black/40 text-slate-400'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Inference Profiles ({quarkyProfiles.length})</span>
               </button>
             </div>
           </div>
@@ -1139,6 +1291,234 @@ export default function AdminDashboard() {
                 </button>
               </div>
             </form>
+          ) : quarkySubTab === 'profiles' ? (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-black/60 border border-cyan-500/20 text-xs text-slate-300 font-sans leading-relaxed">
+                Inference profiles map <strong className="text-cyan-300 font-mono">@quarky</strong> boson keywords to dedicated LLM sampling parameters (temperature, top_p, max_tokens, thinking level, model override). Profiles are evaluated top-to-bottom — the first enabled keyword match wins. A keyword-free profile acts as the default fallback for unmatched requests.
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-300 font-bold text-xs flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
+                  <span>Managed Inference Profiles</span>
+                  <span className="text-slate-400 font-normal">({quarkyProfiles.length} configured)</span>
+                </span>
+                <button
+                  onClick={startNewProfile}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60 transition-colors text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>New Profile</span>
+                </button>
+              </div>
+
+              {/* Match Preview Simulator */}
+              <div className="p-3.5 rounded-2xl bg-black/60 border border-emerald-500/20 space-y-2">
+                <label className="text-xs text-emerald-300 font-bold flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Match Preview</span>
+                </label>
+                <input
+                  type="text"
+                  value={matchPreviewText}
+                  onChange={(e) => setMatchPreviewText(e.target.value)}
+                  placeholder="Paste sample boson text to simulate profile resolution..."
+                  className="w-full bg-black/60 border border-emerald-500/30 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
+                />
+                {matchPreviewText.trim() !== '' && (
+                  <p className={`text-[10px] font-mono ${previewProfile ? 'text-emerald-400' : 'text-slate-500'}`}>
+                    {previewProfile
+                      ? `✓ Resolves to "${previewProfile.name}" (${previewProfile.keywords.length > 0 ? `keywords: ${previewProfile.keywords.join(', ')}` : 'default fallback'})`
+                      : 'ℹ No profile matches — the base sampling defaults (temperature 0.7 / max_tokens 1200) will apply.'}
+                  </p>
+                )}
+              </div>
+
+              {/* Profile Editor */}
+              {profileEditor ? (
+                <div className="p-4 rounded-2xl bg-emerald-950/20 border border-emerald-500/40 space-y-4">
+                  <div className="flex items-center justify-between border-b border-emerald-500/20 pb-2">
+                    <h4 className="text-xs font-extrabold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+                      <Pencil className="w-4 h-4 text-emerald-400" />
+                      <span>{quarkyProfiles.some(p => p.id === profileEditor.id) ? 'Editing Profile' : 'New Profile'}</span>
+                    </h4>
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-mono font-bold">DAO Admin</span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-emerald-300 font-bold block">Profile Name</label>
+                    <input
+                      type="text"
+                      value={profileEditor.name}
+                      onChange={(e) => updateProfileField('name', e.target.value)}
+                      placeholder="e.g. High-precision physics fact-check"
+                      className="w-full bg-black/60 border border-emerald-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-emerald-300 font-bold block">
+                      Trigger Keywords <span className="text-slate-400 font-normal">(leave empty = default fallback)</span>
+                    </label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={profileKeywordInput}
+                        onChange={(e) => setProfileKeywordInput(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addProfileKeyword(profileKeywordInput); } }}
+                        placeholder="e.g. higgs, boson, fact-check"
+                        className="flex-1 bg-black/60 border border-emerald-500/30 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addProfileKeyword(profileKeywordInput)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-pointer hover:bg-emerald-900/60 transition-colors"
+                      >
+                        Add
+                      </button>
+                    </div>
+                    {profileEditor.keywords.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {profileEditor.keywords.map((kw) => (
+                          <span key={kw} className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 flex items-center gap-1">
+                            {kw}
+                            <button type="button" onClick={() => removeProfileKeyword(kw)} className="text-emerald-400 hover:text-white cursor-pointer">
+                              <X className="w-3 h-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {QUARKY_PARAM_FIELDS.map((f) => (
+                      <div key={f.key} className="space-y-1">
+                        <label className="text-[10px] text-slate-300 font-mono block">{f.label}</label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={profileEditor.params[f.key] ?? ''}
+                          onChange={(e) => updateProfileParam(f.key, e.target.value)}
+                          placeholder={f.placeholder}
+                          className="w-full bg-black/60 border border-emerald-500/20 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-300 font-mono block">Thinking Level</label>
+                      <select
+                        value={profileEditor.params.thinking_level ?? ''}
+                        onChange={(e) => updateProfileParam('thinking_level', e.target.value)}
+                        className="w-full bg-black/80 border border-emerald-500/30 rounded-lg p-2 text-xs text-emerald-200 focus:outline-none focus:border-emerald-400 font-mono cursor-pointer"
+                      >
+                        <option value="">Inherit engine default</option>
+                        {QUARKY_THINKING_LEVELS.map((lvl) => (
+                          <option key={lvl} value={lvl}>{lvl}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-300 font-mono block">Model Override (optional)</label>
+                      <input
+                        type="text"
+                        value={profileEditor.params.model ?? ''}
+                        onChange={(e) => updateProfileParam('model', e.target.value)}
+                        placeholder="e.g. qwen3.8-27b-uncensored"
+                        className="w-full bg-black/60 border border-emerald-500/20 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-emerald-400 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={saveProfileDraft}
+                      className="flex-1 btn-quantum-primary py-2.5 rounded-xl text-xs uppercase font-extrabold cursor-pointer text-black flex items-center justify-center gap-1.5 shadow-[0_0_15px_rgba(52,211,153,0.25)]"
+                    >
+                      <Check className="w-4 h-4 text-black" />
+                      <span>Save Profile</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelProfileEditor}
+                      className="px-4 py-2.5 rounded-xl bg-black/50 border border-slate-600 text-slate-300 hover:bg-black/70 transition-colors text-xs font-bold cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Profile List */}
+              {quarkyProfiles.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-black/40 border border-dashed border-slate-600 text-center text-xs text-slate-500 font-sans">
+                  No inference profiles configured — every @quarky request uses the base sampling parameters.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {quarkyProfiles.map((p, i) => {
+                    const paramEntries = Object.entries(p.params || {}).filter(([k, v]) => k !== 'model' && v !== undefined && v !== null && v !== '');
+                    return (
+                      <div key={p.id} className={`p-3.5 rounded-2xl border space-y-2 ${p.enabled === false ? 'bg-black/30 border-slate-700 opacity-70' : 'bg-black/60 border-emerald-500/20'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-5 h-5 rounded-md bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-mono font-bold flex items-center justify-center shrink-0">{i + 1}</span>
+                            <span className="text-xs font-bold text-white truncate">{p.name}</span>
+                            {p.keywords.length === 0 && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 text-amber-300 shrink-0">DEFAULT FALLBACK</span>
+                            )}
+                            {p.enabled === false && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-slate-700/60 border border-slate-600 text-slate-400 shrink-0">DISABLED</span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button onClick={() => moveProfile(i, -1)} disabled={i === 0} title="Raise priority" className="p-1.5 rounded-lg bg-black/50 border border-slate-600 text-slate-300 hover:text-white hover:border-cyan-500/50 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default">
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button onClick={() => moveProfile(i, 1)} disabled={i === quarkyProfiles.length - 1} title="Lower priority" className="p-1.5 rounded-lg bg-black/50 border border-slate-600 text-slate-300 hover:text-white hover:border-cyan-500/50 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-default">
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                            <button
+                              onClick={() => toggleProfileEnabled(p.id)}
+                              title={p.enabled === false ? 'Enable profile' : 'Disable profile'}
+                              className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${p.enabled === false ? 'bg-black/50 border-slate-600 text-slate-400 hover:text-white' : 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/60'}`}
+                            >
+                              {p.enabled === false ? <X className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                            </button>
+                            <button onClick={() => editProfile(p)} title="Edit profile" className="p-1.5 rounded-lg bg-black/50 border border-slate-600 text-slate-300 hover:text-white hover:border-cyan-500/50 transition-colors cursor-pointer">
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            <button onClick={() => deleteProfile(p.id)} title="Delete profile" className="p-1.5 rounded-lg bg-red-950/40 border border-red-500/30 text-red-300 hover:bg-red-900/60 transition-colors cursor-pointer">
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {p.keywords.length > 0 ? (
+                            p.keywords.map((kw) => (
+                              <span key={kw} className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-black/60 border border-cyan-500/20 text-cyan-300">"{kw}"</span>
+                            ))
+                          ) : (
+                            <span className="text-[9px] font-mono text-slate-500">matches every unmatched request</span>
+                          )}
+                        </div>
+                        {paramEntries.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {paramEntries.map(([k, v]) => (
+                              <span key={k} className="px-1.5 py-0.5 rounded text-[9px] font-mono bg-black/60 border border-emerald-500/20 text-emerald-300">{k}={v}</span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           ) : (
             <div className="space-y-4">
               {/* Queue Telemetry Cards */}
@@ -1234,6 +1614,12 @@ export default function AdminDashboard() {
                             {item.model && (
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-black/60 border border-cyan-500/30 text-cyan-400 font-mono">
                                 {item.model}
+                              </span>
+                            )}
+                            {item.profile && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono flex items-center gap-1">
+                                <SlidersHorizontal className="w-3 h-3" />
+                                {item.profile}
                               </span>
                             )}
                           </div>

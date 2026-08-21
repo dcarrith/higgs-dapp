@@ -1,8 +1,10 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { 
   isImageGenerationRequest, extractImagePrompt, queryComfyUiImageGeneration, 
   queryQuarkyFactCheck, fetchAvailableLlmModels, calculateBackoffDelay, 
-  retryQuarkyQueueJob, getQuarkyQueue, clearQuarkyQueue 
+  retryQuarkyQueueJob, getQuarkyQueue, clearQuarkyQueue,
+  matchQuarkyProfile, sanitizeSamplingParams, resolveQuarkyInferenceParams,
+  saveQuarkyProfiles, QUARKY_PROFILES_STORAGE_KEY
 } from './quarkyFactCheckService';
 
 describe('Quarky AI & ComfyUI Image Generation Service', () => {
@@ -542,6 +544,129 @@ describe('Quarky AI & ComfyUI Image Generation Service', () => {
       })
     ]));
     expect(reply).toContain('The characters on the image translate to "Quantum Superconductivity"');
+  });
+});
+
+describe('Quarky Inference Profile Engine', () => {
+  afterEach(() => {
+    localStorage.removeItem(QUARKY_PROFILES_STORAGE_KEY);
+    clearQuarkyQueue();
+  });
+
+  it('sanitizeSamplingParams keeps only valid numeric params and strips junk', () => {
+    expect(sanitizeSamplingParams({ temperature: 0.2, top_p: 0.95, max_tokens: 1234.7 })).toEqual({
+      temperature: 0.2, top_p: 0.95, max_tokens: 1235
+    });
+    expect(sanitizeSamplingParams({ temperature: 'fast', max_tokens: 0, top_k: NaN, unknown_key: 1 })).toEqual({});
+    expect(sanitizeSamplingParams(null)).toEqual({});
+  });
+
+  it('sanitizeSamplingParams validates thinking_level, seed and rejects invalid combos', () => {
+    expect(sanitizeSamplingParams({ thinking_level: 'HIGH' })).toEqual({ thinking_level: 'high' });
+    expect(sanitizeSamplingParams({ thinking_level: 'banana' })).toEqual({});
+    expect(sanitizeSamplingParams({ seed: 42 })).toEqual({ seed: 42 });
+    expect(sanitizeSamplingParams({ seed: 4.2 })).toEqual({});
+  });
+
+  it('matchQuarkyProfile returns first enabled keyword match in priority order', () => {
+    const profiles = [
+      { id: 'a', name: 'Physics', enabled: true, keywords: ['higgs', 'boson'], params: { temperature: 0.2 } },
+      { id: 'b', name: 'Cosmology', enabled: true, keywords: ['higgs field'], params: { temperature: 0.5 } },
+      { id: 'c', name: 'Disabled', enabled: false, keywords: ['higgs'], params: { temperature: 0.9 } }
+    ];
+    expect(matchQuarkyProfile('what is the Higgs field?', profiles).id).toBe('a');
+    expect(matchQuarkyProfile('dark matter and boson decay', profiles).id).toBe('a');
+    expect(matchQuarkyProfile('unrelated topic', profiles)).toBeNull();
+  });
+
+  it('matchQuarkyProfile skips disabled profiles and falls back to keyword-less default', () => {
+    const profiles = [
+      { id: 'a', name: 'Disabled physics', enabled: false, keywords: ['higgs'], params: {} },
+      { id: 'd', name: 'Default', enabled: true, keywords: [], params: { temperature: 0.4 } },
+      { id: 'p', name: 'Physics', enabled: true, keywords: ['higgs'], params: { temperature: 0.1 } }
+    ];
+    expect(matchQuarkyProfile('higgs boson mass', profiles).id).toBe('p');
+    expect(matchQuarkyProfile('totally different subject', profiles).id).toBe('d');
+    expect(matchQuarkyProfile('   ', profiles)).toBeNull();
+    expect(matchQuarkyProfile('', profiles)).toBeNull();
+  });
+
+  it('resolveQuarkyInferenceParams extracts sanitized params and model override', () => {
+    const profiles = [{
+      id: 'm', name: 'Moody', keywords: ['poem'],
+      params: { temperature: 1.1, max_tokens: 512.4, top_k: 'oops', model: 'creative-model-9b', junk: true }
+    }];
+    const result = resolveQuarkyInferenceParams('write me a poem', profiles);
+    expect(result.profile.name).toBe('Moody');
+    expect(result.model).toBe('creative-model-9b');
+    expect(result.params).toEqual({ temperature: 1.1, max_tokens: 512 });
+    expect(resolveQuarkyInferenceParams('no match here', profiles)).toEqual({ profile: null, params: {}, model: null });
+  });
+
+  it('resolveQuarkyInferenceParams falls back to localStorage profiles when none passed', () => {
+    saveQuarkyProfiles([{ id: 's', name: 'Stored', keywords: ['stored-keyword'], params: { temperature: 0.11 } }]);
+    const result = resolveQuarkyInferenceParams('a stored-keyword request', null);
+    expect(result.profile.name).toBe('Stored');
+    expect(result.params).toEqual({ temperature: 0.11 });
+    expect(result.model).toBeNull();
+  });
+
+  it('queryQuarkyFactCheck applies matched profile model + sampling overrides to the LLM request body', async () => {
+    let capturedBody = null;
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ choices: [{ message: { content: 'Profile-applied fact-check response. - @quarky' } }] })
+      });
+    });
+
+    const reply = await queryQuarkyFactCheck({
+      postContent: 'Higgs boson decay fact-check please',
+      postAuthor: '@Physicist',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      model: 'base-model-7b',
+      maxRetries: 0,
+      baseRetryDelayMs: 0,
+      quarkyProfiles: [{
+        id: 'pf', name: 'Physics Precision', keywords: ['higgs'],
+        params: { temperature: 0.25, max_tokens: 2048, top_p: 0.9, model: 'precision-model-9b' }
+      }]
+    });
+
+    expect(capturedBody.model).toBe('precision-model-9b');
+    expect(capturedBody.temperature).toBe(0.25);
+    expect(capturedBody.max_tokens).toBe(2048);
+    expect(capturedBody.top_p).toBe(0.9);
+    expect(reply).toContain('Profile-applied fact-check response');
+
+    const queue = getQuarkyQueue();
+    const item = queue.find(q => q.postContent === 'Higgs boson decay fact-check please');
+    expect(item.profile).toBe('Physics Precision');
+    expect(item.logs.join(' ')).toContain('Applied Quarky profile');
+  });
+
+  it('queryQuarkyFactCheck keeps base sampling defaults when no profile matches', async () => {
+    let capturedBody = null;
+    global.fetch = vi.fn().mockImplementation((url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ choices: [{ message: { content: 'Base default response. - @quarky' } }] })
+      });
+    });
+
+    await queryQuarkyFactCheck({
+      postContent: 'unrelated chatter without keywords',
+      postAuthor: '@Lurker',
+      endpoint: 'http://quarky.higgs.global:1234/v1/chat/completions',
+      maxRetries: 0,
+      baseRetryDelayMs: 0,
+      quarkyProfiles: [{ id: 'pf', name: 'Physics Precision', keywords: ['higgs'], params: { temperature: 0.25 } }]
+    });
+
+    expect(capturedBody.temperature).toBe(0.7);
+    expect(capturedBody.max_tokens).toBe(1200);
   });
 });
 

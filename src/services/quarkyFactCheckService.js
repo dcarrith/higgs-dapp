@@ -897,6 +897,107 @@ export function calculateBackoffDelay(attempt, baseMs = 1500, maxMs = 16000, fac
   return Math.min(maxMs, exponential + jitter);
 }
 
+// ==================== Quarky Inference Profile Engine ====================
+// Admin-managed profiles (Quarky tab -> Inference Profiles) map keyword sets to
+// LLM sampling parameters. Profiles are evaluated in array order (index 0 =
+// highest priority); the first enabled profile with a matching keyword wins.
+// A profile with NO keywords acts as the default fallback applied when no
+// keyword profile matches the boson request.
+
+export const QUARKY_PROFILES_STORAGE_KEY = 'higgs_quarky_profiles';
+export const QUARKY_THINKING_LEVELS = ['off', 'low', 'medium', 'high', 'xhigh', 'max'];
+const NUMERIC_SAMPLING_KEYS = ['temperature', 'top_p', 'top_k', 'min_p', 'max_tokens', 'frequency_penalty', 'presence_penalty', 'repeat_penalty'];
+
+export function getQuarkyProfiles() {
+  if (typeof window === 'undefined') return [];
+  try {
+    const saved = localStorage.getItem(QUARKY_PROFILES_STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
+export function saveQuarkyProfiles(profiles) {
+  if (typeof window === 'undefined') return false;
+  try {
+    localStorage.setItem(QUARKY_PROFILES_STORAGE_KEY, JSON.stringify(Array.isArray(profiles) ? profiles : []));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/**
+ * Strips out invalid/missing values so only safe, serializable sampling
+ * parameters are injected into the LLM request body.
+ */
+export function sanitizeSamplingParams(params = {}) {
+  const clean = {};
+  if (!params || typeof params !== 'object') return clean;
+  for (const key of NUMERIC_SAMPLING_KEYS) {
+    const value = params[key];
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    if (key === 'max_tokens') {
+      const rounded = Math.round(value);
+      if (rounded >= 1) clean[key] = rounded;
+    } else {
+      clean[key] = value;
+    }
+  }
+  if (typeof params.seed === 'number' && Number.isInteger(params.seed)) {
+    clean.seed = params.seed;
+  }
+  if (typeof params.thinking_level === 'string') {
+    const level = params.thinking_level.trim().toLowerCase();
+    if (QUARKY_THINKING_LEVELS.includes(level)) {
+      clean.thinking_level = level;
+    }
+  }
+  return clean;
+}
+
+/**
+ * Returns the first enabled profile whose keywords (case-insensitive
+ * substring match) appear in the boson content, or the first keyword-less
+ * profile as a default fallback. Null when nothing matches.
+ */
+export function matchQuarkyProfile(content = '', profiles = null) {
+  const lower = (content || '').toLowerCase();
+  if (!lower.trim()) return null;
+  let fallbackProfile = null;
+  for (const profile of (Array.isArray(profiles) ? profiles : [])) {
+    if (!profile || profile.enabled === false) continue;
+    const keywords = (Array.isArray(profile.keywords) ? profile.keywords : [])
+      .map(k => String(k || '').trim().toLowerCase())
+      .filter(Boolean);
+    if (keywords.length === 0) {
+      if (!fallbackProfile) fallbackProfile = profile;
+      continue;
+    }
+    if (keywords.some(k => lower.includes(k))) return profile;
+  }
+  return fallbackProfile || null;
+}
+
+/**
+ * Resolves the inference profile for a boson request and returns sanitized
+ * sampling params plus an optional model override.
+ * profiles: explicit array, or null to load from localStorage.
+ */
+export function resolveQuarkyInferenceParams(content, profiles = null) {
+  const resolvedProfiles = Array.isArray(profiles)
+    ? profiles
+    : (typeof window !== 'undefined' ? getQuarkyProfiles() : []);
+  const profile = matchQuarkyProfile(content, resolvedProfiles);
+  if (!profile) return { profile: null, params: {}, model: null };
+  const rawParams = (profile.params && typeof profile.params === 'object') ? profile.params : {};
+  const model = (typeof rawParams.model === 'string' && rawParams.model.trim()) ? rawParams.model.trim() : null;
+  return { profile, params: sanitizeSamplingParams(rawParams), model };
+}
+
 export async function retryQuarkyQueueJob(jobId, customConfig = {}) {
   const existingJob = activeQueue.find(j => j.id === jobId);
   if (!existingJob) return null;
@@ -937,7 +1038,8 @@ export async function queryQuarkyFactCheck({
   maxRetries = 3,
   baseRetryDelayMs = 1500,
   maxRetryDelayMs = 16000,
-  enableSimulatedFallback = false
+  enableSimulatedFallback = false,
+  quarkyProfiles = null
 }) {
   let targetEndpoint = endpoint;
   if (!targetEndpoint && typeof window !== 'undefined') {
@@ -971,20 +1073,33 @@ export async function queryQuarkyFactCheck({
     targetModel = 'qwen2.5-27b-instruct';
   }
 
+  // Resolve admin-configured Quarky inference profile (keyword match on boson text)
+  const quarkyInference = resolveQuarkyInferenceParams(postContent, quarkyProfiles);
+  const matchedProfile = quarkyInference.profile;
+  if (quarkyInference.model) {
+    targetModel = quarkyInference.model;
+  }
+  const samplingParams = quarkyInference.params;
+
   const queueId = `q_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const enqueueLogs = [`[${new Date().toLocaleTimeString()}] Request enqueued for neural inference`];
+  if (matchedProfile) {
+    enqueueLogs.push(`[${new Date().toLocaleTimeString()}] Applied Quarky profile "${matchedProfile.name}" (${Object.keys(samplingParams).length > 0 ? Object.keys(samplingParams).join(', ') : 'model override only'})`);
+  }
   const newQueueItem = {
     id: queueId,
     postAuthor: postAuthor || '@researcher',
     postType,
     postContent,
     model: targetModel,
+    profile: matchedProfile ? matchedProfile.name : null,
     endpoint: targetEndpoint,
     status: 'QUEUED',
     retryCount: 0,
     maxRetries,
     backoffDelayMs: 0,
     lastError: null,
-    logs: [`[${new Date().toLocaleTimeString()}] Request enqueued for neural inference`],
+    logs: enqueueLogs,
     timestamp: 'Just now',
     latencyMs: 0,
     response: null
@@ -1096,11 +1211,14 @@ Please answer their question or provide your expert response to their inquiry.`;
           { type: 'image_url', image_url: { url: attachedImage } }
         ] : userPrompt;
 
+        // Profile sampling params override the defaults (temperature 0.7 / max_tokens 1200);
+        // sanitizeSamplingParams guarantees only valid keys are present.
         const requestBody = isNativeLmStudio ? {
           model: targetModel,
           input: userPrompt,
           system_prompt: systemPrompt,
           temperature: 0.7,
+          ...samplingParams,
           ...((attachedImage && typeof attachedImage === 'string') ? { images: [attachedImage] } : {})
         } : {
           model: targetModel,
@@ -1109,7 +1227,8 @@ Please answer their question or provide your expert response to their inquiry.`;
             { role: 'user', content: userMessageContent }
           ],
           temperature: 0.7,
-          max_tokens: 1200
+          max_tokens: 1200,
+          ...samplingParams
         };
 
         const controller = new AbortController();

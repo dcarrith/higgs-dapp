@@ -75,7 +75,7 @@ describe('AdminDashboard Component', () => {
     );
 
     // Switch to Quarky AI HALO tab
-    const quarkyTab = screen.getByRole('button', { name: /@quarky AI HALO Center/i });
+    const quarkyTab = screen.getByRole('button', { name: 'Quarky' });
     fireEvent.click(quarkyTab);
 
     // Switch to Bearer Token / Workflow Config subtab
@@ -115,7 +115,7 @@ describe('AdminDashboard Component', () => {
     );
 
     // Switch to Aegis AI Safety Logs tab
-    const aegisTab = screen.getByRole('button', { name: /Aegis AI Safety Logs/i });
+    const aegisTab = screen.getByRole('button', { name: 'Aegis' });
     fireEvent.click(aegisTab);
 
     expect(screen.getByText(/Quarky Aegis AI Safety Moderator Audit Logs/i)).toBeInTheDocument();
@@ -139,5 +139,67 @@ describe('AdminDashboard Component', () => {
     const closeBtn = screen.getByRole('button', { name: /Close Inspector/i });
     fireEvent.click(closeBtn);
     expect(screen.queryByText(/Quarky Aegis AI Content Safety Audit Inspector/i)).not.toBeInTheDocument();
+  });
+
+  it('creates a Quarky inference profile, lists it with keywords, and resolves match preview', async () => {
+    localStorage.removeItem('higgs_quarky_profiles');
+    try {
+      render(
+        <WalletProvider>
+          <AdminDashboard />
+        </WalletProvider>
+      );
+
+      // Switch to Quarky tab, then Inference Profiles subtab
+      const quarkyTab = screen.getByRole('button', { name: 'Quarky' });
+      fireEvent.click(quarkyTab);
+      const profilesSubTab = screen.getByRole('button', { name: /Inference Profiles/ });
+      fireEvent.click(profilesSubTab);
+
+      // Empty state visible
+      expect(screen.getByText(/No inference profiles configured/i)).toBeInTheDocument();
+
+      // Open the editor and create a profile
+      fireEvent.click(screen.getByRole('button', { name: /New Profile/i }));
+      expect(screen.getByRole('heading', { name: /New Profile/i })).toBeInTheDocument();
+      // Name
+      const nameInput = screen.getByPlaceholderText(/High-precision physics fact-check/i);
+      fireEvent.change(nameInput, { target: { value: 'Physics Precision' } });
+
+      // Keyword: type and press Enter
+      const keywordInput = screen.getByPlaceholderText(/higgs, boson, fact-check/i);
+      fireEvent.change(keywordInput, { target: { value: 'higgs' } });
+      fireEvent.keyDown(keywordInput, { key: 'Enter', code: 'Enter', charCode: 13 });
+      expect(screen.getByText('higgs')).toBeInTheDocument();
+
+      // Sampling param
+      const tempInput = screen.getByPlaceholderText('0.7');
+      fireEvent.change(tempInput, { target: { value: '0.25' } });
+
+      // Save
+      fireEvent.click(screen.getByRole('button', { name: /Save Profile/i }));
+
+      // Profile listed with keyword chip and param
+      expect(screen.getByText('Physics Precision')).toBeInTheDocument();
+      expect(screen.getByText('"higgs"')).toBeInTheDocument();
+      expect(screen.getByText('temperature=0.25')).toBeInTheDocument();
+
+      // Match preview resolves to the new profile
+      const previewInput = screen.getByPlaceholderText(/Paste sample boson text/i);
+      fireEvent.change(previewInput, { target: { value: 'Explain the higgs boson' } });
+      expect(screen.getByText(/Resolves to "Physics Precision"/)).toBeInTheDocument();
+
+      // Non-matching text falls back to defaults notice
+      fireEvent.change(previewInput, { target: { value: 'weather tomorrow' } });
+      expect(screen.getByText(/No profile matches/i)).toBeInTheDocument();
+
+      // Disable then delete the profile
+      fireEvent.click(screen.getByRole('button', { name: 'Disable profile' }));
+      expect(screen.getByText('DISABLED')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Delete profile' }));
+      expect(screen.getByText(/No inference profiles configured/i)).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('higgs_quarky_profiles');
+    }
   });
 });

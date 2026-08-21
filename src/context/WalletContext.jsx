@@ -1024,6 +1024,30 @@ export function WalletProvider({ children }) {
     }
   };
 
+  // Persistent Quarky Inference Profiles (keyword-driven LLM parameter sets managed by admin)
+  const [quarkyProfiles, setQuarkyProfiles] = useState(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('higgs_quarky_profiles');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+
+  const updateQuarkyProfiles = (profiles) => {
+    const next = Array.isArray(profiles) ? profiles : [];
+    setQuarkyProfiles(next);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem('higgs_quarky_profiles', JSON.stringify(next));
+      } catch (e) {}
+    }
+  };
+
   const mintQuarkyNft = ({ image, prompt, destinationType = 'media', targetGroupId = null }) => {
     const nftId = `nft_quarky_${Date.now()}`;
     const targetPrompt = prompt || (lastQuarkyImage ? lastQuarkyImage.prompt : 'ComfyUI Neural Image');
@@ -1968,6 +1992,8 @@ export function WalletProvider({ children }) {
       updateLastQuarkyImage,
       quarkyWorkflowConfig,
       updateQuarkyWorkflowConfig,
+      quarkyProfiles,
+      updateQuarkyProfiles,
       notBotIdentity,
       verifyNotBotIdentity,
       disconnectNotBotIdentity,
