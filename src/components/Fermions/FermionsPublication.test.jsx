@@ -81,10 +81,10 @@ describe('FermionsPublication Component', () => {
     expect(screen.getByText(/Publish New Particle Article/i)).toBeInTheDocument();
 
     const titleInput = screen.getByPlaceholderText(/Non-Local Quantum Decoherence/i);
-    const contentInput = screen.getByPlaceholderText(/# Abstract/i);
+    const contentInput = screen.getByTestId('editor-surface');
 
     fireEvent.change(titleInput, { target: { value: 'New Test Quantum Paper' } });
-    fireEvent.change(contentInput, { target: { value: 'Test scientific paper content.' } });
+    fireEvent.input(contentInput, { target: { innerHTML: '<p>Test scientific paper content.</p>' } });
 
     const submitBtn = screen.getByRole('button', { name: /Sign & Publish Particle Article/i });
 
@@ -117,10 +117,10 @@ describe('FermionsPublication Component', () => {
     });
 
     const titleInput = screen.getByPlaceholderText(/Non-Local Quantum Decoherence/i);
-    const contentInput = screen.getByPlaceholderText(/# Abstract/i);
+    const contentInput = screen.getByTestId('editor-surface');
 
     fireEvent.change(titleInput, { target: { value: 'Editable Paper Title' } });
-    fireEvent.change(contentInput, { target: { value: 'Original content body.' } });
+    fireEvent.input(contentInput, { target: { innerHTML: '<p>Original content body.</p>' } });
 
     const submitBtn = screen.getByRole('button', { name: /Sign & Publish Particle Article/i });
 

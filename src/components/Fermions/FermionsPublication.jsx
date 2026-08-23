@@ -2,8 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FileText, Plus, Clock, ShieldCheck, Heart, Repeat2, Sparkles, ArrowLeft, MessageSquare, Coins, CheckCircle2, Search, Edit3, RefreshCw, Copy, Database } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
-import { updateSocialGraph, extractParticleSocialImage } from '../../utils/socialGraph';
+import { updateSocialGraph, buildArticleSocialMetadata, extractLocalArticleImage } from '../../utils/socialGraph';
+import { estimateReadTime, plainTextFromContent, renderArticleContent } from '../../utils/articleContent';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import ParticleRichTextEditor from './ParticleRichTextEditor';
+import ParticleCoverPicker from './ParticleCoverPicker';
+import SocialCardPreview from './SocialCardPreview';
 
 export default function FermionsPublication({ initialSlug = '' }) {
   const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint } = useWallet();
@@ -335,10 +339,10 @@ export default function FermionsPublication({ initialSlug = '' }) {
         authorAvatar: profile?.avatar || '',
         coverImage: (coverImage || '').trim(),
         category,
-        readTime: readTime || '4 min read',
+        readTime: (readTime || '').trim() || estimateReadTime(content),
         timestamp: 'Just now',
-        excerpt: (excerpt || '').trim() || (content || '').trim().substring(0, 120) + '...',
-        content: (content || '').trim(),
+        excerpt: (excerpt || '').trim() || plainTextFromContent(content).slice(0, 120) + '...',
+        content: renderArticleContent(content),
         likes: 0,
         entangles: 0,
         storeId: userStoreId || `0x9a8f${cleanHexId.substring(4, 36)}`,
@@ -373,10 +377,10 @@ export default function FermionsPublication({ initialSlug = '' }) {
       ...selectedArticle,
       title: title.trim(),
       category,
-      readTime,
-      excerpt: (excerpt || '').trim() || (content || '').trim().substring(0, 120) + '...',
+      readTime: (readTime || '').trim() || estimateReadTime(content),
+      excerpt: (excerpt || '').trim() || plainTextFromContent(content).slice(0, 120) + '...',
       coverImage: (coverImage || '').trim(),
-      content: (content || '').trim()
+      content: renderArticleContent(content)
     };
 
     setSelectedArticle(updated);
@@ -604,13 +608,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
 
   useEffect(() => {
     if (activeView === 'detail' && selectedArticle) {
-      const socialImage = extractParticleSocialImage(selectedArticle, '/assets/higgs-logo-white.png');
-      updateSocialGraph({
-        title: `${selectedArticle.title} | HIGGS Particles`,
-        description: selectedArticle.abstract || selectedArticle.content?.substring(0, 160) || 'Peer-reviewed research particle article published on HIGGS.GLOBAL.',
-        image: socialImage,
-        type: 'article'
-      });
+      updateSocialGraph(buildArticleSocialMetadata(selectedArticle));
     }
   }, [activeView, selectedArticle]);
 
@@ -821,11 +819,14 @@ export default function FermionsPublication({ initialSlug = '' }) {
 
           {/* Article Reader Header */}
           <div className="holographic-panel p-6 sm:p-8 rounded-3xl space-y-6 border-cyan-500/30">
-            {selectedArticle.coverImage && (
-              <div className="h-52 w-full rounded-2xl overflow-hidden border border-cyan-500/30 relative">
-                <img src={selectedArticle.coverImage} alt={selectedArticle.title} className="w-full h-full object-cover opacity-90" />
-              </div>
-            )}
+            {(() => {
+              const bannerImage = extractLocalArticleImage(selectedArticle, '');
+              return bannerImage ? (
+                <div className="h-52 w-full rounded-2xl overflow-hidden border border-cyan-500/30 relative">
+                  <img src={bannerImage} alt={selectedArticle.title} className="w-full h-full object-cover opacity-90" />
+                </div>
+              ) : null;
+            })()}
 
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
@@ -898,9 +899,10 @@ export default function FermionsPublication({ initialSlug = '' }) {
 
           {/* Article Markdown Content Body */}
           <div className="holographic-panel p-6 sm:p-8 rounded-3xl border-violet-500/30 text-slate-200 space-y-6 font-sans leading-relaxed text-sm">
-            <div className="whitespace-pre-wrap font-sans text-slate-200">
-              {selectedArticle.content}
-            </div>
+            <article
+              className="article-body"
+              dangerouslySetInnerHTML={{ __html: renderArticleContent(selectedArticle.content || '') }}
+            />
 
             {/* Cryptographic Proof Anchor & Signature Card */}
             {(() => {
@@ -1161,14 +1163,8 @@ export default function FermionsPublication({ initialSlug = '' }) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-slate-300">Cover Image URL (Optional)</label>
-              <input
-                type="text"
-                placeholder="https://images.unsplash.com/..."
-                value={coverImage}
-                onChange={(e) => setCoverImage(e.target.value)}
-                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-              />
+              <label className="text-slate-300">Banner Image (Optional)</label>
+              <ParticleCoverPicker value={coverImage} onChange={setCoverImage} />
             </div>
 
             <div className="space-y-1.5">
@@ -1183,16 +1179,18 @@ export default function FermionsPublication({ initialSlug = '' }) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-slate-300">Markdown Content Body</label>
-              <textarea
-                rows={8}
-                placeholder="# Abstract&#10;&#10;Detailed scientific particle article markdown content..."
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-              />
+              <label className="text-slate-300">Particle Article Content</label>
+              <ParticleRichTextEditor value={content} onChange={setContent} />
             </div>
 
+            <div className="space-y-1.5">
+              <label className="text-slate-300">Social Share Card Preview (Open Graph / Twitter Card)</label>
+              <SocialCardPreview
+                title={title.trim() || 'Particle Article'}
+                description={excerpt.trim() || plainTextFromContent(content).slice(0, 200)}
+                image={extractLocalArticleImage({ coverImage, content }, '/assets/higgs-logo-white.png')}
+              />
+            </div>
             <button
               type="submit"
               disabled={!title.trim() || !content.trim()}
@@ -1257,13 +1255,8 @@ export default function FermionsPublication({ initialSlug = '' }) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-slate-300">Cover Image URL (Optional)</label>
-              <input
-                type="text"
-                value={coverImage}
-                onChange={(e) => setCoverImage(e.target.value)}
-                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-              />
+              <label className="text-slate-300">Banner Image (Optional)</label>
+              <ParticleCoverPicker value={coverImage} onChange={setCoverImage} />
             </div>
 
             <div className="space-y-1.5">
@@ -1277,15 +1270,18 @@ export default function FermionsPublication({ initialSlug = '' }) {
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-slate-300">Markdown Content Body</label>
-              <textarea
-                rows={8}
-                value={content}
-                onChange={(e) => setContent(e.target.value)}
-                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400 font-mono"
-              />
+              <label className="text-slate-300">Particle Article Content</label>
+              <ParticleRichTextEditor value={content} onChange={setContent} />
             </div>
 
+            <div className="space-y-1.5">
+              <label className="text-slate-300">Social Share Card Preview (Open Graph / Twitter Card)</label>
+              <SocialCardPreview
+                title={title.trim() || 'Particle Article'}
+                description={excerpt.trim() || plainTextFromContent(content).slice(0, 200)}
+                image={extractLocalArticleImage({ coverImage, content }, '/assets/higgs-logo-white.png')}
+              />
+            </div>
             <button
               type="submit"
               disabled={!title.trim() || !content.trim()}

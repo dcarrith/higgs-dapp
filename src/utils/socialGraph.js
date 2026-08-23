@@ -3,6 +3,8 @@
  * Updates HTML head meta tags for browser sharing, Twitter Cards, Open Graph previews, and SEO.
  */
 
+import { extractContentImages, isCrawlerFetchableUrl, isShareableImageUrl, plainTextFromContent } from './articleContent';
+
 export const DEFAULT_SOCIAL_METADATA = {
   title: 'HIGGS.GLOBAL | Decentralized Quantum Research & DataLayer Social Mesh',
   description: 'HIGGS is the decentralized quantum research platform and DataLayer social mesh built on Chia Testnet11. Publish peer-reviewed Particle Articles, emit Boson state updates, form Quantum DAO research clusters, and trade non-custodial digital assets.',
@@ -17,40 +19,86 @@ export const DEFAULT_SOCIAL_METADATA = {
 
 /**
  * Extracts the primary image for a particle/fermion article or content post.
- * Prefers bannerImage -> coverImage -> image -> images[0] -> inline markdown/HTML images -> HIGGS logo fallback.
+ *
+ * Crawler-facing: prefers crawler-fetchable URLs (absolute http(s) or
+ * site-relative) in order bannerImage -> coverImage -> image -> images[0]
+ * -> inline markdown/HTML images -> HIGGS logo fallback. data: URLs are
+ * skipped here because share crawlers cannot fetch them.
  */
 export function extractParticleSocialImage(article = {}, fallback = '/assets/higgs-logo-white.png') {
   if (!article) return fallback;
 
-  if (article.bannerImage) return article.bannerImage;
-  if (article.coverImage) return article.coverImage;
-  if (article.image) return article.image;
-  if (Array.isArray(article.images) && article.images.length > 0 && article.images[0]) {
-    return article.images[0];
-  }
-
-  // Parse markdown & HTML content for inline images
   const content = article.content || article.body || article.abstract || '';
-  
-  // Markdown ![alt](url)
-  const mdImgMatch = content.match(/!\[.*?\]\((https?:\/\/.*?\.(?:png|jpg|jpeg|gif|webp|svg)[^)]*)\)/i);
-  if (mdImgMatch && mdImgMatch[1]) {
-    return mdImgMatch[1];
-  }
+  const candidates = [
+    article.bannerImage,
+    article.coverImage,
+    article.image,
+    Array.isArray(article.images) ? article.images[0] : null,
+    ...extractContentImages(content)
+  ];
 
-  // HTML <img src="url">
-  const htmlImgMatch = content.match(/<img\s+[^>]*src=["'](https?:\/\/[^"']+)["']/i);
-  if (htmlImgMatch && htmlImgMatch[1]) {
-    return htmlImgMatch[1];
-  }
-
-  // Raw URL match ending in image extension
-  const rawUrlMatch = content.match(/(https?:\/\/[\w./-]+\.(?:png|jpg|jpeg|gif|webp))/i);
-  if (rawUrlMatch && rawUrlMatch[1]) {
-    return rawUrlMatch[1];
+  for (const candidate of candidates) {
+    if (isCrawlerFetchableUrl(candidate)) return candidate.trim();
   }
 
   return fallback;
+}
+
+/**
+ * Extracts the best image for in-app social card previews.
+ * Unlike `extractParticleSocialImage`, data: image URLs are accepted as a
+ * last resort so locally-uploaded article art renders in preview cards.
+ */
+export function extractLocalArticleImage(article = {}, fallback = '/assets/higgs-logo-white.png') {
+  if (!article) return fallback;
+
+  const content = article.content || article.body || article.abstract || '';
+  const candidates = [
+    article.bannerImage,
+    article.coverImage,
+    article.image,
+    Array.isArray(article.images) ? article.images[0] : null,
+    ...extractContentImages(content)
+  ];
+
+  for (const candidate of candidates) {
+    if (isCrawlerFetchableUrl(candidate)) return candidate.trim();
+  }
+  for (const candidate of candidates) {
+    if (isShareableImageUrl(candidate)) return candidate.trim();
+  }
+  return fallback;
+}
+
+function normalizeArticleTime(value) {
+  if (value === null || value === undefined || value === '') return '';
+  const date = typeof value === 'number' ? new Date(value) : new Date(String(value));
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString();
+}
+
+/**
+ * Builds the full social metadata object for a Particle article,
+ * including an Open Graph description derived from the article body.
+ */
+export function buildArticleSocialMetadata(article = {}, fallbackImage = '/assets/higgs-logo-white.png') {
+  const image = extractParticleSocialImage(article, fallbackImage);
+  const title = String(article.title || 'Particle Article').trim();
+  const description =
+    plainTextFromContent(article.abstract || article.excerpt || article.content || '').slice(0, 200) ||
+    'Peer-reviewed research particle article published on HIGGS.GLOBAL.';
+
+  return {
+    title: `${title} | HIGGS Particles`,
+    description,
+    image,
+    url: article.url,
+    type: 'article',
+    siteName: DEFAULT_SOCIAL_METADATA.siteName,
+    author: article.authorName || article.authorUsername || article.author,
+    section: article.category || article.field,
+    publishedTime: article.timestamp || article.publishedAt,
+    twitterCard: 'summary_large_image'
+  };
 }
 
 /**
@@ -60,7 +108,10 @@ export function extractParticleSocialImage(article = {}, fallback = '/assets/hig
 export function updateSocialGraph(metadata = {}) {
   if (typeof document === 'undefined') return;
 
-  const data = { ...DEFAULT_SOCIAL_METADATA, ...metadata };
+  const cleanMetadata = Object.fromEntries(
+    Object.entries(metadata).filter(([, value]) => value !== undefined && value !== null && value !== '')
+  );
+  const data = { ...DEFAULT_SOCIAL_METADATA, ...cleanMetadata };
 
   // Ensure absolute image URL if needed
   let fullImageUrl = data.image;
@@ -69,7 +120,7 @@ export function updateSocialGraph(metadata = {}) {
   }
 
   let fullUrl = data.url;
-  if (typeof window !== 'undefined' && !data.url.startsWith('http')) {
+  if (typeof window !== 'undefined' && (!data.url || !data.url.startsWith('http'))) {
     fullUrl = `${window.location.origin}${window.location.hash || ''}`;
   }
 
@@ -102,6 +153,20 @@ export function updateSocialGraph(metadata = {}) {
   setMetaTag('meta[property="og:image:alt"]', 'property', 'og:image:alt', `${data.title} - HIGGS GLOBAL Social Card`);
   setMetaTag('meta[property="og:image:width"]', 'property', 'og:image:width', '1200');
   setMetaTag('meta[property="og:image:height"]', 'property', 'og:image:height', '630');
+
+  // 4a. Article meta tags (Particle article pages)
+  if (data.type === 'article') {
+    if (data.author) {
+      setMetaTag('meta[name="article:author"]', 'name', 'article:author', String(data.author));
+    }
+    if (data.section) {
+      setMetaTag('meta[name="article:section"]', 'name', 'article:section', String(data.section));
+    }
+    const publishedTime = normalizeArticleTime(data.publishedTime);
+    if (publishedTime) {
+      setMetaTag('meta[name="article:published_time"]', 'name', 'article:published_time', publishedTime);
+    }
+  }
 
   // 4. Twitter Card Meta Tags (Twitter / X)
   setMetaTag('meta[name="twitter:card"]', 'name', 'twitter:card', data.twitterCard);
