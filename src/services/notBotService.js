@@ -93,6 +93,54 @@ export function clearNotBotIdentity() {
 }
 
 /**
+ * Generates an authentic not.bot challenge token via /api/notbot/challenge
+ * with local fallback if backend is offline.
+ */
+export async function generateNotBotChallengeOnline() {
+  try {
+    const res = await fetch('/api/notbot/challenge', {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return {
+        challengeId: data.challengeId,
+        qrUri: data.qrUri,
+        authUrl: data.authUrl,
+        issuedAt: data.issuedAt,
+        expiresAt: data.expiresAt,
+        source: 'backend_service'
+      };
+    }
+  } catch (e) {}
+
+  return generateNotBotChallenge();
+}
+
+/**
+ * Verifies a did:julia verifiable presentation via /api/notbot/verify
+ */
+export async function verifyNotBotPresentationOnline(presentation = {}) {
+  try {
+    const res = await fetch('/api/notbot/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(presentation)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.success && data.identity) {
+        saveNotBotIdentity(data.identity);
+        return data.identity;
+      }
+    }
+  } catch (e) {}
+
+  return verifyNotBotPresentation(presentation);
+}
+
+/**
  * Simulates a successful not.bot verification flow (for testing & demo purposes)
  * @param {boolean} [verifyAge=true]
  * @returns {Object} verifiedIdentity

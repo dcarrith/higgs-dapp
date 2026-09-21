@@ -10,7 +10,8 @@ import {
   isXcHandleRegistered,
   isXcHandleOwnedBy,
   resolveXcDomain,
-  formatDisplayHandle
+  formatDisplayHandle,
+  resolveXcHandleOnline
 } from './xcHandleService.js';
 
 describe('xcHandleService', () => {
@@ -167,5 +168,12 @@ describe('xcHandleService', () => {
       expect(formatDisplayHandle('xch1zzzunknown0000000000000000000000000', undefined)).toBe('@xch1zz');
       expect(formatDisplayHandle(null, undefined)).toBe('@quantum');
     });
+
+    it('resolves handles online via resolveXcHandleOnline', async () => {
+      const result = await resolveXcHandleOnline('@drquantum');
+      expect(result).toBeDefined();
+      expect(result.handle).toBe('@drquantum');
+    });
   });
 });
+

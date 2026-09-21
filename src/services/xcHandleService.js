@@ -246,6 +246,64 @@ export function resolveXcHandle(handle) {
 }
 
 /**
+ * Asynchronous Live Resolution: Queries live xchandles.com via /api/xchandles/:handle
+ * Transparently reveals whether the handle is registered on-chain or not.
+ */
+export async function resolveXcHandleOnline(handle) {
+  const norm = normalizeXcHandle(handle);
+  if (!norm) return null;
+  const clean = norm.replace(/^@/, '').toLowerCase();
+
+  try {
+    const res = await fetch(`/api/xchandles/${encodeURIComponent(clean)}`, {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.isRegistered) {
+        const liveRecord = {
+          handle: norm,
+          cleanHandle: clean,
+          xchDomain: `${clean}.xch`,
+          address: data.address || null,
+          did: data.did || null,
+          owner: data.owner || norm,
+          isRegistered: true,
+          isLiveRegistered: true,
+          source: 'xchandles.com',
+          chipStandard: 'CHIP-0054'
+        };
+        localRegistry[norm] = liveRecord;
+        return liveRecord;
+      } else {
+        return {
+          handle: norm,
+          cleanHandle: clean,
+          xchDomain: `${clean}.xch`,
+          isRegistered: false,
+          isLiveRegistered: false,
+          message: `${norm} is not registered on xchandles.com`,
+          source: 'xchandles.com'
+        };
+      }
+    }
+  } catch (e) {
+    // Network or test environment fallback
+  }
+
+  const local = resolveXcHandle(norm);
+  if (local) {
+    return {
+      ...local,
+      isLiveRegistered: false,
+      source: 'local_testnet'
+    };
+  }
+  return null;
+}
+
+/**
  * Reverse Resolution (CHIP-0054): Resolves Wallet Address / DID -> @handle
  */
 export function getXcHandleForAddress(addressOrDid) {
