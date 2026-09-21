@@ -18,8 +18,9 @@ RUN apk add --no-cache nginx
 
 WORKDIR /app
 
-# Copy server files and built static assets
+# Copy server files, initial datastores, and built static assets
 COPY server ./server
+COPY data ./data
 COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
 

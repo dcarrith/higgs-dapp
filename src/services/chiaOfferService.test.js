@@ -13,6 +13,7 @@ describe('chiaOfferService', () => {
 
     const parsed = parseChiaOffer(offerStr);
     expect(parsed.valid).toBe(true);
+    expect(parsed.encoding).toBe('bech32m');
     expect(parsed.maker).toBe(makerAddress);
     expect(parsed.offered.name).toBe('Quantum Higgs #001');
     expect(parsed.requested.amount).toBe(2.5);
@@ -92,5 +93,20 @@ describe('chiaOfferService', () => {
 
     const store2 = createDataLayerStore('Default Store');
     expect(store2.kvPairs).toEqual({});
+  });
+
+  it('creates and parses an authentic Testnet11 offer with txch address and TXCH asset', () => {
+    const offerStr = createChiaOffer({
+      network: 'testnet11',
+      offered: { type: 'NFT', id: 'nft_test_1', name: 'Quantum Sensor #01', amount: 1 },
+      requested: { type: 'XCH', amount: 1.5 }
+    });
+
+    expect(offerStr).toMatch(/^offer1/);
+    const parsed = parseChiaOffer(offerStr);
+    expect(parsed.valid).toBe(true);
+    expect(parsed.network).toBe('testnet11');
+    expect(parsed.maker).toMatch(/^txch1/);
+    expect(parsed.requested.name).toBe('TXCH');
   });
 });

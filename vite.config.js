@@ -2,9 +2,25 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
+import { handleRequest } from './server/server.js';
+
+function digRelayServerPlugin() {
+  return {
+    name: 'dig-relay-gateway-plugin',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url && req.url.startsWith('/api/')) {
+          handleRequest(req, res);
+        } else {
+          next();
+        }
+      });
+    }
+  };
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), digRelayServerPlugin()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src')
@@ -12,10 +28,6 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:3001',
-        changeOrigin: true
-      },
       '/quarky-api': {
         target: 'http://quarky.higgs.global:1234',
         changeOrigin: true,

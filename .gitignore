@@ -31,3 +31,16 @@ pnpm-debug.log*
 /.fleet
 /.nova
 /.zed
+
+# Local AI Agent & Scratch Files
+.gbrain/
+.gbrain-source
+.omp/
+infrastructure-vault/
+scratch_*.yaml
+bun.lock
+
+# Certificates & Private Keys
+server/certs/
+*.key
+*.crt
