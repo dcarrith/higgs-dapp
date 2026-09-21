@@ -11,6 +11,7 @@ import { evaluateContentSafety } from '../../services/quarkyAegisModeratorServic
 import { useDigContentGate } from '../../hooks/useDigContentGate';
 import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp, sortBosonsByActivity, INITIAL_BOSONS_SEED } from '../../services/digStorageService';
 import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
+import { createChiaOffer } from '../../services/chiaOfferService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -83,9 +84,9 @@ function renderMarkdownText(text = '', onImageClick = null, omitImageUrl = null)
 export default function BosonFeed({ initialSlug = '' }) {
   const { 
     isConnected, address, balances, dataStores, userStoreId, addBosonToDataStore, 
-    deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
+    addNftOfferToDataStore, deleteBosonFromDataStore, signMessage, connectWallet, profile, quarkyEndpoint, 
     quarkyToken, quarkyModel, comfyUiEndpoint, isAdmin, isHiggsDaoFounder,
-    notBotIdentity, quarkyWorkflowConfig
+    notBotIdentity, quarkyWorkflowConfig, activeNetwork
   } = useWallet();
 
   const [mintModalOpen, setMintModalOpen] = useState(false);
@@ -109,6 +110,8 @@ export default function BosonFeed({ initialSlug = '' }) {
   // Emitter Attachment States
   const [attachedImage, setAttachedImage] = useState(null);
   const [attachedNft, setAttachedNft] = useState(null);
+  const [nftForSale, setNftForSale] = useState(false);
+  const [nftPrice, setNftPrice] = useState('1.5');
   const [showImageModal, setShowImageModal] = useState(false);
   const [showNftPicker, setShowNftPicker] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
@@ -256,6 +259,36 @@ export default function BosonFeed({ initialSlug = '' }) {
     });
   }, []);
 
+  // Listen for NFT sales to immediately update any matching Boson's attached NFT
+  useEffect(() => {
+    const handleNftSold = (e) => {
+      const soldNft = e?.detail;
+      if (!soldNft) return;
+      setBosons(prev => prev.map(b => {
+        if (b.nft && (
+          (b.nft.id && b.nft.id === soldNft.id) ||
+          (b.nft.chiaNftId && (b.nft.chiaNftId === soldNft.chiaNftId || b.nft.chiaNftId === soldNft.launcherId)) ||
+          (b.nft.launcherId && (b.nft.launcherId === soldNft.chiaNftId || b.nft.launcherId === soldNft.launcherId)) ||
+          (b.nft.title && b.nft.title === soldNft.title)
+        )) {
+          return {
+            ...b,
+            nft: {
+              ...b.nft,
+              isSold: true,
+              forSale: false,
+              isForSale: false,
+              owner: soldNft.owner
+            }
+          };
+        }
+        return b;
+      }));
+    };
+    window.addEventListener('higgs:nft-sold', handleNftSold);
+    return () => window.removeEventListener('higgs:nft-sold', handleNftSold);
+  }, []);
+
   // Image Upload Handler with client canvas downscaling to prevent quota issues
   const handleImageFileUpload = (e, isEdit = false) => {
     const file = e.target.files?.[0];
@@ -367,13 +400,50 @@ export default function BosonFeed({ initialSlug = '' }) {
       const nowIso = new Date().toISOString();
       const nowTs = Date.now();
 
+      let rawOfferPayload = attachedNft?.rawOffer;
+      if (nftForSale && (!rawOfferPayload || typeof rawOfferPayload !== 'string' || !rawOfferPayload.startsWith('offer1'))) {
+        try {
+          rawOfferPayload = createChiaOffer({
+            makerAddress: address || (activeNetwork === 'testnet11' ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'),
+            offered: {
+              type: 'NFT',
+              id: attachedNft.chiaNftId || attachedNft.id || `nft_${Date.now()}`,
+              name: attachedNft.title || attachedNft.name || 'Chia NFT',
+              amount: 1
+            },
+            requested: {
+              type: 'XCH',
+              amount: parseFloat(nftPrice || attachedNft.price || '1.5'),
+              name: activeNetwork === 'testnet11' ? 'TXCH' : 'XCH'
+            },
+            fee: 0.00005,
+            useBech32m: true,
+            network: activeNetwork || 'testnet11'
+          });
+        } catch (e) {
+          console.warn('Could not generate raw offer:', e);
+        }
+      }
+
+      const attachedNftPayload = attachedNft ? {
+        ...attachedNft,
+        forSale: Boolean(nftForSale),
+        isForSale: Boolean(nftForSale),
+        price: nftForSale ? (nftPrice || attachedNft.price || '1.5') : (attachedNft.price || '1.5'),
+        maker: address,
+        makerName: authorDisplayName,
+        seller: address,
+        rawOffer: rawOfferPayload,
+        isSold: false
+      } : null;
+
       const newBoson = {
         id: `boson_${nowTs}`,
         author: address,
         authorName: authorDisplayName,
         content: textToSubmit,
         image: attachedImage || null,
-        nft: attachedNft || null,
+        nft: attachedNftPayload,
         timestamp: 'Just now',
         createdAt: nowIso,
         createdAtTimestamp: nowTs,
@@ -403,10 +473,14 @@ export default function BosonFeed({ initialSlug = '' }) {
       if (typeof addBosonToDataStore === 'function') {
         addBosonToDataStore(newBoson);
       }
+      if (attachedNftPayload && attachedNftPayload.forSale && typeof addNftOfferToDataStore === 'function') {
+        addNftOfferToDataStore(attachedNftPayload);
+      }
       setBosons(prev => [newBoson, ...prev]);
       setNewBosonText('');
       setAttachedImage(null);
       setAttachedNft(null);
+      setNftForSale(false);
       setIsEmitting(false);
       if (hasQuarkyMention) {
         setActiveReplyId(newBoson.id);
@@ -856,16 +930,50 @@ export default function BosonFeed({ initialSlug = '' }) {
               )}
 
               {attachedNft && (
-                <div className="relative flex items-center gap-2 p-2 rounded-xl bg-violet-950/60 border border-violet-500/40 text-xs font-mono text-violet-200">
-                  <Tag className="w-4 h-4 text-pink-400" />
-                  <div>
-                    <div className="font-bold text-white text-[11px] truncate max-w-[160px]">{attachedNft.title || attachedNft.name || 'Chia NFT'}</div>
-                    <div className="text-[9px] text-cyan-300 font-mono">NFT Attached</div>
+                <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl bg-violet-950/60 border border-violet-500/40 text-xs font-mono text-violet-200">
+                  <div className="flex items-center gap-2">
+                    <Tag className="w-4 h-4 text-pink-400" />
+                    <div>
+                      <div className="font-bold text-white text-[11px] truncate max-w-[160px]">{attachedNft.title || attachedNft.name || 'Chia NFT'}</div>
+                      <div className="text-[9px] text-cyan-300 font-mono">NFT Attached</div>
+                    </div>
                   </div>
+
+                  {/* Mark for Sale Controls */}
+                  <div className="flex items-center gap-2 bg-black/50 px-2.5 py-1 rounded-lg border border-pink-500/30">
+                    <label className="flex items-center gap-1.5 cursor-pointer text-[11px] text-pink-300 font-bold select-none">
+                      <input
+                        type="checkbox"
+                        checked={nftForSale}
+                        onChange={(e) => setNftForSale(e.target.checked)}
+                        className="rounded border-pink-500/50 text-pink-500 focus:ring-pink-400 cursor-pointer"
+                      />
+                      <span>Mark for Sale</span>
+                    </label>
+                    {nftForSale && (
+                      <div className="flex items-center gap-1 ml-1">
+                        <input
+                          type="number"
+                          step="any"
+                          min="0"
+                          value={nftPrice}
+                          onChange={(e) => setNftPrice(e.target.value)}
+                          placeholder="1.5"
+                          className="w-16 bg-black/70 border border-pink-400/40 rounded px-1.5 py-0.5 text-[11px] text-white font-mono focus:outline-none focus:border-cyan-400"
+                        />
+                        <span className="text-[10px] text-cyan-300 font-bold">XCH</span>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={() => setAttachedNft(null)}
-                    className="p-1 rounded-full text-slate-400 hover:text-red-400 cursor-pointer ml-1"
+                    onClick={() => {
+                      setAttachedNft(null);
+                      setNftForSale(false);
+                    }}
+                    className="p-1 rounded-full text-slate-400 hover:text-red-400 cursor-pointer ml-auto"
+                    title="Remove attached NFT"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1145,9 +1253,21 @@ export default function BosonFeed({ initialSlug = '' }) {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="text-[10px] text-pink-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                            <Tag className="w-3 h-3" />
-                            Attached Chia NFT
+                          <div className="text-[10px] text-pink-400 font-bold uppercase tracking-wider flex items-center gap-1.5 flex-wrap">
+                            <span className="flex items-center gap-1">
+                              <Tag className="w-3 h-3" />
+                              Attached Chia NFT
+                            </span>
+                            {boson.nft.isSold ? (
+                              <span className="bg-slate-800 text-slate-400 border border-slate-700 px-2 py-0.5 rounded-full text-[9px] font-extrabold flex items-center gap-1">
+                                SOLD
+                              </span>
+                            ) : (boson.nft.forSale || boson.nft.isForSale) ? (
+                              <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full text-[9px] font-extrabold flex items-center gap-1">
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                                FOR SALE • {boson.nft.price || '1.5'} XCH
+                              </span>
+                            ) : null}
                           </div>
                           <div className="font-bold text-white text-sm truncate">{boson.nft.title || boson.nft.name || 'Quantum NFT'}</div>
                           <div className="text-[10px] text-slate-400 truncate font-mono">Launcher: {boson.nft.launcherId || '0x7a89...nft'}</div>
@@ -1493,6 +1613,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                     </div>
                     <button
                       type="button"
+                      aria-label={`Select ${nft.title || nft.name || 'NFT'}`}
                       onClick={() => handleSelectNft(nft, Boolean(editingBosonId))}
                       className="px-3 py-1.5 rounded-xl bg-pink-500 text-black font-extrabold text-xs hover:bg-pink-400 cursor-pointer shrink-0"
                     >

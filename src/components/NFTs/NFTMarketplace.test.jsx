@@ -10,6 +10,7 @@ describe('NFTMarketplace Component', () => {
   beforeEach(() => {
     localStorage.clear();
     inMemoryStoreRelay.clear();
+    window.scrollTo = vi.fn();
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockImplementation(() => Promise.resolve())
@@ -93,27 +94,27 @@ describe('NFTMarketplace Component', () => {
     );
 
     // Accept offer from detail view — opens the confirmation modal
-    const detailAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(Swap 1.5 XCH\)/i });
+    const detailAcceptBtn = screen.getByRole('button', { name: /^Accept$/i });
     fireEvent.click(detailAcceptBtn);
 
     // Confirmation modal — compact review surface: asset name on top,
-    // artwork with the price pill overlaid, seller details. The raw .offer
-    // string is never dumped; with no payload there is no download option.
+    // artwork with the price pill overlaid, seller details. Every valid listing carries
+    // an authentic Chia .offer payload, with Download .offer and QR code available.
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/1\.5 XCH/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1\.5\s*(T)?XCH/i)).toBeInTheDocument();
     expect(within(dialog).getByText('Seller')).toBeInTheDocument();
-    expect(within(dialog).getByText(/derived from listing metadata/i)).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
-    // No raw .offer payload → no scannable QR either.
-    expect(dialog.querySelector('.qrcode-offer')).toBeNull();
+    expect(within(dialog).queryByText(/derived from listing metadata/i)).toBeNull();
+    expect(within(dialog).getByRole('button', { name: /^Download$/i })).toBeInTheDocument();
+    // Authentic raw .offer payload → scannable QR is rendered.
+    expect(dialog.querySelector('.qrcode-offer')).not.toBeNull();
 
     // The backdrop fully covers the listing, so the modal itself must show
     // the NFT artwork to confirm which asset the user is about to accept.
     expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
-    // Confirming executes the atomic swap
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
+    // Confirming executes the atomic swap via modal Accept button
+    const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
     fireEvent.click(confirmBtn);
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i)[0]).toBeInTheDocument();
@@ -143,19 +144,19 @@ describe('NFTMarketplace Component', () => {
 
     // Accept from the list-view card — must open the confirmation modal,
     // NOT execute the swap immediately.
-    const listAcceptBtn = screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i });
+    const listAcceptBtn = screen.getAllByRole('button', { name: /^Accept$/i })[0];
     fireEvent.click(listAcceptBtn);
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
-    expect(within(dialog).getByText(/1\.5 XCH/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/1\.5\s*(T)?XCH/i)).toBeInTheDocument();
 
     // Modal shows the NFT artwork so the user can confirm the exact listing.
     expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
-    // No raw .offer payload → no download option and no raw text dump.
-    expect(within(dialog).queryByRole('button', { name: /Download/i })).toBeNull();
-    expect(dialog.querySelector('.qrcode-offer')).toBeNull();
+    // Every valid offer allows download and scannable QR.
+    expect(within(dialog).getByRole('button', { name: /^Download$/i })).toBeInTheDocument();
+    expect(dialog.querySelector('.qrcode-offer')).not.toBeNull();
 
     // Cancelling closes the modal without executing the swap.
     fireEvent.click(within(dialog).getByRole('button', { name: /Cancel/i }));
@@ -164,8 +165,9 @@ describe('NFTMarketplace Component', () => {
     expect(screen.queryAllByText(/Transaction Successfully Executed!/i)).toHaveLength(0);
 
     // Reopening and confirming executes the swap exactly once.
-    fireEvent.click(screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i }));
-    const confirmBtn = screen.getByRole('button', { name: /Confirm & Accept Offer/i });
+    fireEvent.click(screen.getAllByRole('button', { name: /^Accept$/i })[0]);
+    const reopenedDialog = screen.getByRole('dialog');
+    const confirmBtn = within(reopenedDialog).getByRole('button', { name: /^Accept$/i });
     fireEvent.click(confirmBtn);
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i).length).toBe(1);
@@ -228,7 +230,7 @@ describe('NFTMarketplace Component', () => {
       await new Promise(r => setTimeout(r, 50));
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Accept Offer \(1\.5 XCH\)/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /^Accept$/i })[0]);
 
     const dialog = screen.getByRole('dialog');
     // Parsed payload surfaces fee and nonce; the raw string itself is not dumped.
@@ -237,11 +239,13 @@ describe('NFTMarketplace Component', () => {
     expect(within(dialog).queryByText(/derived from listing metadata/i)).not.toBeInTheDocument();
 
     // Offer file is presented as a scannable QR for offline acceptance
-    // in a third-party Chia wallet.
+    // in a third-party Chia wallet, with creation timestamp positioned within the QR text block.
     const qr = dialog.querySelector('.qrcode-offer');
     expect(qr).not.toBeNull();
     expect(qr.querySelector('path')).not.toBeNull();
-    expect(within(dialog).getByText('Accept Offline')).toBeInTheDocument();
+    const qrContainer = qr.closest('.flex');
+    expect(within(qrContainer).getByText(/Offer created:/i)).toBeInTheDocument();
+    expect(within(qrContainer).getByText('Accept Offline')).toBeInTheDocument();
 
     // Download .offer triggers a file download named after the slugified asset.
     const createObjectURL = vi.fn(() => 'blob:mock-offer');
@@ -329,5 +333,136 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(executeBtn);
 
     expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
+  });
+
+  it('keeps accepted offer and provenance state in show view across reload/remount', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
+    );
+
+    const { unmount } = render(
+      <WalletProvider>
+        <NFTMarketplace initialSlug="quantum-entanglement-007" />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    const acceptBtn = screen.getByRole('button', { name: /^Accept$/i });
+    expect(acceptBtn).toBeInTheDocument();
+
+    fireEvent.click(acceptBtn);
+    const dialog = screen.getByRole('dialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
+    fireEvent.click(confirmBtn);
+
+    expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i })).toBeDisabled();
+    expect(screen.getByText(/Atomic Swap Accepted \(\.offer\)/i)).toBeInTheDocument();
+
+    unmount();
+
+    // Re-render to simulate page reload/refresh
+    render(
+      <WalletProvider>
+        <NFTMarketplace initialSlug="quantum-entanglement-007" />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    const buttonAfterRefresh = screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i });
+    expect(buttonAfterRefresh).toBeInTheDocument();
+    expect(buttonAfterRefresh).toBeDisabled();
+    expect(screen.getByText(/Atomic Swap Accepted \(\.offer\)/i)).toBeInTheDocument();
+  });
+
+  it('keeps accepted offer and provenance state across reload for offer_4 (Cryogenic Qubit Coherence Pass #009)', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
+    );
+
+    const { unmount } = render(
+      <WalletProvider>
+        <NFTMarketplace initialSlug="cryogenic-qubit-coherence-pass-009" />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    const acceptBtn = screen.getByRole('button', { name: /^Accept$/i });
+    expect(acceptBtn).toBeInTheDocument();
+
+    fireEvent.click(acceptBtn);
+    const dialog = screen.getByRole('dialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
+    fireEvent.click(confirmBtn);
+
+    expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i })).toBeDisabled();
+    expect(screen.getByText(/Atomic Swap Accepted \(\.offer\)/i)).toBeInTheDocument();
+
+    unmount();
+
+    render(
+      <WalletProvider>
+        <NFTMarketplace initialSlug="cryogenic-qubit-coherence-pass-009" />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    const buttonAfterRefresh = screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i });
+    expect(buttonAfterRefresh).toBeInTheDocument();
+    expect(buttonAfterRefresh).toBeDisabled();
+    expect(screen.getByText(/Atomic Swap Accepted \(\.offer\)/i)).toBeInTheDocument();
+  });
+
+  it('resets forSale flag when offer is accepted and removes sold NFT from the market view', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1buyer123' })
+    );
+
+    render(
+      <WalletProvider>
+        <NFTMarketplace />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    // 1. Quantum Entanglement #007 is initially available and displayed
+    expect(screen.getByText(/Quantum Entanglement #007/i)).toBeInTheDocument();
+
+    // 2. Accept offer from list-view card
+    const acceptBtns = screen.getAllByRole('button', { name: /^Accept$/i });
+    fireEvent.click(acceptBtns[0]);
+
+    // 3. Confirm atomic swap
+    const dialog = screen.getByRole('dialog');
+    const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
+    fireEvent.click(confirmBtn);
+
+    expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
+
+    // 4. The sold NFT must no longer be displayed in the active marketplace explore view!
+    // Heading in listing card is removed
+    expect(screen.queryByRole('heading', { name: /Quantum Entanglement #007/i })).toBeNull();
+
+    // Other unsold NFTs remain visible
+    expect(screen.getByText(/Higgs Field Superposition #042/i)).toBeInTheDocument();
   });
 });

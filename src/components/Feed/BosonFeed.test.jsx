@@ -457,5 +457,68 @@ describe('BosonFeed Component', () => {
     // Verifies 18+ badge includes the 🔞 icon
     expect(screen.getAllByText('🔞').length).toBeGreaterThan(0);
   });
+
+  it('emits boson with attached NFT marked for sale and updates to SOLD when higgs:nft-sold fires', async () => {
+    localStorage.setItem(
+      'higgs_dapp_wallet',
+      JSON.stringify({ isConnected: true, address: 'xch1seller123' })
+    );
+
+    render(
+      <WalletProvider>
+        <BosonFeed />
+      </WalletProvider>
+    );
+
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    // 1. Open NFT picker
+    const attachNftBtn = screen.getByRole('button', { name: /Attach NFT/i });
+    fireEvent.click(attachNftBtn);
+
+    // 2. Select an NFT from wallet
+    const selectBtns = screen.getAllByRole('button', { name: /Select/i });
+    expect(selectBtns.length).toBeGreaterThan(0);
+    fireEvent.click(selectBtns[0]);
+
+    // 3. Toggle "Mark for Sale" checkbox
+    const markForSaleCheckbox = screen.getByRole('checkbox', { name: /Mark for Sale/i });
+    expect(markForSaleCheckbox).toBeInTheDocument();
+    fireEvent.click(markForSaleCheckbox);
+    expect(markForSaleCheckbox).toBeChecked();
+
+    // 4. Fill text and emit boson
+    const textarea = screen.getByPlaceholderText(/What's happening in your quantum node\?/i);
+    fireEvent.change(textarea, { target: { value: 'Listing Quantum Entanglement NFT for research funding!' } });
+
+    const emitBtn = screen.getByRole('button', { name: /Emit Boson/i });
+    await act(async () => {
+      fireEvent.click(emitBtn);
+      await new Promise(r => setTimeout(r, 100));
+    });
+
+    // 5. Verify emitted boson renders "FOR SALE • 1.5 XCH"
+    expect(screen.getByText(/Listing Quantum Entanglement NFT for research funding!/i)).toBeInTheDocument();
+    expect(screen.getByText(/FOR SALE • 1\.5 XCH/i)).toBeInTheDocument();
+
+    // 6. Simulate atomic swap completion event
+    act(() => {
+      window.dispatchEvent(new CustomEvent('higgs:nft-sold', {
+        detail: {
+          id: 'offer_1',
+          title: 'Quantum Entanglement #007',
+          owner: 'xch1buyer456',
+          isSold: true,
+          forSale: false
+        }
+      }));
+    });
+
+    // 7. Verify badge is updated to SOLD
+    expect(screen.queryByText(/FOR SALE • 1\.5 XCH/i)).toBeNull();
+    expect(screen.getByText(/^SOLD$/i)).toBeInTheDocument();
+  });
 });
 

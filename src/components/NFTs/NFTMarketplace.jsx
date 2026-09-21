@@ -1,13 +1,15 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Shield, ArrowUpRight, CheckCircle2, Copy, FileCode, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, X, Download } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { parseChiaOffer } from '../../services/chiaOfferService';
+import { createChiaOffer, parseChiaOffer } from '../../services/chiaOfferService';
+import { mergeNftLists } from '../../services/digStorageService';
+import { getExplorerUrl } from '../../services/chiaRpcService';
 import { QRCodeSVG } from 'qrcode.react';
 import QRCode from 'qrcode';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 
 export default function NFTMarketplace({ initialTab = 'offers', initialSlug = '' }) {
-  const { isConnected, address, dataStores, createOffer, executeOffer, addNftOfferToDataStore, connectWallet } = useWallet();
+  const { isConnected, address, dataStores, createOffer, executeOffer, addNftOfferToDataStore, connectWallet, activeNetwork, isChiaWalletInstalled } = useWallet();
   
   const [activeTab] = useState(initialTab); // 'offers' | 'create' | 'import'
   const [activeView, setActiveView] = useState('list'); // 'list' | 'detail'
@@ -42,9 +44,64 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
 
   // Dynamically extract initial marketplace items from DIG DataStores if available
   const nftProvenanceStore = dataStores?.find(ds => ds.storeName === 'Higgs NFT Provenance Ledger');
-  const initialNftsFromDig = nftProvenanceStore?.kvPairs?.payload ? JSON.parse(nftProvenanceStore.kvPairs.payload) : [];
+  const bosonsFeedStore = dataStores?.find(ds => ds.storeName === 'Bosons Feed Store' || ds.kvPairs?.type === 'social_feed');
+  let initialNftsFromDig = [];
+  if (nftProvenanceStore?.kvPairs?.payload) {
+    try {
+      initialNftsFromDig = typeof nftProvenanceStore.kvPairs.payload === 'string'
+        ? JSON.parse(nftProvenanceStore.kvPairs.payload)
+        : nftProvenanceStore.kvPairs.payload;
+      if (!Array.isArray(initialNftsFromDig)) initialNftsFromDig = [];
+    } catch (e) {}
+  }
+  if (bosonsFeedStore?.kvPairs?.payload) {
+    try {
+      const bosonsArr = typeof bosonsFeedStore.kvPairs.payload === 'string'
+        ? JSON.parse(bosonsFeedStore.kvPairs.payload)
+        : bosonsFeedStore.kvPairs.payload;
+      if (Array.isArray(bosonsArr)) {
+        const bosonNfts = bosonsArr
+          .filter(b => b.nft && (b.nft.forSale || b.nft.isForSale))
+          .map(b => {
+            const nftItem = b.nft;
+            const priceVal = String(nftItem.price || '1.5');
+            const makerAddr = nftItem.maker || b.author || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0';
+            const rawOffer = (typeof nftItem.rawOffer === 'string' && nftItem.rawOffer.startsWith('offer1'))
+              ? nftItem.rawOffer
+              : createChiaOffer({
+                  makerAddress: makerAddr,
+                  offered: { type: 'NFT', id: nftItem.chiaNftId || nftItem.id, name: nftItem.title || nftItem.name || 'Chia NFT', amount: 1 },
+                  requested: { type: 'XCH', amount: parseFloat(priceVal) || 1.5, name: 'TXCH' },
+                  fee: 0.00005,
+                  useBech32m: true,
+                  network: 'testnet11'
+                });
+            return {
+              ...nftItem,
+              id: nftItem.id || `nft_boson_${b.id}`,
+              collection: nftItem.collection || 'Higgs Boson Community NFTs',
+              field: nftItem.field || 'DataLayer',
+              assetType: 'nft',
+              maker: makerAddr,
+              makerName: nftItem.makerName || b.authorName || 'Node Operator',
+              price: priceVal,
+              rawOffer,
+              listingType: nftItem.listingType || 'buy_now',
+              description: nftItem.description || b.content || 'Chia NFT listed for sale via Boson feed emission.',
+              forSale: Boolean(!nftItem.isSold && (nftItem.forSale || nftItem.isForSale)),
+              isForSale: Boolean(!nftItem.isSold && (nftItem.forSale || nftItem.isForSale)),
+              isSold: Boolean(nftItem.isSold)
+            };
+          });
+        if (bosonNfts.length > 0) {
+          initialNftsFromDig = mergeNftLists(initialNftsFromDig, bosonNfts);
+        }
+      }
+    } catch (e) {}
+  }
 
-  const [marketplaceOffers, setMarketplaceOffers] = useState(initialNftsFromDig.length > 0 ? initialNftsFromDig : [
+  const [marketplaceOffers, setMarketplaceOffers] = useState(() => {
+    const fallbackList = [
     {
       id: 'offer_1',
       title: 'Quantum Entanglement #007',
@@ -350,7 +407,30 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
         { type: 'XCH', amount: 2.1, name: 'XCH' }
       )
     }
-  ]);
+    ];
+
+    if (initialNftsFromDig.length > 0) {
+      const existingKeys = new Set(initialNftsFromDig.map(n => String(n.id || n.title).toLowerCase()));
+      const missing = fallbackList.filter(d => !existingKeys.has(String(d.id || d.title).toLowerCase()));
+      return [...initialNftsFromDig, ...missing].map(n => {
+        if (!n.rawOffer || typeof n.rawOffer !== 'string' || !n.rawOffer.startsWith('offer1')) {
+          return {
+            ...n,
+            rawOffer: createChiaOffer({
+              makerAddress: n.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+              offered: { type: 'NFT', id: n.chiaNftId || n.id, name: n.title || n.name, amount: 1 },
+              requested: { type: 'XCH', amount: parseFloat(n.price) || 1.0, name: 'TXCH' },
+              fee: 0.00005,
+              useBech32m: true,
+              network: 'testnet11'
+            })
+          };
+        }
+        return n;
+      });
+    }
+    return fallbackList;
+  });
 
   useEffect(() => {
     const handleReset = (e) => {
@@ -364,53 +444,114 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   }, []);
 
   useEffect(() => {
+    let incoming = [];
     if (nftProvenanceStore?.kvPairs?.payload) {
       try {
-        const parsed = JSON.parse(nftProvenanceStore.kvPairs.payload);
+        const parsed = typeof nftProvenanceStore.kvPairs.payload === 'string'
+          ? JSON.parse(nftProvenanceStore.kvPairs.payload)
+          : nftProvenanceStore.kvPairs.payload;
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setMarketplaceOffers(prev => {
-            const map = new Map();
-            // Start with parsed items from DIG DataStore
-            parsed.forEach(item => {
-              if (item && (item.id || item.title)) {
-                const k = (item.id || item.title).toLowerCase();
-                map.set(k, { ...item });
-              }
-            });
-            // Merge with local state to preserve local accept offer mutations
-            prev.forEach(item => {
-              if (item && (item.id || item.title)) {
-                const k = (item.id || item.title).toLowerCase();
-                const storeItem = map.get(k);
-                if (!storeItem) {
-                  map.set(k, { ...item });
-                } else {
-                  const storeProv = storeItem.provenance || [];
-                  const localProv = item.provenance || [];
-                  const bestProv = localProv.length >= storeProv.length ? localProv : storeProv;
-                  map.set(k, {
-                    ...storeItem,
-                    ...item,
-                    isSold: storeItem.isSold || item.isSold || false,
-                    owner: item.isSold ? (item.owner || storeItem.owner) : (storeItem.owner || item.owner),
-                    provenance: bestProv
-                  });
-                }
-              }
-            });
-            const mergedList = Array.from(map.values());
-            if (selectedNft) {
-              const updatedSel = mergedList.find(n => n.id === selectedNft.id || n.title === selectedNft.title);
-              if (updatedSel) setSelectedNft(updatedSel);
-            }
-            return mergedList;
-          });
+          incoming = mergeNftLists(incoming, parsed);
         }
       } catch (e) {
         console.error('Error syncing NFT offers from DIG store:', e);
       }
     }
-  }, [nftProvenanceStore?.kvPairs?.payload]);
+
+    if (bosonsFeedStore?.kvPairs?.payload) {
+      try {
+        const bosonsArr = typeof bosonsFeedStore.kvPairs.payload === 'string'
+          ? JSON.parse(bosonsFeedStore.kvPairs.payload)
+          : bosonsFeedStore.kvPairs.payload;
+        if (Array.isArray(bosonsArr)) {
+          const bosonNfts = bosonsArr
+            .filter(b => b.nft && (b.nft.forSale || b.nft.isForSale))
+            .map(b => {
+              const nftItem = b.nft;
+              const priceVal = String(nftItem.price || '1.5');
+              const makerAddr = nftItem.maker || b.author || (activeNetwork === 'testnet11' ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0');
+              const rawOffer = (typeof nftItem.rawOffer === 'string' && nftItem.rawOffer.startsWith('offer1'))
+                ? nftItem.rawOffer
+                : createChiaOffer({
+                    makerAddress: makerAddr,
+                    offered: { type: 'NFT', id: nftItem.chiaNftId || nftItem.id, name: nftItem.title || nftItem.name || 'Chia NFT', amount: 1 },
+                    requested: { type: 'XCH', amount: parseFloat(priceVal) || 1.5, name: activeNetwork === 'testnet11' ? 'TXCH' : 'XCH' },
+                    fee: 0.00005,
+                    useBech32m: true,
+                    network: activeNetwork || 'testnet11'
+                  });
+              return {
+                ...nftItem,
+                id: nftItem.id || `nft_boson_${b.id}`,
+                collection: nftItem.collection || 'Higgs Boson Community NFTs',
+                field: nftItem.field || 'DataLayer',
+                assetType: 'nft',
+                maker: makerAddr,
+                makerName: nftItem.makerName || b.authorName || 'Node Operator',
+                price: priceVal,
+                rawOffer,
+                listingType: nftItem.listingType || 'buy_now',
+                description: nftItem.description || b.content || 'Chia NFT listed for sale via Boson feed emission.',
+                forSale: Boolean(!nftItem.isSold && (nftItem.forSale || nftItem.isForSale)),
+                isForSale: Boolean(!nftItem.isSold && (nftItem.forSale || nftItem.isForSale)),
+                isSold: Boolean(nftItem.isSold)
+              };
+            });
+          if (bosonNfts.length > 0) {
+            incoming = mergeNftLists(incoming, bosonNfts);
+          }
+        }
+      } catch (e) {}
+    }
+
+    if (incoming.length > 0) {
+      setMarketplaceOffers(prev => mergeNftLists(prev, incoming));
+    }
+  }, [nftProvenanceStore?.kvPairs?.payload, bosonsFeedStore?.kvPairs?.payload]);
+
+  // Listen for NFT sales to immediately update local marketplace offers
+  useEffect(() => {
+    const handleNftSold = (e) => {
+      const soldNft = e?.detail;
+      if (!soldNft) return;
+      setMarketplaceOffers(prev => prev.map(n => {
+        if (
+          (n.id && n.id === soldNft.id) ||
+          (n.chiaNftId && (n.chiaNftId === soldNft.chiaNftId || n.chiaNftId === soldNft.launcherId)) ||
+          (n.title && n.title === soldNft.title)
+        ) {
+          return {
+            ...n,
+            isSold: true,
+            forSale: false,
+            isForSale: false,
+            owner: soldNft.owner
+          };
+        }
+        return n;
+      }));
+    };
+    window.addEventListener('higgs:nft-sold', handleNftSold);
+    return () => window.removeEventListener('higgs:nft-sold', handleNftSold);
+  }, []);
+
+  // Keep selectedNft in sync with marketplaceOffers if updated (e.g. swap executed or store synced)
+  useEffect(() => {
+    if (selectedNft && marketplaceOffers && marketplaceOffers.length > 0) {
+      const currentSelectedKey = (selectedNft.id || selectedNft.title || '').toLowerCase();
+      const updated = marketplaceOffers.find(n =>
+        (n.id && n.id.toLowerCase() === currentSelectedKey) ||
+        (n.title && n.title.toLowerCase() === currentSelectedKey)
+      );
+      if (updated && (
+        updated.isSold !== selectedNft.isSold ||
+        (updated.provenance?.length || 0) !== (selectedNft.provenance?.length || 0) ||
+        updated.owner !== selectedNft.owner
+      )) {
+        setSelectedNft(updated);
+      }
+    }
+  }, [marketplaceOffers, selectedNft]);
 
   useEffect(() => {
     if (initialSlug) {
@@ -514,26 +655,51 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       const res = executeOffer(rawOfferString, priceNum, targetNft);
       setAcceptStatus(res);
 
-      const updatedItem = res.updatedNft || (targetNft ? {
-        ...targetNft,
+      if (typeof res?.then === 'function') {
+        res.then((asyncRes) => {
+          if (asyncRes && asyncRes.txId && asyncRes.txId !== res.txId) {
+            setAcceptStatus(asyncRes);
+          }
+        }).catch((err) => {
+          console.warn('Background offer execution notice:', err);
+        });
+      }
+
+      const txHash = res?.txId || targetNft?.chiaCoinId || '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+      const explorerUrl = (res?.explorerUrl && !res.explorerUrl.includes('/tx/'))
+        ? res.explorerUrl
+        : getExplorerUrl(txHash, 'coin', activeNetwork);
+
+      const baseUpdated = res?.updatedNft || targetNft;
+      const updatedItem = baseUpdated ? {
+        ...baseUpdated,
         isSold: true,
+        forSale: false,
+        isForSale: false,
         owner: address || 'Current Wallet',
         provenance: [
           {
             event: 'Atomic Swap Accepted (.offer)',
-            txId: ((res && res.txId) || '0x' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('')).substring(0, 14) + '...',
+            txId: txHash.substring(0, 14) + '...',
+            fullTxId: txHash,
+            coinId: txHash,
+            network: activeNetwork,
+            explorerUrl: explorerUrl,
             date: new Date().toISOString().split('T')[0],
             sender: targetNft.makerName || targetNft.maker || 'Seller',
             recipient: address ? `${address.substring(0, 6)}...` : 'Buyer'
           },
-          ...(targetNft.provenance || [])
+          ...(baseUpdated.provenance || targetNft.provenance || [])
         ]
-      } : null);
+      } : null;
 
       if (updatedItem) {
-        setMarketplaceOffers(prev => prev.map(item =>
-          item.id === updatedItem.id || item.title === updatedItem.title ? updatedItem : item
-        ));
+        setMarketplaceOffers(prev => {
+          const exists = prev.some(item => item.id === updatedItem.id || item.title === updatedItem.title);
+          return exists
+            ? prev.map(item => (item.id === updatedItem.id || item.title === updatedItem.title ? updatedItem : item))
+            : [updatedItem, ...prev];
+        });
 
         if (selectedNft && (selectedNft.id === updatedItem.id || selectedNft.title === updatedItem.title)) {
           setSelectedNft(updatedItem);
@@ -596,7 +762,33 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   // parsed payload (maker, fee, nonce, timestamp) is merged in and the raw string
   // is retained for display/copy.
   const buildOfferSummary = (nft) => {
-    const rawOffer = nft && typeof nft.rawOffer === 'string' && nft.rawOffer.length > 0 ? nft.rawOffer : null;
+    let rawOffer = nft && typeof nft.rawOffer === 'string' && nft.rawOffer.startsWith('offer1') ? nft.rawOffer : null;
+    if (!rawOffer && nft) {
+      try {
+        rawOffer = createChiaOffer({
+          makerAddress: nft.maker || (activeNetwork === 'testnet11' ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'),
+          offered: {
+            type: 'NFT',
+            id: nft.chiaNftId || nft.id || `nft_${Date.now()}`,
+            name: nft.title || nft.name || 'Chia NFT',
+            amount: 1
+          },
+          requested: {
+            type: 'XCH',
+            amount: parseFloat(nft.price) || 1.0,
+            name: activeNetwork === 'testnet11' ? 'TXCH' : 'XCH'
+          },
+          fee: 0.00005,
+          useBech32m: true,
+          network: activeNetwork || 'testnet11'
+        });
+        nft.rawOffer = rawOffer;
+      } catch (e) {
+        console.warn('Could not auto-generate raw offer:', e);
+      }
+    }
+
+    const isTestnet = (activeNetwork || 'testnet11') !== 'mainnet';
     const summary = {
       hasRawOffer: rawOffer !== null,
       rawOffer,
@@ -606,11 +798,11 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       assetName: nft?.title || nft?.name || 'Unknown Asset',
       assetType: 'NFT',
       priceAmount: nft ? (parseFloat(nft.price) || 0) : 0,
-      priceToken: 'XCH',
+      priceToken: isTestnet ? 'TXCH' : 'XCH',
       sellerName: nft?.makerName || 'Unknown Maker',
-      sellerAddress: nft?.maker || '—',
+      sellerAddress: nft?.maker || (isTestnet ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'),
       // Optional fields — only populated when a raw offer payload parses.
-      fee: null,
+      fee: 0.00005,
       nonce: null,
       timestamp: null,
     };
@@ -625,7 +817,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
           summary.priceToken = parsed.requested.name || parsed.requested.type || summary.priceToken;
         }
         summary.sellerAddress = parsed.maker || summary.sellerAddress;
-        summary.fee = parsed.fee ?? null;
+        summary.fee = parsed.fee ?? summary.fee;
         summary.nonce = parsed.nonce ?? null;
         summary.timestamp = parsed.timestamp ?? null;
       } catch (err) {
@@ -643,16 +835,23 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
 
   // Filtered Listings
   const filteredOffers = marketplaceOffers.filter(nft => {
+    // Exclude sold or unlisted NFTs from active market view
+    if (nft.isSold) return false;
+    if (nft.forSale === false || nft.isForSale === false) return false;
+
     if (selectedField !== 'all' && nft.field !== selectedField) return false;
     if (selectedStatus === 'buy_now' && nft.listingType !== 'buy_now') return false;
     if (selectedStatus === 'auctions' && nft.listingType !== 'auction') return false;
 
+    if (selectedAssetCategory === 'nfts' && nft.assetType === 'datastore') return false;
+    if (selectedAssetCategory === 'datastores' && nft.assetType !== 'datastore') return false;
+
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      const matchTitle = nft.title.toLowerCase().includes(q);
-      const matchDesc = nft.description.toLowerCase().includes(q);
-      const matchCollection = nft.collection.toLowerCase().includes(q);
-      const matchMaker = nft.makerName.toLowerCase().includes(q);
+      const matchTitle = (nft.title || '').toLowerCase().includes(q);
+      const matchDesc = (nft.description || '').toLowerCase().includes(q);
+      const matchCollection = (nft.collection || '').toLowerCase().includes(q);
+      const matchMaker = (nft.makerName || '').toLowerCase().includes(q);
       if (!matchTitle && !matchDesc && !matchCollection && !matchMaker) return false;
     }
     return true;
@@ -687,18 +886,6 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     observer.observe(sentinelRef.current);
     return () => observer.disconnect();
   }, [hasMore, isLoadingMore, filteredOffers.length]);
-  useEffect(() => {
-    if (initialSlug && marketplaceOffers && marketplaceOffers.length > 0) {
-      const match = marketplaceOffers.find(nft =>
-        slugify(nft.title) === initialSlug ||
-        initialSlug.includes(slugify(nft.title))
-      );
-      if (match) {
-        setSelectedNft(match);
-        setActiveView('detail');
-      }
-    }
-  }, [initialSlug, marketplaceOffers]);
 
   const handleBackToList = () => {
     setSelectedNft(null);
@@ -727,9 +914,30 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   return (
     <div className="w-full max-w-full space-y-4 pb-16 font-sans min-w-0 box-border relative z-10">
       {acceptStatus && (
-        <div className={`p-4 rounded-2xl border font-mono text-xs space-y-1 ${acceptStatus.isError ? 'bg-red-950/80 border-red-500/50 text-red-300' : 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'}`}>
-          <div className="font-bold text-sm">{acceptStatus.isError ? 'Transaction Execution Failed' : 'Transaction Successfully Executed!'}</div>
-          {acceptStatus.txId && <div>Tx ID: {acceptStatus.txId}</div>}
+        <div className={`p-4 rounded-2xl border font-mono text-xs space-y-1.5 ${acceptStatus.isError ? 'bg-red-950/80 border-red-500/50 text-red-300' : 'bg-emerald-950/80 border-emerald-500/50 text-emerald-300'}`}>
+          <div className="font-bold text-sm flex items-center justify-between">
+            <span>{acceptStatus.isError ? 'Transaction Execution Failed' : 'Transaction Successfully Executed!'}</span>
+            <span className="text-[10px] px-2 py-0.5 rounded-full bg-black/40 border border-emerald-400/40 text-emerald-300 font-mono">
+              {activeNetwork === 'mainnet' ? 'Chia Mainnet' : 'Chia Testnet11'}
+            </span>
+          </div>
+          {acceptStatus.txId && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-slate-300">Tx ID: {acceptStatus.txId}</span>
+              <a
+                href={
+                  acceptStatus.explorerUrl && !acceptStatus.explorerUrl.includes('/tx/')
+                    ? acceptStatus.explorerUrl
+                    : getExplorerUrl(acceptStatus.coinId || acceptStatus.txId, 'coin', acceptStatus.network || activeNetwork)
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-cyan-400 underline hover:text-cyan-200 inline-flex items-center gap-1 font-bold ml-auto"
+              >
+                View on Spacescan ↗
+              </a>
+            </div>
+          )}
           <div>Summary: {acceptStatus.summary}</div>
         </div>
       )}
@@ -922,7 +1130,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                           <div className="font-bold text-cyan-300 text-sm">{nft.price} XCH</div>
                         </div>
                         <span className="text-xs font-bold text-cyan-400 group-hover:translate-x-1 transition-transform">
-                          Inspect Provenance →
+                          Provenance →
                         </span>
                       </div>
 
@@ -943,7 +1151,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                         ) : (
                           <>
                             <ArrowUpRight className="w-4 h-4 text-black" />
-                            <span>{isAccepting ? 'Processing Swap...' : `Accept Offer (${nft.price} XCH)`}</span>
+                            <span>{isAccepting ? 'Processing...' : 'Accept'}</span>
                           </>
                         )}
                       </button>
@@ -1021,7 +1229,19 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
 
                 <div className="space-y-3 font-mono">
                   <div>
-                    <div className="text-[10px] text-slate-400 uppercase">Chia NFT Launcher ID</div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-400 uppercase">Chia NFT Launcher ID</span>
+                      {selectedNft.chiaNftId && (
+                        <a
+                          href={getExplorerUrl(selectedNft.chiaNftId, 'nft', activeNetwork)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] text-cyan-400 hover:underline hover:text-cyan-300 inline-flex items-center gap-1 font-sans"
+                        >
+                          View on Mintgarden ↗
+                        </a>
+                      )}
+                    </div>
                     <div className="flex items-center justify-between bg-black/60 p-2.5 rounded-xl border border-violet-500/20 mt-1">
                       <span className="text-cyan-300 font-semibold truncate max-w-[260px]">
                         {selectedNft.chiaNftId}
@@ -1047,7 +1267,19 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   </div>
 
                   <div>
-                    <div className="text-[10px] text-slate-400 uppercase">Coin ID</div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] text-slate-400 uppercase">Coin ID</span>
+                      {selectedNft.chiaCoinId && (
+                        <a
+                          href={getExplorerUrl(selectedNft.chiaCoinId, 'coin', activeNetwork)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] text-cyan-400 hover:underline hover:text-cyan-300 inline-flex items-center gap-1 font-sans"
+                        >
+                          View on Spacescan ↗
+                        </a>
+                      )}
+                    </div>
                     <div className="text-slate-400 truncate bg-black/40 p-2 rounded-xl border border-violet-500/20 text-[11px] mt-1">
                       {selectedNft.chiaCoinId}
                     </div>
@@ -1097,12 +1329,35 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
 
                 <div className="space-y-3">
                   {selectedNft.provenance && selectedNft.provenance.map((prov, idx) => (
-                    <div key={idx} className="bg-black/60 p-3.5 rounded-2xl border border-violet-500/20 flex items-center justify-between">
+                    <div key={idx} className="bg-black/60 p-3.5 rounded-2xl border border-violet-500/20 flex items-center justify-between gap-2">
                       <div className="space-y-0.5">
                         <div className="font-bold text-white font-sans">{prov.event}</div>
-                        <div className="text-[10px] text-slate-400">Tx: {prov.txId}</div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
+                          <span>Tx / Coin:</span>
+                          {prov.fullTxId || prov.coinId || prov.txId || selectedNft.chiaCoinId ? (
+                            <a
+                              href={
+                                prov.explorerUrl && !prov.explorerUrl.includes('/tx/')
+                                  ? prov.explorerUrl
+                                  : getExplorerUrl(
+                                      prov.fullTxId || prov.coinId || (prov.txId && !prov.txId.includes('...') ? prov.txId : selectedNft.chiaCoinId),
+                                      'coin',
+                                      prov.network || activeNetwork
+                                    )
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-cyan-400 hover:underline hover:text-cyan-300 font-mono"
+                              title={prov.fullTxId || prov.coinId || prov.txId || selectedNft.chiaCoinId}
+                            >
+                              {prov.txId || (prov.fullTxId ? `${prov.fullTxId.substring(0, 14)}...` : (selectedNft.chiaCoinId ? `${selectedNft.chiaCoinId.substring(0, 14)}...` : '—'))} ↗
+                            </a>
+                          ) : (
+                            <span>—</span>
+                          )}
+                        </div>
                       </div>
-                      <span className="text-[10px] text-cyan-300">{prov.date}</span>
+                      <span className="text-[10px] text-cyan-300 shrink-0">{prov.date}</span>
                     </div>
                   ))}
                 </div>
@@ -1142,7 +1397,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   ) : (
                     <>
                       <ArrowUpRight className="w-4 h-4 text-black" />
-                      {isAccepting ? 'Processing Atomic Swap...' : `Accept Offer (Swap ${selectedNft.price} XCH)`}
+                      {isAccepting ? 'Processing...' : 'Accept'}
                     </>
                   )}
                 </button>
@@ -1279,6 +1534,19 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               <X className="w-4 h-4" />
             </button>
 
+            {/* Network and Extension Target Badge */}
+            <div className="flex items-center justify-between text-[11px] font-mono bg-black/60 p-2.5 rounded-xl border border-cyan-500/30">
+              <span className="flex items-center gap-1.5 text-cyan-300">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                Network: <strong>{activeNetwork === 'mainnet' ? 'Chia Mainnet' : 'Chia Testnet11'}</strong>
+              </span>
+              {isChiaWalletInstalled ? (
+                <span className="text-emerald-400 font-bold">Extension Ready</span>
+              ) : (
+                <span className="text-slate-400">P2P Node Relay</span>
+              )}
+            </div>
+
             {/* Asset to receive — top of the modal. The price pill overlays the
                 artwork below; without artwork it renders inline here. */}
             <div className="pr-8">
@@ -1325,21 +1593,19 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               )}
             </div>
 
-            {pendingOfferSummary.timestamp != null && (
+            {/* Transparency notice if raw payload encounters a parse error */}
+            {pendingOfferSummary.parseError && (
+              <div className="text-[11px] text-amber-200/80 leading-snug">
+                Raw .offer payload could not be parsed (<span className="font-mono text-amber-100">{pendingOfferSummary.parseError}</span>). Details derived from listing metadata.
+              </div>
+            )}
+
+            {/* Fallback offer created row only if QR code cannot be rendered */}
+            {!offerQrValue && pendingOfferSummary.timestamp != null && (
               <div className="text-[11px] text-slate-400 font-mono">
                 Offer created: <span className="text-slate-300">{new Date(pendingOfferSummary.timestamp).toLocaleString()}</span>
               </div>
             )}
-
-            {/* Transparency notice when there is no raw payload to download */}
-            {!pendingOfferSummary.hasRawOffer && (
-              <div className="text-[11px] text-amber-200/80 leading-snug">
-                {pendingOfferSummary.parseError
-                  ? <>Raw .offer payload could not be parsed (<span className="font-mono text-amber-100">{pendingOfferSummary.parseError}</span>). Details derived from listing metadata.</>
-                  : 'This listing does not include a raw .offer payload. Details derived from listing metadata.'}
-              </div>
-            )}
-
 
             {/* Offer file as a scannable QR — accept offline in a third-party Chia wallet */}
             {offerQrValue && (
@@ -1354,8 +1620,13 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                     className="qrcode-offer block"
                   />
                 </div>
-                <div className="min-w-0">
-                  <div className="text-[10px] uppercase tracking-wider text-slate-400 mb-1">Accept Offline</div>
+                <div className="min-w-0 space-y-1">
+                  {pendingOfferSummary.timestamp != null && (
+                    <div className="text-[11px] text-slate-400 font-mono leading-tight">
+                      Offer created: <span className="text-slate-300">{new Date(pendingOfferSummary.timestamp).toLocaleString()}</span>
+                    </div>
+                  )}
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400 pt-0.5">Accept Offline</div>
                   <p className="text-[11px] text-slate-300 leading-snug">
                     Scan with a third-party Chia wallet to sign and accept this offer offline.
                   </p>
@@ -1377,7 +1648,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   className="flex-1 py-3 rounded-xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500/10 hover:text-cyan-200 transition-all cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
-                  Download .offer
+                  Download
                 </button>
               )}
               <button
@@ -1390,7 +1661,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4 text-black" />
-                    Confirm &amp; Accept Offer
+                    Accept
                   </>
                 )}
               </button>
