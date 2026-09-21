@@ -4,6 +4,8 @@
  * with automated quota management, payload sanitization, and deep particle & reply reconciliation.
  */
 
+import { createChiaOffer } from './chiaOfferService.js';
+
 const LOCALSTORAGE_KEY = 'higgs_dapp_datastores';
 const IDB_NAME = 'higgs_dig_idb';
 const IDB_VERSION = 1;
@@ -430,6 +432,136 @@ export function getBosonActivityTimestamp(boson) {
 }
 
 /**
+ * Deep merges two lists of NFT offerings/provenance records, preserving atomic swap state and rich provenance
+ */
+export function mergeNftLists(baseNfts = [], incomingNfts = []) {
+  if (!Array.isArray(baseNfts)) baseNfts = [];
+  if (!Array.isArray(incomingNfts)) incomingNfts = [];
+
+  const map = new Map();
+
+  const findMatchingKey = (item) => {
+    if (!item) return null;
+    const id = item.id ? String(item.id).toLowerCase().trim() : null;
+    const title = item.title ? String(item.title).toLowerCase().trim() : null;
+    const chiaNftId = item.chiaNftId ? String(item.chiaNftId).toLowerCase().trim() : null;
+
+    for (const [key, existing] of map.entries()) {
+      if (id && existing.id && String(existing.id).toLowerCase().trim() === id) return key;
+      if (chiaNftId && existing.chiaNftId && String(existing.chiaNftId).toLowerCase().trim() === chiaNftId) return key;
+      if (title && existing.title && String(existing.title).toLowerCase().trim() === title) return key;
+    }
+
+    return id || chiaNftId || title || String(Math.random());
+  };
+
+  const mergeProvenance = (prov1 = [], prov2 = []) => {
+    const p1 = Array.isArray(prov1) ? prov1 : [];
+    const p2 = Array.isArray(prov2) ? prov2 : [];
+    const provMap = new Map();
+
+    const addProv = (record) => {
+      if (!record) return;
+      const key = (record.txId || record.fullTxId || `${record.event}_${record.date}`).toLowerCase();
+      const existing = provMap.get(key);
+      if (!existing) {
+        provMap.set(key, record);
+      } else {
+        provMap.set(key, { ...existing, ...record });
+      }
+    };
+
+    p1.forEach(addProv);
+    p2.forEach(addProv);
+
+    const merged = Array.from(provMap.values());
+    return merged.sort((a, b) => {
+      const aIsSwap = Boolean(a.event && a.event.includes('Atomic Swap Accepted'));
+      const bIsSwap = Boolean(b.event && b.event.includes('Atomic Swap Accepted'));
+      if (aIsSwap && !bIsSwap) return -1;
+      if (!aIsSwap && bIsSwap) return 1;
+      const dateA = Date.parse(a.date) || 0;
+      const dateB = Date.parse(b.date) || 0;
+      return dateB - dateA;
+    });
+  };
+
+  const processItem = (item) => {
+    if (!item) return;
+    const key = findMatchingKey(item);
+    if (!key) return;
+
+    const existing = map.get(key);
+    if (!existing) {
+      const validRawOffer = (typeof item.rawOffer === 'string' && item.rawOffer.startsWith('offer1'))
+        ? item.rawOffer
+        : createChiaOffer({
+            makerAddress: item.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+            offered: { type: 'NFT', id: item.chiaNftId || item.id, name: item.title || item.name || 'Chia NFT', amount: 1 },
+            requested: { type: 'XCH', amount: parseFloat(item.price || '1.0'), name: 'TXCH' },
+            fee: 0.00005,
+            useBech32m: true,
+            network: 'testnet11'
+          });
+      map.set(key, { ...item, rawOffer: validRawOffer });
+    } else {
+      // If incoming item is explicitly marked for sale and not sold (e.g. relisted by new owner),
+      // reset isSold to false and enable forSale.
+      const isRelisted = Boolean(
+        (item.forSale === true || item.isForSale === true) &&
+        item.isSold === false
+      );
+
+      const isSold = isRelisted ? false : Boolean(item.isSold || existing.isSold);
+      const forSale = isRelisted ? true : (item.forSale !== undefined ? item.forSale : (isSold ? false : existing.forSale));
+      const isForSale = forSale;
+
+      const chosenOwner = isRelisted
+        ? (item.owner || item.maker || existing.owner)
+        : (item.isSold && item.owner)
+        ? item.owner
+        : (existing.isSold && existing.owner)
+        ? existing.owner
+        : (item.owner || existing.owner);
+
+      const mergedProv = mergeProvenance(existing.provenance, item.provenance);
+
+      const validRawOffer = (typeof item.rawOffer === 'string' && item.rawOffer.startsWith('offer1'))
+        ? item.rawOffer
+        : ((typeof existing.rawOffer === 'string' && existing.rawOffer.startsWith('offer1'))
+            ? existing.rawOffer
+            : createChiaOffer({
+                makerAddress: item.maker || existing.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+                offered: { type: 'NFT', id: item.chiaNftId || existing.chiaNftId || item.id || existing.id, name: item.title || existing.title || 'Chia NFT', amount: 1 },
+                requested: { type: 'XCH', amount: parseFloat(item.price || existing.price || '1.0'), name: 'TXCH' },
+                fee: 0.00005,
+                useBech32m: true,
+                network: 'testnet11'
+              }));
+
+      map.set(key, {
+        ...existing,
+        ...item,
+        isSold,
+        forSale,
+        isForSale,
+        owner: chosenOwner,
+        provenance: mergedProv,
+        rawOffer: validRawOffer,
+        price: item.price || existing.price,
+        description: item.description || existing.description,
+        attributes: (item.attributes && item.attributes.length > 0) ? item.attributes : existing.attributes
+      });
+    }
+  };
+
+  baseNfts.forEach(processItem);
+  incomingNfts.forEach(processItem);
+
+  return Array.from(map.values());
+}
+
+/**
  * Deep merges two arrays of DIG DataStores, reconciling social feed payloads and metadata
  */
 export function mergeDataStores(baseStores = [], incomingStores = []) {
@@ -480,8 +612,9 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
     } else {
       let mergedPayload = inc.kvPairs?.payload || existing.kvPairs?.payload;
 
-      // Reconcile social feed arrays
+      // Reconcile social feed arrays & NFT provenance stores
       const isSocialFeed = existing.kvPairs?.type === 'social_feed' || inc.kvPairs?.type === 'social_feed' || existing.storeName === 'Bosons Feed Store' || inc.storeName === 'Bosons Feed Store';
+      const isNftStore = existing.kvPairs?.type === 'nft_provenance' || inc.kvPairs?.type === 'nft_provenance' || existing.storeName === 'Higgs NFT Provenance Ledger' || inc.storeName === 'Higgs NFT Provenance Ledger';
 
       // Collect retracted IDs across both stores
       let storeRetractedIds = [];
@@ -512,9 +645,23 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
 
         const mergedBosons = mergeBosonLists(arr1, arr2, true, storeRetractedIds);
         mergedPayload = JSON.stringify(mergedBosons);
+      } else if (isNftStore) {
+        let arr1 = [];
+        let arr2 = [];
+        try {
+          arr1 = typeof existing.kvPairs?.payload === 'string' ? JSON.parse(existing.kvPairs.payload) : (Array.isArray(existing.kvPairs?.payload) ? existing.kvPairs.payload : []);
+        } catch (e) {}
+        try {
+          arr2 = typeof inc.kvPairs?.payload === 'string' ? JSON.parse(inc.kvPairs.payload) : (Array.isArray(inc.kvPairs?.payload) ? inc.kvPairs.payload : []);
+        } catch (e) {}
+
+        const mergedNfts = mergeNftLists(arr1, arr2);
+        mergedPayload = JSON.stringify(mergedNfts);
       }
 
       const calculatedRecordsCount = (isSocialFeed && mergedPayload)
+        ? String(JSON.parse(mergedPayload).length)
+        : (isNftStore && mergedPayload)
         ? String(JSON.parse(mergedPayload).length)
         : (inc.kvPairs?.records_count || existing.kvPairs?.records_count || '0');
 

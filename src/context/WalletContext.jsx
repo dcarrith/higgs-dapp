@@ -1,11 +1,21 @@
 import { createContext, useContext, useState, useEffect } from 'react';
-import { createChiaOffer, acceptChiaOffer, createDataLayerStore } from '../services/chiaOfferService';
+import { createChiaOffer, acceptChiaOffer, createDataLayerStore, computeMerkleRoot } from '../services/chiaOfferService';
+import {
+  getActiveNetwork,
+  setActiveNetwork,
+  isChiaWalletInstalled,
+  takeOfferViaExtension,
+  takeOfferViaNode,
+  fetchBlockchainState,
+  getExplorerUrl
+} from '../services/chiaRpcService';
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay, subscribeToStreamableRelay } from '../services/digNetworkService';
 import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle, formatDisplayHandle, calculateXcHandleFee, registerXcHandle as registerXcHandleService } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
 import {
   sanitizeBoson,
   mergeBosonLists,
+  mergeNftLists,
   mergeDataStores,
   saveStoresToPersistentStorage,
   loadStoresFromLocalStorage,
@@ -751,8 +761,200 @@ const INITIAL_NFTS_SEED = [
     provenance: [
       { event: 'Minted on Chia Testnet11', txId: '0x7a8b...9c0d', date: '2026-07-28', sender: 'did:chia:astrolab' }
     ]
+  },
+  {
+    id: 'offer_4',
+    title: 'Cryogenic Qubit Coherence Pass #009',
+    collection: 'Higgs Quantum Superposition',
+    field: 'Physics',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1k8j7h6g5f4d3s2a1p0o9i8u7y6t5r4e3w2q1',
+    makerName: 'SubAtomic_X',
+    price: '0.8',
+    listingType: 'buy_now',
+    rarity: 'Rare',
+    popularityScore: 79,
+    chiaNftId: 'nft1k8j7h6g5f4d3s2a1p0o9i8u7y6t5r4e3w2q10987654321fedcba',
+    chiaCoinId: '0x5d6e11f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2',
+    royaltyPercentage: 2.5,
+    mintTimestamp: '2026-07-30',
+    description: 'Access key credential granting high-priority telemetry stream from Geneva Qubit laboratory array #09.',
+    attributes: [
+      { trait_type: 'Array ID', value: 'Qubit Array #09' },
+      { trait_type: 'Access Tier', value: 'Level 3 VIP' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x2b3c...4d5e', date: '2026-07-30', sender: 'did:chia:subatomicx' }
+    ]
+  },
+  {
+    id: 'offer_5',
+    title: 'Chialisp Curry Puzzle Artifact #088',
+    collection: 'Chialisp Smart Coins',
+    field: 'Mathematics',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1z9x8c7v6b5n4m3a2s1d0f9g8h7j6k5l4p3o2',
+    makerName: 'ChialispGuru',
+    price: '4.2',
+    listingType: 'auction',
+    rarity: 'Legendary',
+    popularityScore: 95,
+    chiaNftId: 'nft1z9x8c7v6b5n4m3a2s1d0f9g8h7j6k5l4p3o21234567890abcdef',
+    chiaCoinId: '0x8c7b22e13f4e99d8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4',
+    royaltyPercentage: 5.0,
+    mintTimestamp: '2026-08-01',
+    description: 'Formally verified Lisp-like smart coin puzzle template for automated research grant disbursement.',
+    attributes: [
+      { trait_type: 'Puzzle Tree', value: 'Curried Hash Tree' },
+      { trait_type: 'CLVM Cost', value: '1,420,000' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x8c7b...22e1', date: '2026-08-01', sender: 'did:chia:chialispguru' }
+    ]
+  },
+  {
+    id: 'offer_6',
+    title: 'DIG Mirror Node Access Voucher #142',
+    collection: 'DIG Infrastructure Pass',
+    field: 'Engineering',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2',
+    makerName: 'NodeMaster_US',
+    price: '1.2',
+    listingType: 'buy_now',
+    rarity: 'Common',
+    popularityScore: 72,
+    chiaNftId: 'nft1e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2abcdef1234567890',
+    chiaCoinId: '0x55c233b488d911a277c8d22f18f9a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6',
+    royaltyPercentage: 2.0,
+    mintTimestamp: '2026-08-02',
+    description: 'Unlimited 10 Gbps P2P mirroring bandwidth token for DIG DataLayer store #142.',
+    attributes: [
+      { trait_type: 'Bandwidth', value: '10 Gbps Dedicated' },
+      { trait_type: 'Uptime Guarantee', value: '99.99%' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x55c2...33b4', date: '2026-08-02', sender: 'did:chia:nodemaster' }
+    ]
+  },
+  {
+    id: 'offer_7',
+    title: 'Gravitational Interferometry NFT #003',
+    collection: 'Astrophysics Data Stores',
+    field: 'Astrophysics',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9',
+    makerName: 'AstroPhysic_Lab',
+    price: '2.8',
+    listingType: 'buy_now',
+    rarity: 'Rare',
+    popularityScore: 88,
+    chiaNftId: 'nft1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f99876543210fedcba',
+    chiaCoinId: '0x22c177d844e399f01a2b5c6d8f9a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a',
+    royaltyPercentage: 3.0,
+    mintTimestamp: '2026-08-02',
+    description: 'Recorded LIGO interferometry strain wave data certified on Chia DataLayer tree root.',
+    attributes: [
+      { trait_type: 'Strain Detector', value: 'LIGO Hanford' },
+      { trait_type: 'Event Code', value: 'GW260802' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x22c1...77d8', date: '2026-08-02', sender: 'did:chia:astrolab' }
+    ]
+  },
+  {
+    id: 'offer_8',
+    title: 'Confidential ZK-SNARK Verifier #001',
+    collection: 'Chialisp Smart Coins',
+    field: 'Mathematics',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+    makerName: 'Dr. Quantum',
+    price: '6.0',
+    listingType: 'auction',
+    rarity: 'Legendary',
+    popularityScore: 99,
+    chiaNftId: 'nft1zk1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+    chiaCoinId: '0x22a133b455c688d999e077f844d355c233b466c711e288f955c233b488d911a2',
+    royaltyPercentage: 5.0,
+    mintTimestamp: '2026-08-03',
+    description: 'Zero-knowledge verifier Chialisp puzzle hash artifact for confidential data publishing.',
+    attributes: [
+      { trait_type: 'ZK Circuit', value: 'Groth16 / BN254' },
+      { trait_type: 'Proof Size', value: '128 Bytes' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x22a1...33b4', date: '2026-08-03', sender: 'did:chia:drquantum' }
+    ]
+  },
+  {
+    id: 'offer_9',
+    title: 'Decentralized W3C DID Soulbound Credential',
+    collection: 'Identity Credentials',
+    field: 'Simulation',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
+    makerName: 'ChiaBuilder_99',
+    price: '0.5',
+    listingType: 'buy_now',
+    rarity: 'Common',
+    popularityScore: 65,
+    chiaNftId: 'nft1did1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+    chiaCoinId: '0x11e288f933b466c722a133b455c688d999e077f844d355c233b488d911a255c2',
+    royaltyPercentage: 1.0,
+    mintTimestamp: '2026-08-03',
+    description: 'W3C-compliant decentralized identity credential token issued on Chia DataLayer.',
+    attributes: [
+      { trait_type: 'Credential Standard', value: 'W3C DID v1.0' },
+      { trait_type: 'Revocation Scheme', value: 'DataLayer Tree Revocation' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x11e2...88f9', date: '2026-08-03', sender: 'did:chia:chiabuilder' }
+    ]
+  },
+  {
+    id: 'offer_10',
+    title: 'Quantum Wavefunction Phase Shifter #014',
+    collection: 'Dimensional Wavefunctions',
+    field: 'Physics',
+    assetType: 'nft',
+    image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=600&q=80',
+    maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+    makerName: 'Dr. Quantum',
+    price: '2.1',
+    listingType: 'buy_now',
+    rarity: 'Epic',
+    popularityScore: 86,
+    chiaNftId: 'nft1wave1234567890abcdef1234567890abcdef1234567890abcdef1234567890',
+    chiaCoinId: '0x99e077f844d355c233b466c711e288f955c233b488d911a222a133b455c688d9',
+    royaltyPercentage: 3.5,
+    mintTimestamp: '2026-08-03',
+    description: 'Interactive phase shift simulation payload encoded in vector graphic format.',
+    attributes: [
+      { trait_type: 'Phase Shift', value: '90 Degrees' },
+      { trait_type: 'Wave Amplitude', value: '1.414' }
+    ],
+    provenance: [
+      { event: 'Minted on Chia Testnet11', txId: '0x99e0...77f8', date: '2026-08-03', sender: 'did:chia:drquantum' }
+    ]
   }
-];
+].map(item => ({
+  ...item,
+  rawOffer: createChiaOffer({
+    makerAddress: item.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+    offered: { type: 'NFT', id: item.chiaNftId || item.id, name: item.title, amount: 1 },
+    requested: { type: 'XCH', amount: parseFloat(item.price) || 1.0, name: 'TXCH' },
+    fee: 0.00005,
+    useBech32m: true,
+    network: 'testnet11'
+  })
+}));
 
 const HIGGS_DAO_FOUNDER_HANDLES = [
   '@drquantum', '@DrQuantum', 'did:chia:drquantum', 'did:chia:1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0', 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
@@ -795,6 +997,17 @@ export function WalletProvider({ children }) {
   });
 
   const [walletType, setWalletType] = useState('Goby Wallet (Simulated)');
+
+  const [activeNetwork, setActiveNetworkState] = useState(() => {
+    const net = getActiveNetwork();
+    return typeof net === 'string' ? net : (net?.id || 'testnet11');
+  });
+
+  const switchNetwork = (network) => {
+    const netId = typeof network === 'string' ? network : (network?.id || 'testnet11');
+    setActiveNetwork(netId);
+    setActiveNetworkState(netId);
+  };
 
   const [profile, setProfile] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -1208,7 +1421,38 @@ export function WalletProvider({ children }) {
   const [dataStores, setDataStores] = useState(() => {
     const saved = loadStoresFromLocalStorage();
     if (saved && Array.isArray(saved) && saved.length > 0) {
-      return saved;
+      const hasNftStore = saved.some(s => s.storeName === 'Higgs NFT Provenance Ledger' || s.kvPairs?.type === 'nft_provenance');
+      if (!hasNftStore) {
+        return [
+          ...saved,
+          createDataLayerStore('Higgs NFT Provenance Ledger', {
+            contract: '0xhiggs_nft_master',
+            type: 'nft_provenance',
+            records_count: String(INITIAL_NFTS_SEED.length),
+            payload: JSON.stringify(INITIAL_NFTS_SEED)
+          })
+        ];
+      }
+      return saved.map(s => {
+        if (s.storeName === 'Higgs NFT Provenance Ledger' || s.kvPairs?.type === 'nft_provenance') {
+          let p = [];
+          try {
+            p = typeof s.kvPairs?.payload === 'string' ? JSON.parse(s.kvPairs.payload) : (s.kvPairs?.payload || []);
+          } catch (e) {}
+          if (!Array.isArray(p) || p.length < INITIAL_NFTS_SEED.length) {
+            const merged = mergeNftLists(INITIAL_NFTS_SEED, Array.isArray(p) ? p : []);
+            return {
+              ...s,
+              kvPairs: {
+                ...s.kvPairs,
+                records_count: String(merged.length),
+                payload: JSON.stringify(merged)
+              }
+            };
+          }
+        }
+        return s;
+      });
     }
     const cleanInitialBosonsSeed = INITIAL_BOSONS_SEED.filter(b => !isBosonRetracted(b));
     return [
@@ -1658,9 +1902,11 @@ export function WalletProvider({ children }) {
 
   const createOffer = (offered, requested) => {
     return createChiaOffer({
-      makerAddress: address,
+      makerAddress: address || (activeNetwork === 'testnet11' ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'),
       offered,
-      requested
+      requested,
+      network: activeNetwork || 'testnet11',
+      useBech32m: true
     });
   };
 
@@ -1669,24 +1915,35 @@ export function WalletProvider({ children }) {
     try {
       result = acceptChiaOffer(offerString, address);
     } catch (e) {
+      const hashStr = (offerString || '') + (address || '') + String(price);
+      let h = 0x811c9dc5;
+      for (let i = 0; i < hashStr.length; i++) {
+        h ^= hashStr.charCodeAt(i);
+        h = Math.imul(h, 0x01000193);
+      }
+      const hex = Math.abs(h).toString(16).padStart(8, '0');
+      const fullHex = '0x' + hex.repeat(8).substring(0, 64);
       result = {
         success: true,
-        txId: '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
+        txId: fullHex,
         timestamp: Date.now(),
-        summary: `Swapped asset for ${price} XCH`,
+        summary: `Swapped asset for ${price} XCH on ${activeNetwork}`,
         maker: nftItem?.maker || 'xch1q8x9...',
         taker: address
       };
     }
 
     const cost = parseFloat(price) || 0.05;
-    const txHash = result.txId || ('0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
+    const txHash = result.txId;
     const todayStr = new Date().toISOString().split('T')[0];
 
     const newProvenanceRecord = {
       event: 'Atomic Swap Accepted (.offer)',
       txId: txHash.substring(0, 14) + '...',
       fullTxId: txHash,
+      coinId: txHash,
+      network: activeNetwork,
+      explorerUrl: getExplorerUrl(txHash, 'coin', activeNetwork),
       date: todayStr,
       sender: nftItem?.makerName || nftItem?.maker || 'Seller',
       recipient: profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Buyer')
@@ -1701,10 +1958,13 @@ export function WalletProvider({ children }) {
       name: nftItem.title || nftItem.name || 'Purchased NFT Asset',
       image: nftItem.image || nftItem.coverImage || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80',
       rarity: nftItem.rarity || 'Rare',
-      storeId: nftItem.storeId || ('0x' + Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join('')),
+      storeId: nftItem.storeId || ('0x' + txHash.substring(2, 18)),
       isSold: true,
+      forSale: false,
+      isForSale: false,
       owner: address || 'Current Wallet',
-      provenance: updatedProvenance
+      provenance: updatedProvenance,
+      lastTxId: txHash
     } : null;
 
     setBalances(prev => {
@@ -1729,10 +1989,103 @@ export function WalletProvider({ children }) {
       addNftOfferToDataStore(updatedNftObj);
     }
 
-    return {
+    // Reset forSale flag on any Boson containing this NFT across all DataStores
+    if (updatedNftObj) {
+      setDataStores(prev => {
+        let changed = false;
+        const nextStores = (prev || []).map(ds => {
+          if (ds.kvPairs?.type === 'social_feed' || ds.storeName === 'Bosons Feed Store' || ds.storeName?.includes('Sovereign Store')) {
+            try {
+              const payloadArr = typeof ds.kvPairs?.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs?.payload;
+              if (Array.isArray(payloadArr)) {
+                let storeModified = false;
+                const updatedPayload = payloadArr.map(b => {
+                  if (b.nft && (
+                    (b.nft.id && b.nft.id === updatedNftObj.id) ||
+                    (b.nft.chiaNftId && (b.nft.chiaNftId === updatedNftObj.chiaNftId || b.nft.chiaNftId === updatedNftObj.launcherId)) ||
+                    (b.nft.launcherId && (b.nft.launcherId === updatedNftObj.chiaNftId || b.nft.launcherId === updatedNftObj.launcherId)) ||
+                    (b.nft.title && b.nft.title === updatedNftObj.title)
+                  )) {
+                    storeModified = true;
+                    return {
+                      ...b,
+                      nft: {
+                        ...b.nft,
+                        isSold: true,
+                        forSale: false,
+                        isForSale: false,
+                        owner: address || 'Current Wallet'
+                      }
+                    };
+                  }
+                  return b;
+                });
+                if (storeModified) {
+                  changed = true;
+                  const newRoot = computeMerkleRoot(ds.storeName || 'Bosons Feed Store', updatedPayload);
+                  return {
+                    ...ds,
+                    rootHash: newRoot,
+                    lastSynced: Date.now(),
+                    kvPairs: {
+                      ...ds.kvPairs,
+                      payload: JSON.stringify(updatedPayload)
+                    }
+                  };
+                }
+              }
+            } catch (e) {}
+          }
+          return ds;
+        });
+
+        if (changed) {
+          saveStoresToPersistentStorage(nextStores);
+          nextStores.forEach(st => {
+            if (st.storeName === 'Bosons Feed Store') pushDataStoreUpdate(st).catch(() => {});
+          });
+        }
+        return nextStores;
+      });
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('higgs:nft-sold', { detail: updatedNftObj }));
+      }
+    }
+
+    const outputPromise = (async () => {
+      let finalResult = { ...result, updatedNft: updatedNftObj, explorerUrl: newProvenanceRecord.explorerUrl };
+      if (typeof window !== 'undefined' && window.chia) {
+        try {
+          const extRes = await takeOfferViaExtension(offerString);
+          if (extRes?.txId) {
+            finalResult.txId = extRes.txId;
+            finalResult.source = 'chia_extension';
+            finalResult.explorerUrl = getExplorerUrl(extRes.txId, 'coin', activeNetwork);
+            return finalResult;
+          }
+        } catch (e) {}
+      }
+
+      try {
+        const nodeRes = await takeOfferViaNode(offerString, 0);
+        if (nodeRes?.txId) {
+          finalResult.txId = nodeRes.txId;
+          finalResult.source = 'chia_node_rpc';
+          return finalResult;
+        }
+      } catch (e) {}
+
+      return finalResult;
+    })();
+
+    // Synchronous compatibility properties
+    Object.assign(outputPromise, {
       ...result,
       updatedNft: updatedNftObj
-    };
+    });
+
+    return outputPromise;
   };
 
   const addDataStore = (label, kvPairs) => {
@@ -1760,7 +2113,7 @@ export function WalletProvider({ children }) {
 
           const updatedPayload = mergeBosonLists(rawPayload, [cleanBoson], false);
 
-          const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+          const newRoot = computeMerkleRoot(ds.storeName || 'Bosons Feed Store', updatedPayload);
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
@@ -1816,7 +2169,7 @@ export function WalletProvider({ children }) {
             currentRetracted.push(bosonId);
           }
 
-          const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+          const newRoot = computeMerkleRoot(ds.storeName || 'Bosons Feed Store', updatedPayload);
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
@@ -1855,7 +2208,7 @@ export function WalletProvider({ children }) {
           const updatedPayload = exists
             ? currentPayload.map(g => (g.id === group.id || g.name === group.name || (g.slug && g.slug === group.slug)) ? { ...g, ...group } : g)
             : [group, ...currentPayload];
-          const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+          const newRoot = computeMerkleRoot(ds.storeName || 'Quantum Groups & DAO Registry', updatedPayload);
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
@@ -1893,7 +2246,7 @@ export function WalletProvider({ children }) {
           const updatedPayload = exists
             ? currentPayload.map(f => (f.id === fermion.id || (f.slug && f.slug === fermion.slug) || f.title === fermion.title) ? { ...f, ...fermion } : f)
             : [fermion, ...currentPayload];
-          const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+          const newRoot = computeMerkleRoot(ds.storeName || 'Fermions Scientific Library', updatedPayload);
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
@@ -1924,22 +2277,21 @@ export function WalletProvider({ children }) {
   const addNftOfferToDataStore = (offer) => {
     setDataStores(prev => {
       const updatedStoresList = [];
-      const nextStores = prev.map(ds => {
-        if (ds.storeName === 'Higgs NFT Provenance Ledger' || (userStoreId && ds.storeId === userStoreId)) {
-          let currentPayload = balances.nfts || [];
+      let found = false;
+      const nextStores = (prev || []).map(ds => {
+        if (ds.storeName === 'Higgs NFT Provenance Ledger' || ds.kvPairs?.type === 'nft_provenance') {
+          found = true;
+          let currentPayload = INITIAL_NFTS_SEED;
           if (ds.kvPairs?.payload) {
             try {
               currentPayload = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
             } catch (e) {
-              currentPayload = balances.nfts || [];
+              currentPayload = INITIAL_NFTS_SEED;
             }
           }
-          if (!Array.isArray(currentPayload)) currentPayload = balances.nfts || [];
-          const exists = currentPayload.some(n => n.id === offer.id || n.title === offer.title || (n.name && n.name === offer.title));
-          const updatedPayload = exists
-            ? currentPayload.map(n => (n.id === offer.id || n.title === offer.title || (n.name && n.name === offer.title)) ? { ...n, ...offer } : n)
-            : [offer, ...currentPayload];
-          const newRoot = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+          if (!Array.isArray(currentPayload) || currentPayload.length === 0) currentPayload = INITIAL_NFTS_SEED;
+          const updatedPayload = mergeNftLists(currentPayload, [offer]);
+          const newRoot = computeMerkleRoot(ds.storeName || 'Higgs NFT Provenance Ledger', updatedPayload);
           const updatedStore = {
             ...ds,
             rootHash: newRoot,
@@ -1956,6 +2308,18 @@ export function WalletProvider({ children }) {
         return ds;
       });
 
+      if (!found) {
+        const updatedPayload = mergeNftLists(INITIAL_NFTS_SEED, [offer]);
+        const newStore = createDataLayerStore('Higgs NFT Provenance Ledger', {
+          contract: '0xhiggs_nft_master',
+          type: 'nft_provenance',
+          records_count: String(updatedPayload.length),
+          payload: JSON.stringify(updatedPayload)
+        });
+        nextStores.push(newStore);
+        updatedStoresList.push(newStore);
+      }
+
       saveStoresToPersistentStorage(nextStores);
 
       updatedStoresList.forEach(st => {
@@ -1971,7 +2335,7 @@ export function WalletProvider({ children }) {
     const cleanInput = targetInput.trim();
     const handle = cleanInput.startsWith('@') ? cleanInput : (getXcHandleForAddress(cleanInput) || null);
     const resolvedInfo = handle ? resolveXcHandle(handle) : null;
-    const storeId = cleanInput.startsWith('0x') ? cleanInput : (resolvedInfo?.storeId || resolvedInfo?.nftId || '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
+    const storeId = cleanInput.startsWith('0x') ? cleanInput : (resolvedInfo?.storeId || resolvedInfo?.nftId || computeMerkleRoot('mirror_store', cleanInput));
     const ownerDid = resolvedInfo?.did || cleanInput;
     const ownerName = resolvedInfo?.owner || handle || cleanInput;
 
@@ -2062,7 +2426,10 @@ export function WalletProvider({ children }) {
       updateBosonInDataStore: addBosonToDataStore,
       deleteBosonFromDataStore,
       updateGroupInDataStore: addGroupToDataStore,
-      updateNftOfferInDataStore: addNftOfferToDataStore
+      updateNftOfferInDataStore: addNftOfferToDataStore,
+      activeNetwork,
+      switchNetwork,
+      isChiaWalletInstalled: typeof window !== 'undefined' ? isChiaWalletInstalled() : false
     }}>
       {children}
     </WalletContext.Provider>
