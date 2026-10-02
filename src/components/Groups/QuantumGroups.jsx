@@ -1043,8 +1043,8 @@ export default function QuantumGroups({ initialSlug = '' }) {
         nft: attachedNft || null,
         time: 'Just now',
         timestamp: 'Just now',
-        signature: sigData?.signature ? sigData.signature.substring(0, 10) + '...' : '0x4b12...8c90',
-        merkleRoot: '0x4b12...8c90',
+        signature: sigData?.signature ? sigData.signature.substring(0, 10) + '...' : null,
+        merkleRoot: quantumGroupsStore?.rootHash || null,
         likes: 0,
         isUser: true,
         replies: hasQuarkyMention ? [pendingQuarkyReply] : []
@@ -1205,7 +1205,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'Quantum Founder',
       creatorUsername: '@founder',
       creatorAvatar: '',
-      storeId: '0x' + Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
+      storeId: null, // local group record — sovereign store allocated on-chain at anchor time
       daoRules: isDaoType ? { timelockBlocks: 3, passPercentage: 50, minProposalAmount: '100,000 mojos' } : null,
       members: [
         { id: 'm1', name: 'Quantum Founder', username: '@founder', address: address ? `${address.substring(0, 8)}...` : 'xch1q8...', rank: 'Founder', avatar: '' }
@@ -1862,7 +1862,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     <span 
-                                      title={act.merkleRoot ? `Chia DataLayer Merkle Root: ${act.merkleRoot}` : 'Chia DataLayer Merkle Root: 0x4b12...8c90'}
+                                      title={act.merkleRoot ? `Chia DataLayer Merkle Root: ${act.merkleRoot}` : 'No on-chain Merkle root (local relay record)'}
                                       className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/30 flex items-center gap-1 cursor-default select-none shadow-[0_0_10px_rgba(16,185,129,0.15)] shrink-0"
                                     >
                                       <Database className="w-3 h-3 text-emerald-400 shrink-0" />

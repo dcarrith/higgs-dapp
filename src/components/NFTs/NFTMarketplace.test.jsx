@@ -1,22 +1,105 @@
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act, within, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import NFTMarketplace from './NFTMarketplace';
 import { WalletProvider } from '../../context/WalletContext';
-
-import { createChiaOffer } from '../../services/chiaOfferService';
 import { inMemoryStoreRelay } from '../../services/digNetworkService';
+
+// Gateway fetch stub — mirrors the gateway contract so no test ever hits the
+// network. `routes` maps a URL substring to { status, json }.
+const installGatewayFetch = (routes = {}) => {
+  const fn = vi.fn((url, opts) => {
+    const key = Object.keys(routes).find(k => String(url).includes(k));
+    if (key) {
+      const r = routes[key];
+      return Promise.resolve({
+        ok: r.status >= 200 && r.status < 300,
+        status: r.status,
+        json: async () => r.json
+      });
+    }
+    return Promise.resolve({
+      ok: false,
+      status: 502,
+      json: async () => ({ error: 'Gateway offline (stub)' })
+    });
+  });
+  vi.stubGlobal('fetch', fn);
+  return fn;
+};
+
+// A real offer1... payload for fixtures (base64 JSON, same shape parseChiaOffer reads).
+const buildFixtureOffer = (over = {}) => {
+  const data = {
+    version: 1,
+    timestamp: 1785679200000,
+    maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+    offered: { type: 'NFT', amount: 1, id: 'nft_fixture_id', name: 'Quantum Entanglement #007' },
+    requested: { type: 'XCH', amount: 1.5, name: 'XCH' },
+    fee: 0.002,
+    nonce: 'a1b2c3d4e5f6g7',
+    ...over
+  };
+  return `offer1${btoa(JSON.stringify(data)).replace(/=/g, '')}`;
+};
+
+// Seed the local provenance relay store with a single listing that carries a
+// REAL fixture offer (test seeding is the only source of rawOffer payloads).
+const seedProvenanceListing = (listing) => {
+  localStorage.setItem('higgs_dapp_datastores', JSON.stringify([
+    {
+      storeName: 'Higgs NFT Provenance Ledger',
+      storeId: 'local-higgs-nft-provenance-ledger',
+      kvPairs: {
+        type: 'nft_provenance',
+        records_count: '1',
+        payload: JSON.stringify([listing])
+      }
+    }
+  ]));
+};
+
+const fixtureListing = (id = 'offer_1', over = {}) => ({
+  id,
+  title: 'Quantum Entanglement #007',
+  collection: 'Higgs Quantum Superposition',
+  field: 'DataLayer',
+  assetType: 'nft',
+  image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
+  maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
+  makerName: 'Dr. Quantum',
+  price: '1.5',
+  listingType: 'buy_now',
+  rarity: 'Legendary',
+  attributes: [{ trait_type: 'Quantum Spin', value: '1/2' }],
+  provenance: [],
+  isSold: false,
+  forSale: true,
+  rawOffer: buildFixtureOffer(over),
+  ...over
+});
 
 describe('NFTMarketplace Component', () => {
   beforeEach(() => {
+    cleanup();
     localStorage.clear();
     inMemoryStoreRelay.clear();
+    delete window.chia;
     window.scrollTo = vi.fn();
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockImplementation(() => Promise.resolve())
       }
     });
-    vi.spyOn(window, 'alert').mockImplementation(() => {});
+    installGatewayFetch({
+      '/api/chia/take-offer': { status: 200, json: { success: true, txId: '0x' + 'ab'.repeat(32), network: 'testnet11' } },
+      '/api/chia/status': { status: 200, json: { success: true, network: 'testnet11', height: 4720001, synced: true } },
+      '/api/chia/rpc': { status: 200, json: { success: true } }
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
   it('renders marketplace header, full-width search, field pills, status pills, and filters NFTs', () => {
@@ -59,11 +142,12 @@ describe('NFTMarketplace Component', () => {
     expect(screen.getByText(/Dark Matter Halo Simulation #101/i)).toBeInTheDocument();
   });
 
-  it('navigates to detailed NFT provenance view, verifies Launcher ID, traits, provenance ledger, and accepts offer', async () => {
+  it('navigates to detailed NFT view, renders honest local-asset state, and accepts a real fixture offer', async () => {
     localStorage.setItem(
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
     );
+    seedProvenanceListing(fixtureListing('offer_1'));
 
     render(
       <WalletProvider>
@@ -75,7 +159,7 @@ describe('NFTMarketplace Component', () => {
       await new Promise(r => setTimeout(r, 50));
     });
 
-    // Open detail view for first NFT card
+    // Open detail view for the seeded listing
     const cardTitle = screen.getByText(/Quantum Entanglement #007/i);
     fireEvent.click(cardTitle);
 
@@ -84,38 +168,34 @@ describe('NFTMarketplace Component', () => {
     expect(screen.getByText(/Attributes & Traits Metadata/i)).toBeInTheDocument();
     expect(screen.getByText(/Provenance & Blockchain Event Ledger/i)).toBeInTheDocument();
     expect(screen.getByText(/Quantum Spin/i)).toBeInTheDocument();
-    expect(screen.getByText(/Minted on Chia Testnet11/i)).toBeInTheDocument();
 
-    // Copy Launcher ID
-    const copyBtn = screen.getByTitle('Copy Launcher ID');
-    fireEvent.click(copyBtn);
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-      'nft1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0q9w8e7r6t5y4u3i2'
-    );
+    // Honest local-asset state: the seed never fabricated a launcher or events.
+    expect(screen.getAllByText(/not minted on-chain/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByTitle('Copy Launcher ID')).toBeNull();
+    expect(screen.getByText(/No on-chain events recorded/i)).toBeInTheDocument();
 
     // Accept offer from detail view — opens the confirmation modal
     const detailAcceptBtn = screen.getByRole('button', { name: /^Accept$/i });
     fireEvent.click(detailAcceptBtn);
 
-    // Confirmation modal — compact review surface: asset name on top,
-    // artwork with the price pill overlaid, seller details. Every valid listing carries
-    // an authentic Chia .offer payload, with Download .offer and QR code available.
+    // Confirmation modal: the seeded listing carries a real fixture offer,
+    // so Download .offer and the QR code are available.
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/1\.5\s*(T)?XCH/i)).toBeInTheDocument();
     expect(within(dialog).getByText('Seller')).toBeInTheDocument();
     expect(within(dialog).queryByText(/derived from listing metadata/i)).toBeNull();
     expect(within(dialog).getByRole('button', { name: /^Download$/i })).toBeInTheDocument();
-    // Authentic raw .offer payload → scannable QR is rendered.
     expect(dialog.querySelector('.qrcode-offer')).not.toBeNull();
 
-    // The backdrop fully covers the listing, so the modal itself must show
-    // the NFT artwork to confirm which asset the user is about to accept.
     expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
-    // Confirming executes the atomic swap via modal Accept button
+    // Confirming executes the atomic swap via the gateway stub (real txId).
     const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
-    fireEvent.click(confirmBtn);
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i)[0]).toBeInTheDocument();
 
@@ -131,6 +211,7 @@ describe('NFTMarketplace Component', () => {
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
     );
+    seedProvenanceListing(fixtureListing('offer_1'));
 
     render(
       <WalletProvider>
@@ -151,10 +232,9 @@ describe('NFTMarketplace Component', () => {
     expect(within(dialog).getByText(/Asset You Will Receive/i)).toBeInTheDocument();
     expect(within(dialog).getByText(/1\.5\s*(T)?XCH/i)).toBeInTheDocument();
 
-    // Modal shows the NFT artwork so the user can confirm the exact listing.
     expect(within(dialog).getByRole('img', { name: /Quantum Entanglement #007/i })).toBeInTheDocument();
 
-    // Every valid offer allows download and scannable QR.
+    // Real fixture offer → download + scannable QR available.
     expect(within(dialog).getByRole('button', { name: /^Download$/i })).toBeInTheDocument();
     expect(dialog.querySelector('.qrcode-offer')).not.toBeNull();
 
@@ -168,7 +248,10 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Accept$/i })[0]);
     const reopenedDialog = screen.getByRole('dialog');
     const confirmBtn = within(reopenedDialog).getByRole('button', { name: /^Accept$/i });
-    fireEvent.click(confirmBtn);
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
 
     expect(screen.getAllByText(/Transaction Successfully Executed!/i).length).toBe(1);
   });
@@ -178,47 +261,7 @@ describe('NFTMarketplace Component', () => {
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
     );
-
-    // Seed the DIG provenance store with a listing whose rawOffer is a real
-    // Chia offer string (offer1 prefix + base64 JSON payload).
-    const offerData = {
-      version: 1,
-      timestamp: 1785679200000,
-      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
-      offered: { type: 'NFT', amount: 1, id: 'nft1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0q9w8e7r6t5y4u3i2', name: 'Quantum Entanglement #007' },
-      requested: { type: 'XCH', amount: 1.5, name: 'XCH' },
-      fee: 0.002,
-      nonce: 'a1b2c3d4e5f6g7'
-    };
-    const rawOffer = `offer1${btoa(JSON.stringify(offerData)).replace(/=/g, '')}`;
-    const nftWithRawOffer = {
-      id: 'offer_raw',
-      title: 'Quantum Entanglement #007',
-      collection: 'Higgs Quantum Superposition',
-      field: 'DataLayer',
-      assetType: 'nft',
-      image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=600&q=80',
-      maker: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
-      makerName: 'Dr. Quantum',
-      price: '1.5',
-      listingType: 'buy_now',
-      description: 'Authentic 3D Quantum Entanglement digital artifact registered on Chia DataLayer.',
-      rawOffer
-    };
-    localStorage.setItem('higgs_dapp_datastores', JSON.stringify([
-      {
-        storeName: 'Higgs NFT Provenance Ledger',
-        storeId: 'st_higgs_nft_seed',
-        type: 'nft_provenance',
-        records_count: '1',
-        kvPairs: {
-          contract: '0xhiggs_nft_master',
-          type: 'nft_provenance',
-          records_count: '1',
-          payload: JSON.stringify([nftWithRawOffer])
-        }
-      }
-    ]));
+    seedProvenanceListing(fixtureListing('offer_1'));
 
     render(
       <WalletProvider>
@@ -233,7 +276,7 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /^Accept$/i })[0]);
 
     const dialog = screen.getByRole('dialog');
-    // Parsed payload surfaces fee and nonce; the raw string itself is not dumped.
+    // Parsed fixture payload surfaces fee and nonce; the raw string itself is not dumped.
     expect(within(dialog).getByText('0.002 XCH')).toBeInTheDocument();
     expect(within(dialog).getByText('a1b2c3d4e5f6g7')).toBeInTheDocument();
     expect(within(dialog).queryByText(/derived from listing metadata/i)).not.toBeInTheDocument();
@@ -275,35 +318,19 @@ describe('NFTMarketplace Component', () => {
     delete URL.revokeObjectURL;
   });
 
-  it('generates offer file string in create tab and copies to clipboard', () => {
-    localStorage.setItem(
-      'higgs_dapp_wallet',
-      JSON.stringify({ isConnected: true, address: 'xch1maker123' })
-    );
-
+  it('create tab honestly reports that offer generation is unavailable in-browser', () => {
     render(
       <WalletProvider>
         <NFTMarketplace initialTab="create" />
       </WalletProvider>
     );
 
-    const nftInput = screen.getByDisplayValue('Quantum Higgs #001');
-    fireEvent.change(nftInput, { target: { value: 'Superposition #999' } });
-
-    const priceInput = screen.getByDisplayValue('2.5');
-    fireEvent.change(priceInput, { target: { value: '5.0' } });
-
-    const generateBtn = screen.getByRole('button', { name: /Generate Encrypted Offer String/i });
-    fireEvent.click(generateBtn);
-
-    expect(screen.getByText(/Generated Atomic .offer String:/i)).toBeInTheDocument();
-
-    const copyBtn = screen.getByRole('button', { name: /Copy Offer String/i });
-    fireEvent.click(copyBtn);
-    expect(navigator.clipboard.writeText).toHaveBeenCalled();
+    expect(screen.getByText(/Offer generation unavailable in-browser/i)).toBeInTheDocument();
+    expect(screen.getByText(/never fabricates offer payloads/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Generate Encrypted Offer String/i })).toBeNull();
   });
 
-  it('parses and accepts input offer in import tab', () => {
+  it('import tab parses a real offer and degrades honestly when the wallet cannot execute', async () => {
     localStorage.setItem(
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1maker123' })
@@ -315,13 +342,13 @@ describe('NFTMarketplace Component', () => {
       </WalletProvider>
     );
 
-    const validOffer = createChiaOffer({
-      makerAddress: 'xch1testmaker',
-      offered: { name: 'Quantum NFT #99', type: 'NFT', amount: 1 },
-      requested: { name: 'XCH', type: 'XCH', amount: 2.5 }
+    const validOffer = buildFixtureOffer({
+      maker: 'xch1testmaker',
+      offered: { type: 'NFT', amount: 1, id: 'nft_fixture_99', name: 'Quantum NFT #99' },
+      requested: { type: 'XCH', amount: 2.5, name: 'XCH' }
     });
 
-    const textarea = screen.getByPlaceholderText(/Paste offer1... payload string/i);
+    const textarea = screen.getByPlaceholderText(/Paste offer1\.\.\. payload string/i);
     fireEvent.change(textarea, { target: { value: validOffer } });
 
     const parseBtn = screen.getByRole('button', { name: /Parse Offer Payload/i });
@@ -329,10 +356,21 @@ describe('NFTMarketplace Component', () => {
 
     expect(screen.getByText(/Parsed Atomic Offer Summary/i)).toBeInTheDocument();
 
-    const executeBtn = screen.getByRole('button', { name: /Execute Atomic Swap On-Chain/i });
-    fireEvent.click(executeBtn);
+    // Wallet wedge: the gateway rejects with the real 409 unsynced error.
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'Wallet needs to be fully synced before executing offers.' })
+    }));
 
-    expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
+    const executeBtn = screen.getByRole('button', { name: /Execute Atomic Swap On-Chain/i });
+    await act(async () => {
+      fireEvent.click(executeBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
+
+    expect(screen.getByText(/Transaction Execution Failed/i)).toBeInTheDocument();
+    expect(screen.getByText(/fully synced/i)).toBeInTheDocument();
   });
 
   it('keeps accepted offer and provenance state in show view across reload/remount', async () => {
@@ -340,6 +378,7 @@ describe('NFTMarketplace Component', () => {
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
     );
+    seedProvenanceListing(fixtureListing('offer_1'));
 
     const { unmount } = render(
       <WalletProvider>
@@ -357,7 +396,10 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(acceptBtn);
     const dialog = screen.getByRole('dialog');
     const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
-    fireEvent.click(confirmBtn);
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
 
     expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i })).toBeDisabled();
@@ -365,7 +407,7 @@ describe('NFTMarketplace Component', () => {
 
     unmount();
 
-    // Re-render to simulate page reload/refresh
+    // Re-render to simulate page reload/refresh — the persisted store drives state.
     render(
       <WalletProvider>
         <NFTMarketplace initialSlug="quantum-entanglement-007" />
@@ -387,6 +429,13 @@ describe('NFTMarketplace Component', () => {
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1testaddress123' })
     );
+    seedProvenanceListing(fixtureListing('offer_4', {
+      title: 'Cryogenic Qubit Coherence Pass #009',
+      field: 'Physics',
+      price: '0.8',
+      offered: { type: 'NFT', amount: 1, id: 'nft_fixture_009', name: 'Cryogenic Qubit Coherence Pass #009' },
+      requested: { type: 'XCH', amount: 0.8, name: 'XCH' }
+    }));
 
     const { unmount } = render(
       <WalletProvider>
@@ -404,7 +453,10 @@ describe('NFTMarketplace Component', () => {
     fireEvent.click(acceptBtn);
     const dialog = screen.getByRole('dialog');
     const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
-    fireEvent.click(confirmBtn);
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
 
     expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /OFFER COMPLETED \(NFT IN WALLET\)/i })).toBeDisabled();
@@ -433,6 +485,7 @@ describe('NFTMarketplace Component', () => {
       'higgs_dapp_wallet',
       JSON.stringify({ isConnected: true, address: 'xch1buyer123' })
     );
+    seedProvenanceListing(fixtureListing('offer_1'));
 
     render(
       <WalletProvider>
@@ -454,7 +507,10 @@ describe('NFTMarketplace Component', () => {
     // 3. Confirm atomic swap
     const dialog = screen.getByRole('dialog');
     const confirmBtn = within(dialog).getByRole('button', { name: /^Accept$/i });
-    fireEvent.click(confirmBtn);
+    await act(async () => {
+      fireEvent.click(confirmBtn);
+      await new Promise(r => setTimeout(r, 50));
+    });
 
     expect(screen.getByText(/Transaction Successfully Executed!/i)).toBeInTheDocument();
 

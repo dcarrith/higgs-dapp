@@ -189,7 +189,9 @@ describe('BosonFeed Component', () => {
     expect(screen.getByText(/Editing Boson/i)).toBeInTheDocument();
 
     const particleCard = screen.getByText(/Editing Boson/i).closest('.holographic-panel');
-    const editTextarea = within(particleCard).getByRole('textbox');
+    // The edit form's content textarea is the first textbox in the card (the reply
+    // composer input follows it).
+    const editTextarea = within(particleCard).getAllByRole('textbox')[0];
     fireEvent.change(editTextarea, { target: { value: 'Updated Merkle state reconciliation rule!' } });
 
     const saveBtn = within(particleCard).getByRole('button', { name: /^Save$/i });

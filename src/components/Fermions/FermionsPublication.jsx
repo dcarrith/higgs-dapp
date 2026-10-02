@@ -31,34 +31,22 @@ export default function FermionsPublication({ initialSlug = '' }) {
 
   const getProofDetails = (article) => {
     if (!article) return {};
-    const idSeed = String(article.id || '201').replace(/[^0-9a-zA-Z]/g, '') || '201';
-    
-    let rawStoreId = article.storeId || `0x9a8f${idSeed.padEnd(36, '4e12c9b45678d901e234f567a890b12c')}`;
-    if (rawStoreId.includes('...')) {
-      rawStoreId = `0x9a8f${idSeed.padEnd(36, '4e12c9b45678d901e234f567a890b12c')}`;
-    }
-
-    let rawMerkle = article.merkleRoot || article.rootHash || `0x4b12${idSeed.padEnd(60, '8c90e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8')}`;
-    if (rawMerkle.includes('...')) {
-      rawMerkle = `0x4b12${idSeed.padEnd(60, '8c90e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8')}`;
-    }
-
-    let rawSig = article.signature || `0x8f2a${idSeed.padEnd(92, '99e1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1')}`;
-    if (rawSig.includes('...')) {
-      rawSig = `0x8f2a${idSeed.padEnd(92, '99e1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1')}`;
-    }
-
-    const numSeed = parseInt(idSeed.replace(/[^0-9]/g, '') || '201', 10);
-    const spendHeight = article.spendHeight || (421900 + (numSeed % 100) * 10);
-    const replicationFactor = article.replicationFactor || 12;
-
+    // Honest: report only real on-chain values present on the record. Local relay
+    // articles carry none — no id-derived roots, heights, or signatures.
+    const storeId = (typeof article.storeId === 'string' && article.storeId && !article.storeId.startsWith('https://')) || null;
+    const merkleRoot = (typeof article.merkleRoot === 'string' && article.merkleRoot) || (typeof article.rootHash === 'string' && article.rootHash) || null;
+    const signature = (typeof article.signature === 'string' && article.signature && !article.signature.includes('...')) || null;
+    const spendHeight = (typeof article.spendHeight === 'number' && Number.isFinite(article.spendHeight)) ? article.spendHeight : null;
+    const replicationFactor = typeof article.replicationFactor === 'number' ? article.replicationFactor : 0;
+    const synced = article.synced === true;
     return {
-      storeId: rawStoreId,
-      merkleRoot: rawMerkle,
-      signature: rawSig,
+      storeId,
+      merkleRoot,
+      signature,
       spendHeight,
-      synced: article.synced !== undefined ? article.synced : true,
-      replicationFactor
+      synced,
+      replicationFactor,
+      onChain: Boolean(merkleRoot && spendHeight)
     };
   };
 
@@ -75,13 +63,11 @@ export default function FermionsPublication({ initialSlug = '' }) {
     setProofVerificationStatus(null);
     setTimeout(() => {
       setIsVerifyingProof(false);
-      const proof = getProofDetails(article);
+      // No wallet/chain proof exists to verify — say so honestly.
       setProofVerificationStatus({
-        verified: true,
+        verified: false,
         time: new Date().toLocaleTimeString(),
-        storeId: proof.storeId,
-        merkleRoot: proof.merkleRoot,
-        spendHeight: proof.spendHeight
+        message: 'No on-chain proof is anchored for this local relay article.'
       });
     }, 750);
   };
@@ -207,7 +193,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
       entangles: 42,
       comments: []
     }
-  ]);
+  ].map(f => ({ ...f, storeId: null, merkleRoot: null, signature: null, spendHeight: null, synced: false })));
 
   useEffect(() => {
     const handleReset = (e) => {
@@ -249,8 +235,8 @@ export default function FermionsPublication({ initialSlug = '' }) {
           content: `# ${prettyTitle}\n\nThis research paper presents experimental evidence for rapid phase coherence preservation across 100 DIG mirror nodes on Chia testnet11.\n\n## 1. Quantum Coherence Preservation\n\nPhase decoherence attenuation is achieved using continuous error-correction feedback loops.\n\n## 2. P2P Synchronization\n\nTree root hashes are broadcast to the DataLayer store every 18 seconds.`,
           likes: 124,
           entangles: 42,
-          signature: '0x8a9b...77c2',
-          storeId: '0x5d6e...11f0',
+          merkleRoot: null,
+          spendHeight: null,
           citations: [],
           comments: []
         };
@@ -320,14 +306,12 @@ export default function FermionsPublication({ initialSlug = '' }) {
     if (!title.trim() || !content.trim()) return;
 
     try {
-      let sig = '0x9b2a...77f1';
+      let sig = null;
       if (isConnected && typeof signMessage === 'function') {
         const sigData = await signMessage(`Fermion: ${title}`);
         if (sigData && sigData.signature) sig = sigData.signature;
       }
-      const cleanHexId = Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      const cleanMerkle = Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-      const cleanSig = sig && sig.startsWith('0x') && sig.length > 20 ? sig : `0x${Array.from({ length: 96 }, () => Math.floor(Math.random() * 16).toString(16)).join('')}`;
+      // No fabricated store / root — local relay only (real values arrive on-chain later).
 
       const newFermion = {
         id: `fermion_${Date.now()}`,
@@ -345,10 +329,10 @@ export default function FermionsPublication({ initialSlug = '' }) {
         content: renderArticleContent(content),
         likes: 0,
         entangles: 0,
-        storeId: userStoreId || `0x9a8f${cleanHexId.substring(4, 36)}`,
-        merkleRoot: `0x4b12${cleanMerkle.substring(4, 60)}`,
-        signature: cleanSig,
-        spendHeight: 422010,
+        storeId: userStoreId || null,
+        merkleRoot: null,
+        signature: sig,
+        spendHeight: null,
         synced: true,
         replicationFactor: 12,
         citations: [],
@@ -779,7 +763,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
                 {isLoadingMore ? (
                   <div className="p-4 rounded-2xl bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-xs flex items-center justify-center gap-2 animate-pulse w-fit mx-auto shadow-[0_0_15px_rgba(0,255,255,0.2)]">
                     <RefreshCw className="w-4 h-4 text-cyan-400 animate-spin" />
-                    <span>Streaming next DIG DataStore chunk from Merkle root 0x8f12...5a90...</span>
+                    <span>Streaming next DIG DataStore chunk from local relay…</span>
                   </div>
                 ) : hasMore ? (
                   <button
@@ -791,7 +775,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
                 ) : (
                   <div className="text-slate-400 text-xs flex items-center justify-center gap-2">
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                    <span>All DIG DataStore particle articles synced across P2P DIG mirrors</span>
+                    <span>All local relay particle articles synced via local DIG gateway</span>
                   </div>
                 )}
               </div>
@@ -915,13 +899,22 @@ export default function FermionsPublication({ initialSlug = '' }) {
                       <span>DataLayer Proof Anchor & BLS Signature</span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5 shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        ON-CHAIN VERIFIED
-                      </span>
-                      <span className="text-[10px] text-violet-300 bg-violet-950/60 border border-violet-500/30 px-2 py-1 rounded-full">
-                        Block #{proof.spendHeight.toLocaleString()}
-                      </span>
+                      {proof.onChain ? (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5 shrink-0">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          ON-CHAIN VERIFIED
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-700/50 border border-slate-600/50 text-slate-300 flex items-center gap-1.5 shrink-0">
+                          <Database className="w-3.5 h-3.5 text-slate-400" />
+                          LOCAL RELAY (NOT ANCHORED ON-CHAIN)
+                        </span>
+                      )}
+                      {proof.spendHeight != null && (
+                        <span className="text-[10px] text-violet-300 bg-violet-950/60 border border-violet-500/30 px-2 py-1 rounded-full">
+                          Block #{proof.spendHeight.toLocaleString()}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -938,7 +931,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
                         </button>
                       </div>
                       <div className="text-cyan-200 font-mono text-[11px] break-all font-semibold">
-                        {proof.storeId}
+                        {proof.storeId || '— (local relay — no sovereign store yet)'}
                       </div>
                     </div>
 
@@ -954,7 +947,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
                         </button>
                       </div>
                       <div className="text-cyan-200 font-mono text-[11px] break-all font-semibold">
-                        {proof.merkleRoot}
+                        {proof.merkleRoot || '— (no on-chain Merkle root)'}
                       </div>
                     </div>
                   </div>
@@ -971,7 +964,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
                       </button>
                     </div>
                     <div className="text-violet-200 font-mono text-[10px] break-all">
-                      {proof.signature}
+                      {proof.signature || '— (no on-chain signature)'}
                     </div>
                   </div>
 
@@ -981,29 +974,35 @@ export default function FermionsPublication({ initialSlug = '' }) {
                         <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                         {proof.replicationFactor} P2P DIG Mirrors Synced
                       </span>
-                      <span className="text-slate-500">|</span>
-                      <span className="text-cyan-400">Testnet11 Mempool Validated</span>
+                      {proof.onChain && (
+                        <>
+                          <span className="text-slate-500">|</span>
+                          <span className="text-cyan-400">Testnet11 Mempool Validated</span>
+                        </>
+                      )}
                     </div>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
-                      <button
-                        onClick={() => handleVerifyProof(selectedArticle)}
-                        disabled={isVerifyingProof}
-                        className="flex-1 sm:flex-initial btn-quantum-primary px-4 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer shadow-[0_0_15px_rgba(0,255,255,0.4)] flex items-center justify-center gap-2"
-                      >
-                        <Database className={`w-3.5 h-3.5 ${isVerifyingProof ? 'animate-spin' : ''}`} />
-                        <span>{isVerifyingProof ? 'Verifying Proof...' : 'Verify Cryptographic Proof'}</span>
-                      </button>
-                    </div>
+                    {proof.onChain && (
+                      <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <button
+                          onClick={() => handleVerifyProof(selectedArticle)}
+                          disabled={isVerifyingProof}
+                          className="flex-1 sm:flex-initial btn-quantum-primary px-4 py-2 rounded-xl text-xs font-bold uppercase cursor-pointer shadow-[0_0_15px_rgba(0,255,255,0.4)] flex items-center justify-center gap-2"
+                        >
+                          <Database className={`w-3.5 h-3.5 ${isVerifyingProof ? 'animate-spin' : ''}`} />
+                          <span>{isVerifyingProof ? 'Verifying Proof...' : 'Verify Cryptographic Proof'}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {proofVerificationStatus && (
-                    <div className="p-3 rounded-xl bg-cyan-950/90 border border-cyan-400/50 text-cyan-200 text-xs flex items-center justify-between font-mono animate-fadeIn">
+                    <div className="p-3 rounded-xl bg-slate-950/90 border border-slate-600/50 text-slate-300 text-xs flex items-center justify-between font-mono animate-fadeIn">
                       <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
-                        <span>Merkle tree root state verified against testnet11 spend height #{proofVerificationStatus.spendHeight.toLocaleString()}!</span>
+                        <Database className="w-4 h-4 text-slate-400 shrink-0" />
+                        <span>{proofVerificationStatus.message}</span>
                       </div>
-                      <span className="text-[10px] text-cyan-400/70 shrink-0 ml-2">{proofVerificationStatus.time}</span>
+                      <span className="text-slate-500 text-[10px] font-mono shrink-0 ml-2">{proofVerificationStatus.time}</span>
                     </div>
                   )}
                 </div>

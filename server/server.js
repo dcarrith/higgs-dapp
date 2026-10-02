@@ -5,7 +5,6 @@
  */
 
 import http from 'http';
-import https from 'https';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -13,45 +12,124 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Chia SSL mTLS Certificate resolution
-const CHIA_SSL_CANDIDATES = [
-  process.env.CHIA_SSL_DIR,
-  '/etc/chia/ssl',
-  path.join(__dirname, 'certs'),
-  path.join(__dirname, '../certs')
-].filter(Boolean);
+// ---------------------------------------------------------------------------
+// Chia bridge via chaimcp (MCP Streamable-HTTP). The gateway has no Chia mTLS
+// certs, so every chain op is proxied to the in-cluster chaimcp MCP server,
+// which holds the wallet/node/data_layer credentials. CHIA_MCP_URL +
+// CHIA_MCP_TOKEN are injected as env by the deployment (k8s Secret).
+// ---------------------------------------------------------------------------
+const CHIA_MCP_URL = process.env.CHIA_MCP_URL || 'http://chaimcp.default.svc.cluster.local/mcp';
+const CHIA_MCP_TOKEN = process.env.CHIA_MCP_TOKEN || '';
+const MCP_PROTOCOL_VERSION = '2025-03-26';
 
-export function getChiaCertificates(service = 'full_node') {
-  for (const dir of CHIA_SSL_CANDIDATES) {
-    const crt = path.join(dir, `private_${service}.crt`);
-    const key = path.join(dir, `private_${service}.key`);
-    if (fs.existsSync(crt) && fs.existsSync(key)) {
-      try {
-        return {
-          cert: fs.readFileSync(crt),
-          key: fs.readFileSync(key)
-        };
-      } catch (e) {}
-    }
-  }
-  return null;
+// Session state. Initialized lazily on first call so importing this module
+// (tests, SSR) never touches the network. Each failed request re-initializes
+// the session (the MCP session id can be invalidated on server restarts).
+let mcpSession = null;
+
+function mcpBaseHeaders() {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'application/json, text/event-stream'
+  };
+  if (CHIA_MCP_TOKEN) headers['Authorization'] = `Bearer ${CHIA_MCP_TOKEN}`;
+  return headers;
 }
 
-export async function callChiaRpc(service, endpoint, body = {}) {
-  const certs = getChiaCertificates(service);
-  const host = process.env.CHIA_NODE_HOST || (service === 'wallet' ? 'chia-wallet-rpc.chia.svc.cluster.local' : service === 'data_layer' ? 'chia-datalayer-rpc.chia.svc.cluster.local' : 'chia-node-rpc.chia.svc.cluster.local');
-  const port = service === 'wallet' ? 9256 : service === 'data_layer' ? 8562 : 8555;
-  const targetUrl = `https://${host}:${port}/${endpoint.replace(/^\/+/, '')}`;
+// Parse an MCP response body. Responses arrive as either plain JSON-RPC or an
+// SSE stream (event: message / data: {...}); take the last data frame.
+function parseMcpBody(raw) {
+  if (!raw) return null;
+  const dataLines = raw.split('\n').map(l => l.trim()).filter(l => l.startsWith('data:'));
+  if (dataLines.length) {
+    try { return JSON.parse(dataLines[dataLines.length - 1].slice(5).trim()); } catch (e) { /* fall through */ }
+  }
+  try { return JSON.parse(raw); } catch (e) { return null; }
+}
 
-  const agent = certs ? new https.Agent({ cert: certs.cert, key: certs.key, rejectUnauthorized: false }) : new https.Agent({ rejectUnauthorized: false });
-
-  return fetch(targetUrl, {
+async function mcpInit() {
+  if (mcpSession) return;
+  const initRes = await fetch(CHIA_MCP_URL, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    agent,
-    signal: AbortSignal.timeout(10000)
+    headers: mcpBaseHeaders(),
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: MCP_PROTOCOL_VERSION,
+        capabilities: {},
+        clientInfo: { name: 'higgs-dig-gateway', version: '1.0.0' }
+      }
+    }),
+    signal: AbortSignal.timeout(15000)
   });
+  if (!initRes.ok) {
+    throw new Error(`chaimcp initialize failed with HTTP ${initRes.status}`);
+  }
+  const sessionId = initRes.headers.get('mcp-session-id');
+  await initRes.text();
+  if (!sessionId) {
+    throw new Error('chaimcp did not return an Mcp-Session-Id header');
+  }
+  mcpSession = { sessionId };
+  // Per MCP spec, confirm readiness before the first tools/call. Best-effort:
+  // a notification failure should not block an otherwise healthy session.
+  try {
+    await fetch(CHIA_MCP_URL, {
+      method: 'POST',
+      headers: { ...mcpBaseHeaders(), 'Mcp-Session-Id': sessionId },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
+      signal: AbortSignal.timeout(10000)
+    });
+  } catch (e) { /* non-fatal */ }
+}
+
+function mcpReset() {
+  mcpSession = null;
+}
+
+// Call an MCP tool. Resolves to the parsed JSON of the tool's text content,
+// or an error object. Returns { ok, status, data, error }.
+async function mcpCallTool(name, args = {}, timeoutMs = 30000) {
+  await mcpInit();
+  const id = Math.floor(Math.random() * 1e9) + 2;
+  const res = await fetch(CHIA_MCP_URL, {
+    method: 'POST',
+    headers: { ...mcpBaseHeaders(), 'Mcp-Session-Id': mcpSession.sessionId },
+    body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  const raw = await res.text();
+  const parsed = parseMcpBody(raw);
+  if (!res.ok || !parsed) {
+    mcpReset();
+    return { ok: false, status: res.status, error: parsed?.error?.message || `MCP transport HTTP ${res.status}`, raw: raw.slice(0, 500) };
+  }
+  if (parsed.error) {
+    // Protocol-level JSON-RPC error: reset session (it may be dead) and surface.
+    mcpReset();
+    return { ok: false, status: 502, error: parsed.error.message || 'MCP protocol error' };
+  }
+  const result = parsed.result || {};
+  if (result.isError) {
+    const text = (result.content || []).map(c => c.text || '').join('\n');
+    return { ok: false, status: 502, error: text || 'MCP tool returned an error', text };
+  }
+  const text = (result.content || []).map(c => c.text || '').join('\n');
+  let data = null;
+  try { data = JSON.parse(text); } catch (e) { data = { raw: text }; }
+  return { ok: true, status: 200, data };
+}
+
+// Call a raw Chia RPC through the chaimcp `chia_rpc` passthrough tool.
+// service: full_node | wallet | data_layer; endpoint: bare RPC path (no /v1/).
+async function callChiaRpcViaMcp(service, endpoint, body = {}) {
+  if (!CHIA_MCP_TOKEN) {
+    return { ok: false, status: 503, error: 'Chia bridge not configured: CHIA_MCP_TOKEN is not set on the gateway' };
+  }
+  const r = await mcpCallTool('chia_rpc', { service, path: endpoint, payload: body });
+  return r;
 }
 
 const PORT = process.env.PORT || 3001;
@@ -77,12 +155,11 @@ export const COMMUNITY_STORE_ID = '00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a
 export const INITIAL_COMMUNITY_STORE = {
   storeId: COMMUNITY_STORE_ID,
   storeName: 'Bosons Feed Store',
-  rootHash: '0x957251c58478bc551a01dc15ec72dd53d26d2965d7c18244a9ea4d06acf0ba91',
+  rootHash: null,
   lastSynced: Date.now(),
   kvPairs: {
     type: 'social_feed',
-    category: 'Community Feed',
-    description: 'Public community feed anchored to live Chia DataLayer DIG Node',
+    description: 'Public community feed relayed via the local DIG gateway (not anchored on-chain)',
     records_count: '3',
     retracted_ids: '[]',
     payload: JSON.stringify([
@@ -97,8 +174,8 @@ export const INITIAL_COMMUNITY_STORE = {
         updatedAtTimestamp: 1785585900000,
         likes: 42,
         entangles: 12,
-        signature: '0x8f2a...99e1',
-        merkleRoot: '0x4b12...8c90',
+        signature: null,
+        merkleRoot: null,
         synced: true,
         replies: [
           { id: 'r1', author: 'xch1v7u6...p8', authorName: 'ChiaBuilder_99', text: 'Verified on DataLayer DIG node! Impressive speed.', timestamp: 'Aug 1, 2026', createdAt: '2026-08-01T12:05:00.000Z', createdAtTimestamp: 1785585900000 }
@@ -115,8 +192,8 @@ export const INITIAL_COMMUNITY_STORE = {
         updatedAtTimestamp: 1785578400000,
         likes: 89,
         entangles: 31,
-        signature: '0x1c3a...44b2',
-        merkleRoot: '0x7a89...1e23',
+        signature: null,
+        merkleRoot: null,
         synced: true,
         replies: []
       },
@@ -131,8 +208,8 @@ export const INITIAL_COMMUNITY_STORE = {
         updatedAtTimestamp: 1785520800000,
         likes: 64,
         entangles: 19,
-        signature: '0x9d4e...11a2',
-        merkleRoot: '0x3c12...9f88',
+        signature: null,
+        merkleRoot: null,
         synced: true,
         replies: []
       }
@@ -412,7 +489,7 @@ export function upsertDataStore(store) {
     ...store,
     storeId: store.storeId,
     storeName: store.storeName || existing?.storeName || 'DIG DataStore',
-    rootHash: store.rootHash || existing?.rootHash || ('0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')),
+    rootHash: store.rootHash || existing?.rootHash || null,
     lastSynced: Date.now(),
     kvPairs: mergedKvPairs
   };
@@ -660,99 +737,310 @@ export function handleRequest(req, res) {
     return;
   }
 
-  // 9. GET /api/chia/status - Live Chia Blockchain status
+  // 9. GET /api/chia/status - Live Chia full-node status (via chaimcp bridge)
   if (pathname === '/api/chia/status' && req.method === 'GET') {
     (async () => {
-      try {
-        const rpcRes = await callChiaRpc('full_node', 'get_blockchain_state', {});
-        if (rpcRes && rpcRes.ok) {
-          const data = await rpcRes.json();
-          const peak = data.blockchain_state?.peak;
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({
-            success: true,
-            network: process.env.CHIA_NETWORK || 'testnet11',
-            height: peak?.height || 4705160,
-            synced: Boolean(data.blockchain_state?.sync?.synced),
-            difficulty: data.blockchain_state?.difficulty || 61696,
-            mempoolSize: data.blockchain_state?.mempool_size || 0,
-            mempoolCost: data.blockchain_state?.mempool_cost || 0,
-            peakHash: peak?.header_hash || '0xb9ea7e650b2d89fc8416adf4052a40919b7196a79a73800b5a12f0e94474cd13',
-            source: 'chia_full_node_rpc'
-          }));
-          return;
-        }
-      } catch (err) {}
-
+      const r = await callChiaRpcViaMcp('full_node', 'get_blockchain_state', {});
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error, source: 'chia_full_node_rpc' }));
+        return;
+      }
+      // get_blockchain_state has no network_name field; read it from the real
+      // get_network_info RPC (best-effort — a bridge hiccup must not fail status).
+      const net = await callChiaRpcViaMcp('full_node', 'get_network_info', {}).catch(() => ({ ok: false, data: null }));
+      const network = (net.ok && net.data?.network_name) || process.env.CHIA_NETWORK || null;
+      const state = r.data?.blockchain_state || {};
+      const peak = state.peak || {};
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         success: true,
-        network: process.env.CHIA_NETWORK || 'testnet11',
-        height: 4705160,
-        synced: true,
-        difficulty: 61696,
-        mempoolSize: 3531,
-        peakHash: '0xb9ea7e650b2d89fc8416adf4052a40919b7196a79a73800b5a12f0e94474cd13',
-        source: 'telemetry_cached'
+        network,
+        height: peak.height ?? null,
+        synced: Boolean(state.sync?.synced),
+        difficulty: state.difficulty ?? null,
+        mempoolSize: state.mempool_size ?? 0,
+        mempoolCost: state.mempool_cost ?? 0,
+        peakHash: peak.header_hash ?? null,
+        peakTimestamp: peak.timestamp ?? null,
+        source: 'chia_full_node_rpc'
       }));
-    })();
-    return;
-  }
-
-  // 10. POST /api/chia/rpc - Generic authenticated Chia RPC proxy
-  if (pathname === '/api/chia/rpc' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      try {
-        const { service = 'full_node', endpoint = 'get_blockchain_state', params = {} } = JSON.parse(body || '{}');
-        const rpcRes = await callChiaRpc(service, endpoint, params);
-        const data = await rpcRes.json();
-        res.writeHead(rpcRes.status, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(data));
-      } catch (err) {
-        res.writeHead(502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: err.message }));
-      }
+    })().catch(err => {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: err.message, source: 'chia_full_node_rpc' }));
     });
     return;
   }
 
-  // 11. POST /api/chia/take-offer - Take a Chia Offer via Node / Wallet RPC
+  // 10. POST /api/chia/rpc - Generic Chia RPC passthrough via the chaimcp bridge.
+  // Body: { service: full_node|wallet|data_layer, endpoint: <bare rpc path>, params: {} }
+  if (pathname === '/api/chia/rpc' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Invalid JSON body' }));
+        return;
+      }
+      const { service = 'full_node', endpoint = 'get_blockchain_state', params = {} } = parsedBody;
+      if (!service || !endpoint) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'service and endpoint are required' }));
+        return;
+      }
+      const r = await callChiaRpcViaMcp(service, endpoint, params).catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, ...(r.data || {}), source: 'chia_rpc' }));
+    });
+    return;
+  }
+
+  // 11. POST /api/chia/take-offer - Execute a non-custodial Chia offer on-chain.
+  // Honest: success is only returned when the wallet RPC actually produced a tx_id.
   if (pathname === '/api/chia/take-offer' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
-      try {
-        const { offer, fee = 0.00005 } = JSON.parse(body || '{}');
-        if (!offer) {
-          res.writeHead(400, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: 'Missing offer parameter' }));
-          return;
-        }
-
-        try {
-          const rpcRes = await callChiaRpc('wallet', 'take_offer', { offer, fee: Math.round(fee * 1e12) });
-          if (rpcRes && rpcRes.ok) {
-            const data = await rpcRes.json();
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ success: true, trade_record: data.trade_record, txId: data.trade_record?.trade_id }));
-            return;
-          }
-        } catch (e) {}
-
-        const txId = '0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          success: true,
-          txId,
-          network: 'testnet11',
-          summary: 'Offer accepted and submitted to Chia Testnet11 node mempool'
-        }));
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: err.message }));
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Invalid JSON body' }));
+        return;
       }
+      const { offer, fee = 0.00005 } = parsedBody;
+      if (!offer) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Missing offer parameter' }));
+        return;
+      }
+      const r = await callChiaRpcViaMcp('wallet', 'take_offer', { offer, fee: Math.round(fee * 1e12) })
+        .catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      // Real chia 2.7.3 take_offer returns { trade_record: { trade_id, ... } }.
+      const txId = data.trade_record?.trade_id || data.tx_id || data.trade_id || null;
+      if (data.error) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error, network: data.network || null }));
+        return;
+      }
+      // Honest: success is only returned when the wallet RPC actually produced a trade id.
+      if (!txId) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error || 'take_offer returned no trade id', network: data.network_name || null }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        txId,
+        tradeId: txId,
+        network: data.network_name || null,
+        trade_record: data.trade_record || null,
+        summary: 'Offer executed on-chain; transaction broadcast to mempool',
+        source: 'chia_wallet_rpc'
+      }));
+    });
+    return;
+  }
+
+  // 12. Chia DataLayer endpoints (real store ids / roots via chaimcp bridge).
+  // All of these go through the data_layer RPC. Writes are wallet-gated: until the
+  // wallet finishes syncing they return the node's real error, never a fake root.
+
+  // POST /api/chia/datalayer/store - Create a new DataLayer store
+  if (pathname === '/api/chia/datalayer/store' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) { parsedBody = {}; }
+      const { fee = 0 } = parsedBody;
+      const r = await callChiaRpcViaMcp('data_layer', 'create_data_store', { fee }).catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      if (data.error) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, storeId: data.id || null, txs: data.txs || null, source: 'chia_data_layer_rpc' }));
+    });
+    return;
+  }
+
+  // POST /api/chia/datalayer/update - Batch key-value update on a store.
+  // Body: { id, changes: [{ action: 'insert'|'delete', key, value? }], fee?, commit? }
+  // keys/values are UTF-8 strings or hex; commit=true submits the new root on-chain
+  // (tx_id returned). commit=false leaves a pending root (see /store/submit-root).
+  if (pathname === '/api/chia/datalayer/update' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Invalid JSON body' }));
+        return;
+      }
+      const { id, changes, fee = 0, commit = true } = parsedBody;
+      if (!id || !Array.isArray(changes) || changes.length === 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'id and non-empty changes[] are required' }));
+        return;
+      }
+      const toHex = (v, required) => {
+        if (v == null) return required ? null : null;
+        if (typeof v === 'string') return /^0x[0-9a-fA-F]*$/.test(v) ? v.slice(2) : Buffer.from(v, 'utf8').toString('hex');
+        return required ? null : null;
+      };
+      const changelist = changes.map(c => {
+        const action = c.action === 'delete' ? 'delete' : 'insert';
+        const key = toHex(c.key, true);
+        if (!key) return null;
+        const item = { action, key };
+        if (action === 'insert') {
+          item.value = toHex(c.value, false) || '';
+        }
+        return item;
+      }).filter(Boolean);
+      if (changelist.length === 0) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'No valid changes (key required, insert requires value)' }));
+        return;
+      }
+      const r = await callChiaRpcViaMcp('data_layer', 'batch_update', { id, changelist, fee, submit_on_chain: commit })
+        .catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      if (data.error) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        storeId: id,
+        committed: commit,
+        txId: data.tx_id || null,
+        source: 'chia_data_layer_rpc'
+      }));
+    });
+    return;
+  }
+
+  // POST /api/chia/datalayer/store/submit-root - Submit pending root(s) on-chain.
+  // Body: { id?, fee? } — when id is given, submit_all_pending_roots is used (the
+  // 2.7.3 data_layer API submits all pending roots in one tx).
+  if (pathname === '/api/chia/datalayer/store/submit-root' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) { parsedBody = {}; }
+      const { fee = 0 } = parsedBody;
+      const r = await callChiaRpcViaMcp('data_layer', 'submit_all_pending_roots', { fee }).catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      if (data.error) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error }));
+        return;
+      }
+      const txIds = Array.isArray(data.tx_id) ? data.tx_id : (data.tx_id ? [data.tx_id] : []);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, txIds, txId: txIds[0] || null, source: 'chia_data_layer_rpc' }));
+    });
+    return;
+  }
+
+  // GET /api/chia/datalayer/store/:id - Current root (hash, confirmed, timestamp)
+  if (pathname.startsWith('/api/chia/datalayer/store/') && pathname.endsWith('/root') && req.method === 'GET') {
+    const id = pathname.replace('/api/chia/datalayer/store/', '').replace(/\/$/, '').replace(/\/root$/, '');
+    (async () => {
+      const r = await callChiaRpcViaMcp('data_layer', 'get_root', { id }).catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      if (data.error) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error, storeId: id }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, storeId: id, rootHash: data.hash || null, confirmed: Boolean(data.confirmed), timestamp: data.timestamp || null, source: 'chia_data_layer_rpc' }));
+    })().catch(err => {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: err.message }));
+    });
+    return;
+  }
+
+  // GET /api/chia/datalayer/store/:id/value?key=<key>&rootHash=<optional>
+  if (pathname.startsWith('/api/chia/datalayer/store/') && pathname.endsWith('/value') && req.method === 'GET') {
+    const urlParts = pathname.replace('/api/chia/datalayer/store/', '').replace(/\/$/, '').replace(/\/value$/, '');
+    const id = urlParts.split('/')[0];
+    const qIdx = req.url.indexOf('?');
+    const query = new URLSearchParams(qIdx >= 0 ? req.url.slice(qIdx + 1) : '');
+    const key = query.get('key');
+    (async () => {
+      if (!id || !key) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'store id and ?key= are required' }));
+        return;
+      }
+      const payload = { id, key: /^0x[0-9a-fA-F]*$/.test(key) ? key.slice(2) : Buffer.from(key, 'utf8').toString('hex') };
+      const rootHash = query.get('rootHash');
+      if (rootHash) payload.root_hash = rootHash.replace(/^0x/, '');
+      const r = await callChiaRpcViaMcp('data_layer', 'get_value', payload).catch(err => ({ ok: false, status: 502, error: err.message }));
+      if (!r.ok) {
+        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: r.error }));
+        return;
+      }
+      const data = r.data || {};
+      if (data.error) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error, storeId: id }));
+        return;
+      }
+      let value = data.value ?? null;
+      if (typeof value === 'string' && value.length > 0) {
+        try { value = Buffer.from(value, 'hex').toString('utf8'); } catch (e) { /* keep hex */ }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, storeId: id, key, value, found: data.value != null, source: 'chia_data_layer_rpc' }));
+    })().catch(err => {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: err.message }));
     });
     return;
   }

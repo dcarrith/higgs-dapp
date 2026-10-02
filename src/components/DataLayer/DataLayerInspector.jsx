@@ -108,7 +108,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
     if (!newKeyInput.trim() || !activeStoreToMutate) return;
 
     activeStoreToMutate.kvPairs[newKeyInput.trim()] = newValInput.trim() || 'true';
-    activeStoreToMutate.rootHash = '0x' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    activeStoreToMutate.rootHash = null; // local relay record — no on-chain Merkle root
 
     setNewKeyInput('');
     setNewValInput('');
@@ -116,7 +116,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
   };
 
   const handleReplicateStore = (storeId) => {
-    setReplicateStatus(`DataStore ${storeId.substring(0, 10)}... successfully broadcasted to 12 P2P DIG Nodes!`);
+    setReplicateStatus(`DataStore ${storeId.substring(0, 10)}... relayed to local DIG gateway (not anchored on-chain)`);
     setTimeout(() => setReplicateStatus(null), 3000);
   };
 
@@ -174,7 +174,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
                   </span>
                 </div>
                 <p className="text-xs font-mono text-slate-400 mt-1">
-                  Merkle Tree State Root anchored on Chia Testnet11
+                Merkle Tree State — local relay record (not anchored on-chain)
                 </p>
               </div>
 
@@ -208,14 +208,14 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
               <div className="p-4 rounded-2xl bg-black/60 border border-emerald-500/20 space-y-1">
                 <div className="text-slate-400 text-[11px] uppercase">Merkle Root Hash</div>
                 <div className="text-cyan-300 font-bold text-xs truncate select-all">
-                  {selectedDetailStore.rootHash}
+                  {selectedDetailStore.rootHash || '— (not anchored on-chain)'}
                 </div>
               </div>
 
               <div className="p-4 rounded-2xl bg-black/60 border border-emerald-500/20 space-y-1">
                 <div className="text-slate-400 text-[11px] uppercase">DIG Mirror Nodes</div>
                 <div className="text-violet-300 font-bold text-xs">
-                  {selectedDetailStore.mirrors || selectedDetailStore.active_mirrors || selectedDetailStore.replicationFactor || 12} Active Replicas
+                  {selectedDetailStore.mirrors || selectedDetailStore.active_mirrors || selectedDetailStore.replicationFactor || 0} Active Replicas
                 </div>
               </div>
             </div>
@@ -300,7 +300,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
                   type="submit"
                   className="btn-quantum-primary px-6 py-2.5 rounded-xl text-xs uppercase font-black cursor-pointer"
                 >
-                  Create DataStore & Emit On-Chain Root Hash
+                  Create DataStore (local relay)
                 </button>
               </div>
             </form>

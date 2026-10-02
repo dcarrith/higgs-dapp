@@ -111,7 +111,13 @@ export async function takeOfferViaExtension(offerString, fee = 0.00005) {
     }
   });
 
-  const txId = res?.id || res?.txId || res?.tradeId || ('0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''));
+  // Honest: only report success when the extension actually returned a tx id.
+  // There is no standard window.chia takeOffer that guarantees this in our env,
+  // so a missing id is surfaced as a failure rather than a fabricated one.
+  const txId = res?.id || res?.txId || res?.tradeId || null;
+  if (!txId) {
+    throw new Error('Wallet extension did not return a transaction id for the offer.');
+  }
 
   return {
     success: true,
@@ -135,16 +141,20 @@ export async function takeOfferViaNode(offerString, fee = 0.00005) {
     body: JSON.stringify({ offer: offerString, fee })
   });
 
-  if (!response.ok) {
-    const errData = await response.json().catch(() => ({ error: 'Failed to submit offer to Chia node' }));
-    throw new Error(errData.error || `Node RPC responded with HTTP ${response.status}`);
+  const data = await response.json().catch(() => ({}));
+
+  // Honest: the gateway only returns success:true with a real tx_id. Any
+  // non-2xx or success:false (e.g. wallet not synced) is a real failure —
+  // never fabricate a tx id.
+  if (!response.ok || data.success === false || !data.txId) {
+    throw new Error(data.error || 'Chia node could not execute the offer.');
   }
 
-  const data = await response.json();
   return {
     success: true,
-    txId: data.txId || data.trade_record?.summary?.trade_id || ('0x' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('')),
-    tradeRecord: data.trade_record,
+    txId: data.txId,
+    tradeRecord: data.trade_record || null,
+    network: data.network || null,
     source: 'chia-node-rpc'
   };
 }
@@ -161,26 +171,23 @@ export async function fetchBlockchainState() {
     const res = await fetch(endpoint, {
       method: 'GET',
       headers: { 'Accept': 'application/json' },
-      signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(8000)
     });
 
     if (res.ok) {
       const data = await res.json();
-      return data;
+      // Honest: the gateway returns success:false with a real error when the
+      // node/bridge is unreachable. Surface that instead of fake telemetry.
+      if (data.success === false) {
+        return { success: false, error: data.error, network: data.network || null };
+      }
+      return { success: true, ...data };
     }
-  } catch (e) {}
-
-  // Fallback telemetry conforming to active network
-  const net = getActiveNetwork();
-  return {
-    network: net.id,
-    height: 4705160,
-    synced: true,
-    difficulty: 61696,
-    mempoolSize: 3531,
-    mempoolCost: 107005142370,
-    peakHash: '0xb9ea7e650b2d89fc8416adf4052a40919b7196a79a73800b5a12f0e94474cd13'
-  };
+    const err = await res.json().catch(() => ({}));
+    return { success: false, error: err.error || `Chia status endpoint returned HTTP ${res.status}`, network: null };
+  } catch (e) {
+    return { success: false, error: e.message, network: null };
+  }
 }
 
 /**
@@ -230,4 +237,143 @@ export function getExplorerUrl(first, second = 'coin', third = null) {
   // Chia transactions are coin spends; Spacescan accepts full hex under /coin/ (e.g. /coin/0x...)
   const coinId = clean.startsWith('0x') ? clean : `0x${clean}`;
   return `${net.explorerCoinUrl}/${coinId}`;
+}
+
+/**
+ * Gateway endpoint resolver (same-origin in deployed/test environments).
+ */
+function gatewayEndpoint(path) {
+  return typeof window !== 'undefined' && window.location?.origin
+    ? `${window.location.origin}${path}`
+    : path;
+}
+
+/**
+ * Sign a message with the NODE WALLET key via the gateway (`sign_message_by_address`).
+ *
+ * Honest contract: NEVER fabricates a signature and never throws. The returned
+ * `signature` is a real BLS G2 from the node wallet's key OR null with a
+ * `reason`. `method` is always 'server_wallet' — the attestation is by the node
+ * wallet's key, NOT by the simulated browser address, so callers must label it
+ * accordingly and must not claim the user address signed.
+
+ * @param {string} message
+ * @param {string} address - Address to sign for (node wallet keychain)
+ * @returns {Promise<{ signature: (string|null), pubkey: (string|null), method: string, attested: boolean, reason: (string|null), network: (string|null) }>}
+ */
+export async function chiaSignMessage(message, address) {
+  if (!address) {
+    return { signature: null, pubkey: null, method: 'server_wallet', attested: false, reason: 'No address available to attest with', network: null };
+  }
+  try {
+    const res = await fetch(gatewayEndpoint('/api/chia/rpc'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service: 'wallet',
+        endpoint: 'sign_message_by_address',
+        params: { address, message, is_hex: false }
+      }),
+      signal: AbortSignal.timeout(30000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false || !data.signature) {
+      return { signature: null, pubkey: data.pubkey || null, method: 'server_wallet', attested: false, reason: data.error || `Signing service returned HTTP ${res.status}`, network: null };
+    }
+    return { signature: data.signature, pubkey: data.pubkey || null, method: 'server_wallet', attested: true, reason: null, network: null };
+  } catch (e) {
+    return { signature: null, pubkey: null, method: 'server_wallet', attested: false, reason: e.message || 'Signing service unreachable', network: null };
+  }
+}
+
+/**
+ * Fetch the live on-chain root for a DataLayer store via the gateway.
+ * @param {string} storeId - real on-chain store coin id (hex, 0x optional)
+ * @returns {Promise<{ ok: boolean, rootHash: (string|null), confirmed: (boolean|null), timestamp: (number|null), error: (string|null) }>}
+ */
+export async function fetchDatalayerRoot(storeId) {
+  if (!storeId) {
+    return { ok: false, rootHash: null, confirmed: null, timestamp: null, error: 'No on-chain store id' };
+  }
+  try {
+    const res = await fetch(gatewayEndpoint(`/api/chia/datalayer/store/${encodeURIComponent(storeId)}/root`), {
+      method: 'GET',
+      headers: { 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(15000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      return { ok: false, rootHash: null, confirmed: null, timestamp: null, error: data.error || `Store root lookup returned HTTP ${res.status}` };
+    }
+    return { ok: true, rootHash: data.rootHash || null, confirmed: data.confirmed ?? null, timestamp: data.timestamp ?? null, error: null };
+  } catch (e) {
+    return { ok: false, rootHash: null, confirmed: null, timestamp: null, error: e.message };
+  }
+}
+
+/**
+ * Verify a claimed on-chain DataLayer root by comparison against the LIVE root.
+ * Verification is comparison, not theater:
+ *  - no claimed root (the normal unanchored state) → verified:false, 'not anchored'
+ *  - live root fetched but `confirmed:false` → verified:false, 'unconfirmed'
+ *  - claimed root differs from live root → verified:false, 'mismatch'
+ *  - claimed root equals a confirmed live root → verified:true
+ *
+ * @param {string} storeId - real on-chain store coin id
+ * @param {string} claimedRoot - root claimed by the record (null when never anchored)
+ * @returns {Promise<{ verified: boolean, confirmed: (boolean|null), liveRoot: (string|null), claimedRoot: (string|null), reason: (string|null) }>}
+ */
+export async function verifyDataLayerValue(storeId, claimedRoot) {
+  const claimed = claimedRoot || null;
+  const live = await fetchDatalayerRoot(storeId);
+  if (!live.ok) {
+    return { verified: false, confirmed: null, liveRoot: null, claimedRoot: claimed, reason: live.error || 'not anchored on-chain yet' };
+  }
+  if (!claimed) {
+    return { verified: false, confirmed: live.confirmed, liveRoot: live.rootHash, claimedRoot: null, reason: 'not anchored on-chain yet' };
+  }
+  const norm = (h) => String(h || '').replace(/^0x/, '').toLowerCase();
+  if (live.confirmed === false) {
+    return { verified: false, confirmed: false, liveRoot: live.rootHash, claimedRoot: claimed, reason: 'on-chain root is not confirmed yet' };
+  }
+  if (norm(claimed) !== norm(live.rootHash)) {
+    return { verified: false, confirmed: live.confirmed ?? null, liveRoot: live.rootHash, claimedRoot: claimed, reason: 'claimed root does not match the live on-chain root' };
+  }
+  return { verified: true, confirmed: live.confirmed ?? true, liveRoot: live.rootHash, claimedRoot: claimed, reason: null };
+}
+
+/**
+ * Write a key-value record to an on-chain DataLayer store via the gateway
+ * (`batch_update` with `submit_on_chain: true`). Returns a real tx id or null.
+ * @param {string} storeId - real on-chain store coin id
+ * @param {string} key
+ * @param {string} value
+ * @param {{ commit?: boolean, fee?: number }} [opts]
+ * @returns {Promise<{ ok: boolean, txId: (string|null), error: (string|null) }>}
+ */
+export async function anchorDataLayerRecord(storeId, key, value, opts = {}) {
+  if (!storeId) {
+    return { ok: false, txId: null, error: 'No on-chain store id to anchor to' };
+  }
+  const stringValue = typeof value === 'string' ? value : JSON.stringify(value);
+  try {
+    const res = await fetch(gatewayEndpoint('/api/chia/datalayer/update'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: storeId,
+        changes: [{ action: 'insert', key, value: stringValue }],
+        fee: opts.fee ?? 0.00005,
+        commit: opts.commit !== false
+      }),
+      signal: AbortSignal.timeout(30000)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      return { ok: false, txId: null, error: data.error || `DataLayer write returned HTTP ${res.status}` };
+    }
+    return { ok: Boolean(data.txId), txId: data.txId || null, error: data.txId ? null : 'No tx id returned by the DataLayer write' };
+  } catch (e) {
+    return { ok: false, txId: null, error: e.message };
+  }
 }

@@ -25,7 +25,7 @@ describe('DataLayerInspector Component', () => {
       </WalletProvider>
     );
 
-    const submitBtn = screen.getByRole('button', { name: /Create DataStore & Emit On-Chain Root Hash/i });
+    const submitBtn = screen.getByRole('button', { name: /Create DataStore/i });
 
     // Empty submit -> returns early
     fireEvent.click(submitBtn);
@@ -78,7 +78,7 @@ describe('DataLayerInspector Component', () => {
     const replicateBtns = screen.getAllByRole('button', { name: /Replicate DIG/i });
     fireEvent.click(replicateBtns[0]);
 
-    expect(screen.getByText(/successfully broadcasted to 12 P2P DIG Nodes/i)).toBeInTheDocument();
+    expect(screen.getByText(/relayed to local DIG gateway/i)).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(3200);

@@ -354,22 +354,24 @@ export default function AdminDashboard() {
       targetWorker: 'DIG Relay Node #142',
       inputData: {
         action: 'RECONCILE_DELTA',
-        storeId: '00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f',
+        storeId: 'local-bosons-feed-store',
         storeName: 'Bosons Feed Store',
-        rootHash: '0x957251c58478bc551a01dc15ec72dd53d26d2965d7c18244a9ea4d06acf0ba91',
+        // Local relay reconciliation — no on-chain anchor exists yet.
+        rootHash: null,
         diffBatchSize: 3,
-        coinSingleton: '0x7a891e23...chia'
+        coinSingleton: null
       },
       resultData: {
         status: 'SUCCESS',
-        spendHeight: 421900,
+        // Relay completion only — no on-chain spend or merkle verification occurred.
+        spendHeight: null,
         syncedRecords: 3,
-        merkleVerified: true
+        merkleVerified: false
       },
       logs: [
         '[12:00:01] Received delta batch mutation from client',
         '[12:00:01] Verifying signature against DID did:chia:dr_quantum',
-        '[12:00:02] Recalculating Merkle root hash: 0x9572...ba91',
+        '[12:00:02] Local delta digested (relay only, not anchored on-chain)',
         '[12:00:02] Broadcasted Streamable HTTP chunk to 24 connected peers'
       ]
     },
@@ -390,7 +392,7 @@ export default function AdminDashboard() {
       },
       resultData: {
         status: 'SUCCESS',
-        integrityHash: '0x4b12a7b8c9d0e1f2',
+        integrityHash: null,
         stateValid: true
       },
       logs: [
@@ -583,7 +585,7 @@ export default function AdminDashboard() {
         did: 'did:julia:xch1v7u6t5r4e3w2q1a9s8d7f6g5h4j3k2l1m0n9p8',
         threshold: 'age_over_18',
         zkProofSystem: 'Groth16_Snark',
-        nullifier: '0x9f8e12a4b3c2d1e0'
+        nullifier: null
       },
       resultData: {
         verified: true,

@@ -41,7 +41,7 @@ export function buildHashRoute(tab, itemTitleOrSlug = '') {
  * @returns {string} Truncated Merkle root representation
  */
 export function formatMerkleRoot(hash, startChars = 6, endChars = 4) {
-  if (!hash || typeof hash !== 'string') return '0x4b12...8c90';
+  if (!hash || typeof hash !== 'string') return '—';
   const trimmed = hash.trim();
   if (trimmed.includes('...')) {
     return trimmed;

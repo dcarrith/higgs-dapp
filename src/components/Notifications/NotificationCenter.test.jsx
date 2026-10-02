@@ -39,8 +39,7 @@ describe('NotificationCenter Component', () => {
 
     // Verify modal header & trigger details summary
     expect(screen.getByText(/Signal Trigger & On-Chain Event Summary/i)).toBeInTheDocument();
-    expect(screen.getByText(/Atomic swap executed via Chia Testnet11/i)).toBeInTheDocument();
-    expect(screen.getByText(/Block #421,980/i)).toBeInTheDocument();
+    expect(screen.getByText(/Atomic swap relayed via local DIG gateway/i)).toBeInTheDocument();
 
     // Test Mark as Unread in modal
     const markUnreadBtn = screen.getAllByRole('button', { name: /Mark as Unread/i })[0];

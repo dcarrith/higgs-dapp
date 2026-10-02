@@ -1,10 +1,25 @@
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import QuantumGroups from './QuantumGroups';
 import { WalletProvider } from '../../context/WalletContext';
 import RightSidebar from '../RightSidebar';
 
 describe('QuantumGroups Component', () => {
+  // Deterministic gateway bridge: wallet sign RPC resolves; everything else offline.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('sign_message')) {
+        return { ok: true, status: 200, json: async () => ({ success: true, signature: 'sig_' + 'ab'.repeat(48), pubkey: '0x' + 'cd'.repeat(48) }) };
+      }
+      return { ok: false, status: 502, json: async () => ({ success: false, error: 'offline' }) };
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('renders groups hub header, full-width search, field pills, type pills, and filters clusters', () => {
     render(
       <WalletProvider>

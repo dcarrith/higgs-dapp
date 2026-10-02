@@ -11,7 +11,6 @@ import { evaluateContentSafety } from '../../services/quarkyAegisModeratorServic
 import { useDigContentGate } from '../../hooks/useDigContentGate';
 import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActivityTimestamp, sortBosonsByActivity, INITIAL_BOSONS_SEED } from '../../services/digStorageService';
 import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
-import { createChiaOffer } from '../../services/chiaOfferService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 
@@ -400,30 +399,11 @@ export default function BosonFeed({ initialSlug = '' }) {
       const nowIso = new Date().toISOString();
       const nowTs = Date.now();
 
-      let rawOfferPayload = attachedNft?.rawOffer;
-      if (nftForSale && (!rawOfferPayload || typeof rawOfferPayload !== 'string' || !rawOfferPayload.startsWith('offer1'))) {
-        try {
-          rawOfferPayload = createChiaOffer({
-            makerAddress: address || (activeNetwork === 'testnet11' ? 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0' : 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0'),
-            offered: {
-              type: 'NFT',
-              id: attachedNft.chiaNftId || attachedNft.id || `nft_${Date.now()}`,
-              name: attachedNft.title || attachedNft.name || 'Chia NFT',
-              amount: 1
-            },
-            requested: {
-              type: 'XCH',
-              amount: parseFloat(nftPrice || attachedNft.price || '1.5'),
-              name: activeNetwork === 'testnet11' ? 'TXCH' : 'XCH'
-            },
-            fee: 0.00005,
-            useBech32m: true,
-            network: activeNetwork || 'testnet11'
-          });
-        } catch (e) {
-          console.warn('Could not generate raw offer:', e);
-        }
-      }
+      // Honest: only a real offer1... payload from the listing is carried.
+      // Client-side offer fabrication is not allowed.
+      const rawOfferPayload = (typeof attachedNft?.rawOffer === 'string' && attachedNft.rawOffer.startsWith('offer1'))
+        ? attachedNft.rawOffer
+        : null;
 
       const attachedNftPayload = attachedNft ? {
         ...attachedNft,
@@ -450,8 +430,8 @@ export default function BosonFeed({ initialSlug = '' }) {
         updatedAtTimestamp: nowTs,
         likes: 0,
         entangles: 0,
-        signature: sigData.signature.substring(0, 10) + '...',
-        merkleRoot: bosonsFeedStore?.rootHash || '0x4b12...8c90',
+        signature: sigData?.signature ? sigData.signature.substring(0, 10) + '...' : null,
+        merkleRoot: bosonsFeedStore?.rootHash || null,
         synced: true,
         contentRating: safetyEval.contentRating,
         safetyCategory: safetyEval.safetyCategory,
@@ -1080,7 +1060,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                     </span>
                   )}
                   <span 
-                    title={boson.merkleRoot ? `Chia DataLayer Merkle Root: ${boson.merkleRoot}` : 'Chia DataLayer Merkle Root: 0x4b12...8c90'}
+                    title={boson.merkleRoot ? `Chia DataLayer Merkle Root: ${boson.merkleRoot}` : 'No on-chain Merkle root (local relay record)'}
                     className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-500/30 flex items-center gap-1 cursor-default select-none shadow-[0_0_10px_rgba(16,185,129,0.15)] shrink-0"
                   >
                     <Database className="w-3 h-3 text-emerald-400 shrink-0" />
@@ -1270,7 +1250,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                             ) : null}
                           </div>
                           <div className="font-bold text-white text-sm truncate">{boson.nft.title || boson.nft.name || 'Quantum NFT'}</div>
-                          <div className="text-[10px] text-slate-400 truncate font-mono">Launcher: {boson.nft.launcherId || '0x7a89...nft'}</div>
+                          <div className="text-[10px] text-slate-400 truncate font-mono">Launcher: {boson.nft.launcherId || '—'}</div>
                         </div>
                       </div>
 
@@ -1289,10 +1269,16 @@ export default function BosonFeed({ initialSlug = '' }) {
               )}
 
               {/* Signature Info */}
-              <div className="text-[10px] font-mono text-slate-400 bg-black/40 p-2 rounded-xl border border-cyan-500/10 flex items-center justify-between">
-                <span>Signature: <span className="text-cyan-300">{boson.signature || '0x8f2a...99e1'}</span></span>
-                <span className="text-slate-500">Testnet11 Spend Height #421,900</span>
-              </div>
+              {boson.signature ? (
+                <div className="text-[10px] font-mono text-slate-400 bg-black/40 p-2 rounded-xl border border-cyan-500/10 flex items-center justify-between">
+                  <span>Signature: <span className="text-cyan-300">{boson.signature}</span></span>
+                  <span className="text-slate-500">Relay Attestation</span>
+                </div>
+              ) : (
+                <div className="text-[10px] font-mono text-slate-500 bg-black/30 p-2 rounded-xl border border-violet-500/10">
+                  Local relay record — no on-chain attestation
+                </div>
+              )}
 
               {/* Actions Bar */}
               <div className="flex items-center justify-between pt-3 border-t border-cyan-500/10 text-xs font-mono text-slate-400">

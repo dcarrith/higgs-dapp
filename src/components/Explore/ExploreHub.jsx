@@ -103,8 +103,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Quantum Superposition Metadata Store',
-        storeId: '0x8f1234567890abcdef1234567890abcdef12345678',
-        rootHash: '0x9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d3c2b1a0f',
+        storeId: null,
+        rootHash: null,
         mirrors: 12,
         kvPairs: { particle_3d_positions: 'synced', merkle_nodes: 100, active_matrix: 'true' }
       }
@@ -176,8 +176,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'dig-mirrors',
       storeData: {
         label: 'Dark Matter Simulation DataStore',
-        storeId: '0x3b9a8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b',
-        rootHash: '0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b',
+        storeId: null,
+        rootHash: null,
         mirrors: 842,
         kvPairs: { n_body_particles: 1000000, galaxy_halo: 'synced', P2P_DIG_nodes: 842 }
       }
@@ -205,8 +205,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Chialisp Smart Coin Registry Store',
-        storeId: '0x9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b',
-        rootHash: '0x3f4e99d88c7b22e11a2b3c4d5e6f7a8b9c0d1e2f',
+        storeId: null,
+        rootHash: null,
         mirrors: 42,
         kvPairs: { verified_puzzles: 42, compiler_version: 'v0.9.1', clvm_cost_max: 1100000000 }
       }
@@ -267,8 +267,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Sub-Atomic Particle Collision Archive',
-        storeId: '0x5d6e11f0a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4',
-        rootHash: '0x8a9b77c25d6e11f03a4b5c6d7e8f9a0b1c2d3e4f',
+        storeId: null,
+        rootHash: null,
         mirrors: 64,
         kvPairs: { events_logged: 85420, energy_tev: 13.6, CERN_sync: '100%' }
       }
@@ -307,8 +307,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Decentralized Identity Indexer Store',
-        storeId: '0x11e288f933b466c722a133b455c688d999e077f8',
-        rootHash: '0x99e077f844d355c233b466c711e288f955c233b4',
+        storeId: null,
+        rootHash: null,
         mirrors: 185,
         kvPairs: { verified_dids: 185, schema_version: 'W3C-v1.0' }
       }

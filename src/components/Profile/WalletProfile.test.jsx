@@ -6,11 +6,23 @@ import { WalletProvider } from '../../context/WalletContext';
 describe('WalletProfile Component', () => {
   beforeEach(() => {
     localStorage.clear();
+    // Deterministic gateway bridge: wallet sign RPC resolves; everything else offline.
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('sign_message')) {
+        return { ok: true, status: 200, json: async () => ({ success: true, signature: 'sig_' + 'ab'.repeat(48), pubkey: '0x' + 'cd'.repeat(48) }) };
+      }
+      return { ok: false, status: 502, json: async () => ({ success: false, error: 'offline' }) };
+    }));
     Object.assign(navigator, {
       clipboard: {
         writeText: vi.fn().mockImplementation(() => Promise.resolve())
       }
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('renders disconnected state and connects wallet when button is clicked', () => {
@@ -166,7 +178,7 @@ describe('WalletProfile Component', () => {
       fireEvent.click(exportKeyBtn);
     });
 
-    expect(screen.getByText(/Verified Key Signature Payload/i)).toBeInTheDocument();
+    expect(screen.getByText(/Key Export Payload/i)).toBeInTheDocument();
 
     // Switch to Privacy tab
     const privacyTabBtn = screen.getByRole('button', { name: /^Privacy$/i });

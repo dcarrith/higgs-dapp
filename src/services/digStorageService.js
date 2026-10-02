@@ -4,7 +4,6 @@
  * with automated quota management, payload sanitization, and deep particle & reply reconciliation.
  */
 
-import { createChiaOffer } from './chiaOfferService.js';
 
 const LOCALSTORAGE_KEY = 'higgs_dapp_datastores';
 const IDB_NAME = 'higgs_dig_idb';
@@ -26,8 +25,8 @@ export const INITIAL_BOSONS_SEED = [
     updatedAtTimestamp: 1785679200000,
     likes: 31,
     entangles: 8,
-    signature: '0x3f8a...12d4',
-    merkleRoot: '0x9e12...4a88',
+    signature: null,
+    merkleRoot: null,
     synced: true,
     contentRating: 'mature_18',
     safetyCategory: 'violence_gore',
@@ -83,8 +82,8 @@ export const INITIAL_BOSONS_SEED = [
     updatedAtTimestamp: 1785585900000,
     likes: 42,
     entangles: 12,
-    signature: '0x8f2a...99e1',
-    merkleRoot: '0x4b12...8c90',
+    signature: null,
+    merkleRoot: null,
     synced: true,
     replies: [
       { id: 'r1', author: 'xch1v7u6...p8', authorName: 'ChiaBuilder_99', text: 'Verified on DataLayer DIG node! Impressive speed.', timestamp: 'Aug 1, 2026', createdAt: '2026-08-01T12:05:00.000Z', createdAtTimestamp: 1785585900000 }
@@ -101,8 +100,8 @@ export const INITIAL_BOSONS_SEED = [
     updatedAtTimestamp: 1785578400000,
     likes: 89,
     entangles: 31,
-    signature: '0x1c3a...44b2',
-    merkleRoot: '0x7a89...1e23',
+    signature: null,
+    merkleRoot: null,
     synced: true,
     replies: []
   },
@@ -117,8 +116,8 @@ export const INITIAL_BOSONS_SEED = [
     updatedAtTimestamp: 1785520800000,
     likes: 64,
     entangles: 19,
-    signature: '0x9d4e...11a2',
-    merkleRoot: '0x3c12...9f88',
+    signature: null,
+    merkleRoot: null,
     synced: true,
     replies: []
   }
@@ -495,14 +494,7 @@ export function mergeNftLists(baseNfts = [], incomingNfts = []) {
     if (!existing) {
       const validRawOffer = (typeof item.rawOffer === 'string' && item.rawOffer.startsWith('offer1'))
         ? item.rawOffer
-        : createChiaOffer({
-            makerAddress: item.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
-            offered: { type: 'NFT', id: item.chiaNftId || item.id, name: item.title || item.name || 'Chia NFT', amount: 1 },
-            requested: { type: 'XCH', amount: parseFloat(item.price || '1.0'), name: 'TXCH' },
-            fee: 0.00005,
-            useBech32m: true,
-            network: 'testnet11'
-          });
+        : null;
       map.set(key, { ...item, rawOffer: validRawOffer });
     } else {
       // If incoming item is explicitly marked for sale and not sold (e.g. relisted by new owner),
@@ -530,14 +522,7 @@ export function mergeNftLists(baseNfts = [], incomingNfts = []) {
         ? item.rawOffer
         : ((typeof existing.rawOffer === 'string' && existing.rawOffer.startsWith('offer1'))
             ? existing.rawOffer
-            : createChiaOffer({
-                makerAddress: item.maker || existing.maker || 'txch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0',
-                offered: { type: 'NFT', id: item.chiaNftId || existing.chiaNftId || item.id || existing.id, name: item.title || existing.title || 'Chia NFT', amount: 1 },
-                requested: { type: 'XCH', amount: parseFloat(item.price || existing.price || '1.0'), name: 'TXCH' },
-                fee: 0.00005,
-                useBech32m: true,
-                network: 'testnet11'
-              }));
+            : null);
 
       map.set(key, {
         ...existing,

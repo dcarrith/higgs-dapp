@@ -1,9 +1,24 @@
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import QuantumDAOs from './QuantumDAOs';
 import { WalletProvider } from '../../context/WalletContext';
 
 describe('QuantumDAOs Component', () => {
+  // Deterministic gateway bridge: wallet sign RPC resolves with a real-shaped
+  // signature so flows gated on signMessage proceed; everything else is offline.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('sign_message')) {
+        return { ok: true, status: 200, json: async () => ({ success: true, signature: 'sig_' + 'ab'.repeat(48), pubkey: '0x' + 'cd'.repeat(48) }) };
+      }
+      return { ok: false, status: 502, json: async () => ({ success: false, error: 'offline' }) };
+    }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('renders default proposals list and header', () => {
     render(
       <WalletProvider>

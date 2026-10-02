@@ -45,12 +45,12 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
     e.preventDefault();
     setIsMinting(true);
 
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
         const imageUrl = getImageUrl(activeImage);
         const imagePrompt = getImagePrompt(activeImage);
 
-        const nft = mintQuarkyNft({
+        const nft = await mintQuarkyNft({
           image: imageUrl,
           prompt: imagePrompt,
           destinationType,
@@ -87,10 +87,10 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
             <span>@quarky AI NFT Minter</span>
           </div>
           <h2 className="text-xl font-black text-white font-sans tracking-tight pt-1">
-            Mint AI Render to Chia Blockchain
+            Mint AI Render (Local Asset)
           </h2>
           <p className="text-xs font-mono text-slate-400">
-            Anchor non-custodial CHIP-0007 / CHIP-0054 digital asset to DataLayer
+            Store non-custodial CHIP-0007 / CHIP-0054 digital asset locally (not anchored on-chain)
           </p>
         </div>
 
@@ -110,13 +110,13 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
           <div className="space-y-4 p-4 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 text-xs font-mono animate-fadeIn text-center">
             <div className="flex items-center justify-center gap-2 text-sm font-bold text-emerald-400">
               <CheckCircle2 className="w-6 h-6 text-emerald-400 animate-bounce" />
-              <span>Chia NFT Successfully Minted!</span>
+              <span>Local NFT Asset Created</span>
             </div>
 
             <div className="space-y-1.5 text-[11px] text-slate-300 text-left bg-black/60 p-3 rounded-xl border border-emerald-500/30">
               <div><strong className="text-emerald-400">NFT ID:</strong> <span className="font-mono text-cyan-300">{mintedNft.id}</span></div>
-              <div><strong className="text-emerald-400">Launcher ID:</strong> <span className="font-mono text-slate-400">{mintedNft.launcherId.substring(0, 16)}...</span></div>
-              <div><strong className="text-emerald-400">Mint Height:</strong> <span className="font-mono text-slate-300">#{mintedNft.mintHeight}</span></div>
+              <div><strong className="text-emerald-400">Launcher ID:</strong> <span className="font-mono text-slate-400">{mintedNft.launcherId ? `${mintedNft.launcherId.substring(0, 16)}...` : '— not minted on-chain (local asset)'}</span></div>
+              <div><strong className="text-emerald-400">Mint Height:</strong> <span className="font-mono text-slate-300">{mintedNft.mintHeight != null ? `#${mintedNft.mintHeight}` : '— (local, unanchored)'}</span></div>
               <div><strong className="text-emerald-400">Destination:</strong> <span className="font-mono text-cyan-300">{destinationType === 'group' ? 'Quantum Group Asset Store' : 'Sovereign Media Store'}</span></div>
             </div>
 
@@ -203,7 +203,7 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
                 className="flex-1 btn-quantum-primary py-3 rounded-xl text-xs uppercase font-black cursor-pointer text-black shadow-[0_0_20px_rgba(0,255,255,0.4)] flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isMinting ? (
-                  <span>Minting on Testnet11...</span>
+                  <span>Creating local asset...</span>
                 ) : (
                   <>
                     <span>Confirm NFT Mint</span>

@@ -35,9 +35,9 @@ describe('urlUtils Module', () => {
     expect(formatMerkleRoot('0x4b128c90e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8')).toBe('0x4b12...a7b8');
     expect(formatMerkleRoot('0x7a891e23f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1')).toBe('0x7a89...b0c1');
     expect(formatMerkleRoot('0x4b12...8c90')).toBe('0x4b12...8c90');
-    expect(formatMerkleRoot('')).toBe('0x4b12...8c90');
-    expect(formatMerkleRoot(null)).toBe('0x4b12...8c90');
-    expect(formatMerkleRoot(undefined)).toBe('0x4b12...8c90');
+    expect(formatMerkleRoot('')).toBe('—');
+    expect(formatMerkleRoot(null)).toBe('—');
+    expect(formatMerkleRoot(undefined)).toBe('—');
     expect(formatMerkleRoot('0x123')).toBe('0x123');
   });
 });

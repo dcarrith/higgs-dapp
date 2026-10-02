@@ -236,7 +236,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
   const handleExportPublicKey = async () => {
     try {
-      let sig = '0x123...456';
+      let sig = null;
       if (typeof signMessage === 'function') {
         const res = await signMessage('Export Public Verification Key');
         if (res && res.signature) sig = res.signature;
@@ -244,7 +244,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
       setExportedKey({
         address,
         did,
-        pubKey: '0x4b128c90d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e01a2b3c4d5e6f7a8',
+        pubKey: null,
         signature: sig
       });
     } catch (err) {
@@ -1616,10 +1616,11 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
                 {exportedKey && (
                   <div className="p-4 rounded-xl bg-black/80 border border-cyan-500/40 space-y-2.5 font-mono">
-                    <div className="font-bold text-cyan-300 font-sans text-sm">Verified Key Signature Payload</div>
-                    <div>DID: <span className="text-white">{exportedKey.did}</span></div>
-                    <div>Public Key: <span className="text-cyan-400">{exportedKey.pubKey}</span></div>
-                    <div className="text-[10px] text-slate-400 truncate">Signature: {exportedKey.signature}</div>
+                    <div className="font-bold text-cyan-300 font-sans text-sm">Key Export Payload</div>
+                    <div>Wallet Address: <span className="text-white">{exportedKey.address || '—'}</span></div>
+                    <div>DID: <span className="text-white">{exportedKey.did || '—'}</span></div>
+                    <div>Public Key: <span className="text-cyan-400">{exportedKey.pubKey || '— (not attested on-chain)'}</span></div>
+                    <div className="text-[10px] text-slate-400 truncate">Signature: {exportedKey.signature || '— (not attested)'}</div>
                   </div>
                 )}
               </div>
@@ -1705,7 +1706,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                   </span>
                 </div>
                 <div className="text-[11px] text-slate-400 truncate space-y-0.5">
-                  <div>Store ID: <span className="text-cyan-300 font-mono">{selectedProfileNft.storeId || userStoreId || '0x8a9b1c2d3e4f...'}</span></div>
+                  <div>Store ID: <span className="text-cyan-300 font-mono">{selectedProfileNft.storeId || (userStoreId && userStoreId !== 'https://data.higgs.global' ? userStoreId : '— (local relay)')}</span></div>
                   {selectedProfileNft.launcherId && (
                     <div>Launcher ID: <span className="text-slate-300 font-mono">{selectedProfileNft.launcherId.substring(0, 18)}...</span></div>
                   )}
@@ -1747,30 +1748,32 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                 Provenance & On-Chain Event Ledger
               </h3>
 
-              <div className="space-y-2.5">
-                {(selectedProfileNft.provenance && selectedProfileNft.provenance.length > 0 ? selectedProfileNft.provenance : [
-                  { event: 'Atomic Swap Accepted (.offer)', txId: '0x' + Array.from({ length: 14 }, () => Math.floor(Math.random() * 16).toString(16)).join(''), date: new Date().toISOString().split('T')[0], sender: 'Dr. Quantum', recipient: address ? `${address.substring(0, 6)}...` : 'Buyer' },
-                  { event: 'DataLayer Store Anchor', txId: '0x5e6f...7a8b', date: '2026-07-18', sender: '0x9a8f...4e12' },
-                  { event: 'Minted on Chia Testnet11', txId: '0x1a2b...3c4d', date: '2026-07-15', sender: 'did:chia:drquantum' }
-                ]).map((prov, idx) => (
-                  <div key={idx} className="bg-black/60 p-3.5 rounded-2xl border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="space-y-0.5">
-                      <div className="font-bold text-white font-sans flex items-center gap-2">
-                        <span>{prov.event || prov.title}</span>
-                        {idx === 0 && <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded uppercase font-bold">Latest Transfer</span>}
-                      </div>
-                      <div className="text-[10px] text-cyan-400/80 font-mono">Tx ID: {prov.txId || prov.tx || prov.fullTxId || '0x9a8f...'}</div>
-                      {(prov.sender || prov.recipient) && (
-                        <div className="text-[10px] text-slate-400">
-                          From: {prov.sender || 'Seller'} → To: {prov.recipient || 'Buyer'}
+              {selectedProfileNft.provenance && selectedProfileNft.provenance.length > 0 ? (
+                <div className="space-y-2.5">
+                  {selectedProfileNft.provenance.map((prov, idx) => (
+                    <div key={idx} className="bg-black/60 p-3.5 rounded-2xl border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="font-bold text-white font-sans flex items-center gap-2">
+                          <span>{prov.event || prov.title}</span>
+                          {idx === 0 && <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.2 rounded uppercase font-bold">Latest Transfer</span>}
                         </div>
-                      )}
-                      {prov.note && <div className="text-[10px] text-slate-300 italic pt-0.5">{prov.note}</div>}
+                        <div className="text-[10px] text-cyan-400/80 font-mono">Tx ID: {prov.txId || prov.tx || prov.fullTxId || '—'}</div>
+                        {(prov.sender || prov.recipient) && (
+                          <div className="text-[10px] text-slate-400">
+                            From: {prov.sender || 'Seller'} → To: {prov.recipient || 'Buyer'}
+                          </div>
+                        )}
+                        {prov.note && <div className="text-[10px] text-slate-300 italic pt-0.5">{prov.note}</div>}
+                      </div>
+                      <span className="text-[10px] text-violet-300 font-bold shrink-0">{prov.date || new Date().toLocaleDateString()}</span>
                     </div>
-                    <span className="text-[10px] text-violet-300 font-bold shrink-0">{prov.date || new Date().toLocaleDateString()}</span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-slate-950/60 border border-slate-700/40 text-slate-400 text-xs font-mono">
+                  No on-chain events recorded for this listing — local catalog entry.
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-end gap-3 pt-2">
