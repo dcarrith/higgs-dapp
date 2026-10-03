@@ -1,14 +1,33 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import RightSidebar from './RightSidebar';
 
 describe('RightSidebar Component', () => {
-  it('renders protocol status, trending signals, and popular clusters', () => {
+  beforeEach(() => {
+    cleanup();
+    // Deterministic: stub the live node-status endpoint (Node 22 global fetch leaks into vitest).
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('/api/chia/status')) {
+        return { ok: true, json: async () => ({ success: true, network: 'testnet11', height: 4720001, synced: true }) };
+      }
+      return { ok: false, status: 502, json: async () => ({}) };
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('renders protocol status, trending signals, and popular clusters', async () => {
     const setActiveTabMock = vi.fn();
     render(<RightSidebar setActiveTab={setActiveTabMock} />);
 
     expect(screen.getByText(/Protocol Status/i)).toBeInTheDocument();
     expect(screen.getByText(/842 Online/i)).toBeInTheDocument();
+    // Live peak height from the real node (not a fabricated constant).
+    await waitFor(() => expect(screen.getByText(/#4,720,001/)).toBeInTheDocument(), { timeout: 2000 });
     expect(screen.getByText(/Trending Signals/i)).toBeInTheDocument();
 
     // Click trending signal

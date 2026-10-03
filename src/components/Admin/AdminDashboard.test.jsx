@@ -1,9 +1,25 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import AdminDashboard from './AdminDashboard';
 import { WalletProvider } from '../../context/WalletContext';
 
 describe('AdminDashboard Component', () => {
+  beforeEach(() => {
+    cleanup();
+    // Deterministic: stub the live node-status endpoint (Node 22 global fetch leaks into vitest).
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).includes('/api/chia/status')) {
+        return { ok: true, json: async () => ({ success: true, network: 'testnet11', height: 4720001, synced: true }) };
+      }
+      return { ok: false, status: 502, json: async () => ({}) };
+    }));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
   it('renders admin protocol overview stats, drills down into protocol queues and inspects job payloads', async () => {
     render(
       <WalletProvider>
@@ -13,6 +29,8 @@ describe('AdminDashboard Component', () => {
 
     expect(screen.getByText(/Protocol Admin & Audit Dashboard/i)).toBeInTheDocument();
     expect(screen.getByText(/Protocol Job Queues & Background Telemetry/i)).toBeInTheDocument();
+    // Live peak height from the real node (not a fabricated constant).
+    await waitFor(() => expect(screen.getByText(/#4,720,001/)).toBeInTheDocument(), { timeout: 2000 });
     expect(screen.getAllByText(/DataLayer Delta Sync Queue/i).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/ComfyUI Diffusion Image Pipeline/i).length).toBeGreaterThan(0);
 

@@ -313,7 +313,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {dataStores.map((store, i) => {
                 const title = store.storeName || store.label || store.categoryTag || store.name || `DataStore ${store.storeId?.substring(0, 8) || i + 1}`;
-                const mirrorNodes = store.mirrors || store.active_mirrors || store.replicationFactor || (store.isSovereign ? 3 : 12);
+                const mirrorNodes = store.mirrors || store.active_mirrors || store.replicationFactor || 0;
                 const kvCount = Object.keys(store.kvPairs || {}).length;
                 const recordsDisplay = store.kvPairs?.records_count ? `${store.kvPairs.records_count} Records (${kvCount} Keys)` : `${kvCount} Key-Value Keys`;
                 const isMature = isStoreMature(store);
@@ -344,7 +344,7 @@ export default function DataLayerInspector({ initialStore = null, initialSlug = 
                     <div className="space-y-1.5 text-xs text-slate-300">
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-400">Store ID:</span>
-                        <span className="text-emerald-300">{store.storeId ? store.storeId.substring(0, 14) : '0x...'}...</span>
+                        <span className="text-emerald-300">{store.storeId ? `${store.storeId.substring(0, 14)}...` : '— (local relay)'}</span>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-400">Merkle Root:</span>

@@ -243,7 +243,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creator: 'did:chia:drquantum',
       creatorName: 'Dr. Quantum',
       creatorUsername: '@DrQuantum',
-      storeId: '0xhiggs...official',
+      storeId: 'local-higgs-global-official-dao', // local relay identity — sovereign store allocated at anchor time
       daoRules: { timelockBlocks: 6, passPercentage: 66, minProposalAmount: '1,000,000 mojos' },
       members: [
         { id: 'm_quantum', name: 'Dr. Quantum', username: '@DrQuantum', address: 'xch1q8x9c7z4v5w8u9y3t2r1e0w9q8a7s6d5f4g3h2j1k0', rank: 'FOUNDER & CHIEF ARCHITECT', badge: 'FOUNDER & CHIEF ARCHITECT', badgeIcon: '🛡️', level: 10, xp: 25000, proposalsVoted: 142, signalsEmitted: 320, swapsExecuted: 45, reliability: '100.0%' },
@@ -289,7 +289,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'Dr. Quantum',
       creatorUsername: '@DrQuantum',
       creatorAvatar: '',
-      storeId: '0x8f12...4e12',
+      storeId: 'local-quantum-datalayer-researchers',
       daoRules: { timelockBlocks: 6, passPercentage: 66, minProposalAmount: '1,000,000 mojos' },
       members: [
         { id: 'm1', name: 'Dr. Quantum', username: '@DrQuantum', address: 'xch1q8x9...', rank: 'Founder', avatar: '' }
@@ -298,7 +298,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
         { id: 'act_1', author: 'Dr. Quantum', username: '@DrQuantum', text: 'Merkle tree sync completed for DIG Node #142.', time: '10 mins ago', likes: 12 }
       ],
       assets: [
-        { id: 'ast_1', type: 'DataStore', name: 'DIG Synchronization Protocol Feed', storeId: '0x9a8f...4e12', image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80' },
+        { id: 'ast_1', type: 'DataStore', name: 'DIG Synchronization Protocol Feed', storeId: 'local-quantum-datalayer-researchers', image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80' },
         { id: 'ast_2', type: 'NFT Offer', name: 'Quantum Boson #001 (.offer)', price: '1.5 XCH', image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=400&q=80' }
       ],
       proposals: [
@@ -335,7 +335,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'ChiaBuilder_99',
       creatorUsername: '@ChiaBuilder99',
       creatorAvatar: '',
-      storeId: '0x3c99...11a2',
+      storeId: 'local-chia-escrowless-nft-guild',
       daoRules: null,
       members: [
         { id: 'm1', name: 'ChiaBuilder_99', username: '@ChiaBuilder99', address: 'xch1nftguild...', rank: 'Founder', avatar: '' }
@@ -366,7 +366,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'AstroPhysic_Lab',
       creatorUsername: '@AstroLab',
       creatorAvatar: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=400&q=80',
-      storeId: '0x8f12...5a90',
+      storeId: 'local-astrophysics-simulation-pod',
       daoRules: { timelockBlocks: 5, passPercentage: 60, minProposalAmount: '500,000 mojos' },
       members: [
         { id: 'm1', name: 'AstroPhysic_Lab', username: '@AstroLab', address: 'xch1astro...', rank: 'Founder', avatar: '' }
@@ -409,7 +409,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'Quantum_Scholar',
       creatorUsername: '@QuantumScholar',
       creatorAvatar: '',
-      storeId: '0x4c99...11b2',
+      storeId: 'local-neural-quantum-echoes',
       daoRules: null,
       members: [
         { id: 'm1', name: 'Quantum_Scholar', username: '@QuantumScholar', address: 'xch1quantum...', rank: 'Founder', avatar: '' }
@@ -442,7 +442,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'CAT_Whale_01',
       creatorUsername: '@CATWhale',
       creatorAvatar: '',
-      storeId: '0x1a77...99e3',
+      storeId: 'local-cat-token-governance',
       daoRules: { timelockBlocks: 2, passPercentage: 51, minProposalAmount: '2,000,000 mojos' },
       members: [
         { id: 'm1', name: 'CAT_Whale_01', username: '@CATWhale', address: 'xch1catgov...', rank: 'Founder', avatar: '' }
@@ -475,7 +475,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'NodeMaster_US',
       creatorUsername: '@NodeMaster',
       creatorAvatar: '',
-      storeId: '0x7e88...22a1',
+      storeId: 'local-dig-cdn-operators',
       daoRules: null,
       members: [
         { id: 'm1', name: 'NodeMaster_US', username: '@NodeMaster', address: 'xch1dignode...', rank: 'Founder', avatar: '' }
@@ -656,7 +656,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
           creator: 'did:chia:drquantum',
           creatorName: 'Dr. Quantum',
           creatorUsername: '@DrQuantum',
-          storeId: '0x9a8f...4e12',
+          storeId: 'local-' + slugify(initialSlug),
           members: [{ id: 'm1', name: 'Dr. Quantum', username: '@DrQuantum', address: 'xch1q8x9...', rank: 'Founder' }],
           activity: [],
           assets: [],
@@ -1205,7 +1205,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       creatorName: 'Quantum Founder',
       creatorUsername: '@founder',
       creatorAvatar: '',
-      storeId: null, // local group record — sovereign store allocated on-chain at anchor time
+      storeId: 'local-' + slugify(groupName), // local relay identity — sovereign store allocated at anchor time
       daoRules: isDaoType ? { timelockBlocks: 3, passPercentage: 50, minProposalAmount: '100,000 mojos' } : null,
       members: [
         { id: 'm1', name: 'Quantum Founder', username: '@founder', address: address ? `${address.substring(0, 8)}...` : 'xch1q8...', rank: 'Founder', avatar: '' }
@@ -1565,7 +1565,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
                   ) : (
                     <div className="text-slate-400 text-xs flex items-center justify-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span>All DIG DataStore quantum groups synced across P2P DIG mirrors</span>
+                      <span>All local relay quantum groups loaded</span>
                     </div>
                   )}
                 </div>

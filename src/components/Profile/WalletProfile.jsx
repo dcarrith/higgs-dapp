@@ -156,16 +156,16 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
 
   // Seeded Datasets for @DrQuantum Profile Views
   const userBosons = [
-    { id: 'b1', title: 'Atomic State Synchronization across DIG Mirrors', root: '0x9a8f...4e12', staked: '142.8 XCH', likes: 42, entangles: 12, time: '2 hours ago' },
-    { id: 'b2', title: 'Chia DataLayer Merkle Root Reconciliations in Superposition', root: '0x4b12...8c90', staked: '89.5 XCH', likes: 38, entangles: 9, time: '5 hours ago' },
-    { id: 'b3', title: 'Zero-Escrow Non-Custodial .offer Swap Protocol v2.4', root: '0x7c34...1e8f', staked: '50.0 XCH', likes: 24, entangles: 6, time: '1 day ago' },
-    { id: 'b4', title: 'Quantum Entanglement Sub-Atomic Particle Collision Analysis', root: '0x3b12...8c90', staked: '120.0 XCH', likes: 56, entangles: 18, time: '3 days ago' }
+    { id: 'b1', title: 'Atomic State Synchronization across DIG Mirrors', root: null, staked: '142.8 XCH', likes: 42, entangles: 12, time: '2 hours ago' },
+    { id: 'b2', title: 'Chia DataLayer Merkle Root Reconciliations in Superposition', root: null, staked: '89.5 XCH', likes: 38, entangles: 9, time: '5 hours ago' },
+    { id: 'b3', title: 'Zero-Escrow Non-Custodial .offer Swap Protocol v2.4', root: null, staked: '50.0 XCH', likes: 24, entangles: 6, time: '1 day ago' },
+    { id: 'b4', title: 'Quantum Entanglement Sub-Atomic Particle Collision Analysis', root: null, staked: '120.0 XCH', likes: 56, entangles: 18, time: '3 days ago' }
   ];
 
   const userMassed = [
-    { id: 'm1', title: 'Sub-Atomic Particle Collision Data Mining via Decentralized Storage', author: '@ProfDarkEnergy', root: '0x9d4e...11a2', likes: 64, entangles: 19, time: '4 hours ago' },
-    { id: 'm2', title: 'Mathematical Validation of Chia CAT Governance Tokens in DAOs', author: '@ChiaBuilder_99', root: '0x1c3a...44b2', likes: 92, entangles: 28, time: '1 day ago' },
-    { id: 'm3', title: 'HIP-0002 DataLayer Key-Value Store Specification Deep Dive', author: '@ChiaNetwork', root: '0x7a89...1e23', likes: 118, entangles: 45, time: '2 days ago' }
+    { id: 'm1', title: 'Sub-Atomic Particle Collision Data Mining via Decentralized Storage', author: '@ProfDarkEnergy', root: null, likes: 64, entangles: 19, time: '4 hours ago' },
+    { id: 'm2', title: 'Mathematical Validation of Chia CAT Governance Tokens in DAOs', author: '@ChiaBuilder_99', root: null, likes: 92, entangles: 28, time: '1 day ago' },
+    { id: 'm3', title: 'HIP-0002 DataLayer Key-Value Store Specification Deep Dive', author: '@ChiaNetwork', root: null, likes: 118, entangles: 45, time: '2 days ago' }
   ];
 
   const userLikes = [
@@ -199,7 +199,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
     if (!isSelfProfile) return;
     setHandleErrorMsg(null);
     try {
-      let signedProof = '0x9a8f...signature';
+      let signedProof = null;
       if (typeof signMessage === 'function') {
         const res = await signMessage(`Update Profile for Chia DID: ${did}`);
         if (res && res.signature) signedProof = res.signature;
@@ -216,7 +216,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
         signature: signedProof
       });
 
-      setSaveSuccessMsg(`Physicist profile successfully updated & anchored to Chia DID (${did ? did.substring(0, 16) : 'did:chia...'})!`);
+      setSaveSuccessMsg('Physicist profile successfully updated via local relay');
       setProfileMode('show');
       setTimeout(() => setSaveSuccessMsg(null), 4000);
     } catch (err) {
@@ -502,7 +502,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                       <div className="space-y-1.5 flex-1 pr-4">
                         <div className="flex items-center gap-2">
                           <span className="text-[10px] font-mono text-cyan-400 uppercase font-bold bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-500/30">
-                            DataLayer Root #{b.root}
+                            {b.root ? `DataLayer Root #${b.root}` : 'Local relay record'}
                           </span>
                           <span className="text-xs font-mono text-slate-400">• {b.time}</span>
                         </div>
@@ -538,7 +538,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                         </div>
                         <h3 className="font-bold text-white text-base group-hover:text-cyan-300 transition-colors">{m.title}</h3>
                         <div className="text-xs font-mono text-slate-400 flex items-center gap-4 pt-1">
-                          <span>Merkle Root: <strong className="text-cyan-300">{m.root}</strong></span>
+                          <span>Merkle Root: <strong className="text-cyan-300">{m.root || '— (not anchored on-chain)'}</strong></span>
                           <span>Likes: <strong className="text-pink-400">{m.likes}</strong></span>
                         </div>
                       </div>
@@ -852,7 +852,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                         <ArrowRight className="w-4 h-4 text-cyan-400 group-hover:translate-x-1 transition-transform" />
                       </div>
                       <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
-                        <span className="truncate">Store ID: {nft.storeId ? `${nft.storeId.substring(0, 10)}...` : '0x9a8f...'}</span>
+                            <div className="text-[10px] text-slate-500">Store: {nft.storeId || '— (local catalog)'}</div>
                         <span className="text-cyan-300 font-bold hover:underline">View Provenance →</span>
                       </div>
                     </div>
@@ -1032,8 +1032,8 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                   <div className="space-y-3 font-mono">
                     <div className="text-xs font-bold text-slate-300 uppercase tracking-widest px-1">Registered Active DataStores</div>
                     {(dataStores && dataStores.length > 0 ? dataStores : [
-                      { storeId: 'ds_1', label: 'Bosons Feed Store', rootHash: '0x9a8f...4e12' },
-                      { storeId: 'ds_2', label: 'Fermions Scientific Library', rootHash: '0xf1b2...99a0' }
+                      { storeId: 'ds_1', label: 'Bosons Feed Store', rootHash: null },
+                      { storeId: 'ds_2', label: 'Fermions Scientific Library', rootHash: null }
                     ]).map((ds) => {
                       const isCurrentActive = userStoreId === ds.storeId;
                       const tag = ds.categoryTag || (ds.isSovereign ? 'Sovereign Store' : 'Community Store');
@@ -1067,7 +1067,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                               </span>
                             </div>
                             <div className="text-xs text-slate-400">Store ID: <span className="text-slate-200">{ds.storeId}</span></div>
-                            <div className="text-[10px] text-slate-400">Merkle Root: <span className="text-cyan-400">{ds.rootHash}</span></div>
+                            <div className="text-[10px] text-slate-400">Merkle Root: <span className="text-cyan-400">{ds.rootHash || '— (not anchored on-chain)'}</span></div>
                           </div>
 
                           <div className="flex items-center gap-3">
@@ -1247,7 +1247,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
             {/* Merkle Root */}
             <div className="p-3.5 rounded-xl bg-black/60 border border-violet-500/30 font-mono text-xs space-y-1">
               <div className="text-[10px] text-slate-400 uppercase font-bold">Chia DataLayer Root Hash</div>
-              <div className="text-cyan-300 select-all break-all">{selectedStoreForDetail.rootHash}</div>
+              <div className="text-cyan-300 select-all break-all">{selectedStoreForDetail.rootHash || '— (not anchored on-chain)'}</div>
             </div>
 
             {/* Payload Inspector */}
@@ -1722,7 +1722,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
               </div>
               <div className="bg-black/60 p-3 rounded-xl border border-cyan-500/20 space-y-0.5">
                 <span className="text-[9px] text-cyan-400 uppercase font-bold">Mint Height</span>
-                <div className="text-emerald-400 font-bold truncate">#{selectedProfileNft.mintHeight || '5241190'}</div>
+                <div className="text-emerald-400 font-bold truncate">{selectedProfileNft.mintHeight != null ? `#${selectedProfileNft.mintHeight}` : '— (local, unanchored)'}</div>
               </div>
               <div className="bg-black/60 p-3 rounded-xl border border-cyan-500/20 space-y-0.5">
                 <span className="text-[9px] text-cyan-400 uppercase font-bold">Edition</span>

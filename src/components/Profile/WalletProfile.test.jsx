@@ -148,7 +148,7 @@ describe('WalletProfile Component', () => {
     });
 
     expect(screen.getByText(/Professor Higgs/i)).toBeInTheDocument();
-    expect(screen.getByText(/Physicist profile successfully updated & anchored to Chia DID/i)).toBeInTheDocument();
+    expect(screen.getByText(/Physicist profile successfully updated via local relay/i)).toBeInTheDocument();
   });
 
   it('switches edit sub-tabs (Security, Privacy) and exports public key', async () => {

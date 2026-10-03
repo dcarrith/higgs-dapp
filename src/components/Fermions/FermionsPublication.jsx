@@ -971,8 +971,8 @@ export default function FermionsPublication({ initialSlug = '' }) {
                   <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
                     <div className="flex items-center gap-4 text-[11px] text-slate-300">
                       <span className="flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                        {proof.replicationFactor} P2P DIG Mirrors Synced
+                        <span className={`w-2 h-2 rounded-full ${proof.synced ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}`} />
+                        {proof.synced ? 'Synced to local relay' : 'Local relay record (not mirrored)'}
                       </span>
                       {proof.onChain && (
                         <>

@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Activity, TrendingUp, Users, ShieldCheck, Plus, Cpu } from 'lucide-react';
+import { fetchBlockchainState } from '../services/chiaRpcService';
 
 export default function RightSidebar({ activeTab, setActiveTab }) {
   const [activeGroupDetail, setActiveGroupDetail] = useState(null);
+  const [nodeHeight, setNodeHeight] = useState(null);
 
   useEffect(() => {
     const handleActiveGroupDetail = (e) => {
@@ -13,6 +15,13 @@ export default function RightSidebar({ activeTab, setActiveTab }) {
     return () => {
       window.removeEventListener('higgs:active-group-detail', handleActiveGroupDetail);
     };
+  }, []);
+
+  // Live peak height from the real synced node (via gateway) — never a fabricated constant.
+  useEffect(() => {
+    let alive = true;
+    fetchBlockchainState().then(s => { if (alive && s && s.success && s.height != null) setNodeHeight(s.height); }).catch(() => {});
+    return () => { alive = false; };
   }, []);
 
   const trendingTopics = [
@@ -113,7 +122,7 @@ export default function RightSidebar({ activeTab, setActiveTab }) {
             <div className="pt-3 border-t border-violet-500/20 space-y-2 text-[11px]">
               <div className="flex items-center justify-between text-slate-300">
                 <span>Store Root ID:</span>
-                <span className="font-bold text-cyan-300 font-mono">{activeGroupDetail.storeId || '0x9a8f...4e12'}</span>
+                <span className="font-bold text-cyan-300 font-mono">{activeGroupDetail.storeId || '— (not anchored on-chain)'}</span>
               </div>
               <div className="flex items-center justify-between text-slate-300">
                 <span>P2P Mirror Mesh:</span>
@@ -202,7 +211,7 @@ export default function RightSidebar({ activeTab, setActiveTab }) {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Block Height:</span>
-                <span className="text-violet-300 font-bold">#421,900</span>
+                <span className="text-violet-300 font-bold">{nodeHeight != null ? `#${nodeHeight.toLocaleString()}` : '— (node offline)'}</span>
               </div>
             </div>
           </div>

@@ -9,6 +9,7 @@ import { useWallet } from '../../context/WalletContext';
 import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQuarkyQueueItem, fetchAvailableLlmModels, retryQuarkyQueueJob, matchQuarkyProfile, QUARKY_THINKING_LEVELS, sanitizeSamplingParams } from '../../services/quarkyFactCheckService';
 import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
+import { fetchBlockchainState } from '../../services/chiaRpcService';
 
 const QUARKY_PARAM_FIELDS = [
   { key: 'temperature', label: 'temperature', placeholder: '0.7' },
@@ -28,7 +29,13 @@ export default function AdminDashboard() {
     return () => { isMountedRef.current = false; };
   }, []);
 
+  // Live peak height from the real synced node (via gateway) — never a fabricated constant.
+  useEffect(() => {
+    fetchBlockchainState().then(s => { if (isMountedRef.current && s && s.success && s.height != null) setNodeHeight(s.height); }).catch(() => {});
+  }, []);
+
   const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig, quarkyProfiles, updateQuarkyProfiles } = useWallet();
+  const [nodeHeight, setNodeHeight] = useState(null);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'quarky' | 'nodes' | 'audit'
 
   // Quarky Config Form State
@@ -386,7 +393,7 @@ export default function AdminDashboard() {
       targetWorker: 'DIG Relay Node #04',
       inputData: {
         action: 'VERIFY_STORE',
-        storeId: '0xsovereign_dr_quantum',
+        storeId: 'local-sovereign-dr-quantum', // local relay identity — sovereign store allocated at anchor time
         recordsCount: 4,
         signatureVerified: true
       },
@@ -412,7 +419,7 @@ export default function AdminDashboard() {
       inputData: {
         action: 'PRUNE_OLD_DIFFS',
         pruneThresholdDays: 30,
-        targetStores: ['00b19c5bc9dc...']
+        targetStores: ['local-bosons-feed-store']
       },
       resultData: null,
       logs: ['[12:01:00] Awaiting next epoch block commitment']
@@ -556,20 +563,20 @@ export default function AdminDashboard() {
       latencyMs: 54,
       targetWorker: 'CLVM Virtual Machine Testnet11',
       inputData: {
-        offerId: 'offer1qq98a7s6d5f4g3h2j1k0_nft007',
+        offerId: null, // no on-chain offer file — local catalog entry, validated via local relay only
         makerAsset: '0.5 XCH',
         takerAsset: '1 Quantum Entanglement NFT #007',
-        coinParent: '0x4b12...8c90'
+        coinParent: null
       },
       resultData: {
         isValid: true,
         escrowFree: true,
-        spendConditionsVerified: true
+        spendConditionsVerified: false // relay-only — no on-chain spend conditions verified
       },
       logs: [
-        '[11:49:00] Decoded bech32m offer payload',
-        '[11:49:00] Verified maker coin unspent status on-chain',
-        '[11:49:00] Offer marked verified in non-custodial marketplace'
+        '[11:49:00] Loaded local catalog entry for NFT #007',
+        '[11:49:00] Validated zero-escrow P2P swap rules (relay only, not anchored on-chain)',
+        '[11:49:00] Offer marked validated in local marketplace'
       ]
     },
     {
@@ -785,9 +792,9 @@ export default function AdminDashboard() {
   };
 
   const [auditLogs, setAuditLogs] = useState([
-    { id: 'log_1', type: 'INFO', message: 'DIG Mirror Node 192.168.2.208 synced Merkle root 0x4b12...8c90', timestamp: '2 minutes ago' },
+    { id: 'log_1', type: 'INFO', message: 'DIG Mirror Node 192.168.2.208 synced key-value payload', timestamp: '2 minutes ago' },
     { id: 'log_2', type: 'WARN', message: 'Rate limit threshold reached for unverified IP 45.33.12.90', timestamp: '15 minutes ago' },
-    { id: 'log_3', type: 'INFO', message: 'DataLayer Store 0x9a8f...4e12 updated spending height to #421,900', timestamp: '1 hour ago' }
+    { id: 'log_3', type: 'INFO', message: 'DataLayer relay store updated key-value payload', timestamp: '1 hour ago' }
   ]);
 
   const [managedNodes, setManagedNodes] = useState([
@@ -855,7 +862,7 @@ export default function AdminDashboard() {
           </div>
         </div>
         <div className="holographic-panel p-4 rounded-2xl border-pink-500/30 text-center space-y-1">
-          <div className="text-2xl font-extrabold text-pink-300">#421,900</div>
+          <div className="text-2xl font-extrabold text-pink-300">{nodeHeight != null ? `#${nodeHeight.toLocaleString()}` : '—'}</div>
           <div className="text-[10px] text-slate-400 uppercase font-bold flex items-center justify-center gap-1">
             <Clock className="w-3.5 h-3.5 text-pink-400" /> Spend Height
           </div>

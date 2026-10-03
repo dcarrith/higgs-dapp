@@ -563,7 +563,7 @@ const INITIAL_GROUPS_SEED = [
       { id: 'm1', name: 'Dr. Quantum', username: '@DrQuantum', address: 'xch1q8x9...', rank: 'Founder', avatar: '' }
     ],
     assets: [
-      { id: 'ast_1', type: 'DataStore', name: 'DIG Synchronization Protocol Feed', storeId: '0x9a8f...4e12', image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80' },
+      { id: 'ast_1', type: 'DataStore', name: 'DIG Synchronization Protocol Feed', storeId: 'local-quantum-datalayer-researchers', image: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=400&q=80' },
       { id: 'ast_2', type: 'NFT Offer', name: 'Quantum Boson #001 (.offer)', price: '1.5 XCH', image: 'https://images.unsplash.com/photo-1634017839464-5c339ebe3cb4?auto=format&fit=crop&w=400&q=80' }
     ],
     proposals: [
@@ -711,7 +711,7 @@ const INITIAL_NFTS_SEED = [
     chiaCoinId: '0x9a8f4e12b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0',
     royaltyPercentage: 5,
     mintTimestamp: '2026-07-15',
-    description: 'Authentic 3D Quantum Entanglement digital artifact registered on Chia DataLayer with zero-escrow P2P atomic swap rules.',
+    description: 'Authentic 3D Quantum Entanglement digital artifact (local catalog entry, not minted on-chain) with zero-escrow P2P atomic swap rules.',
     attributes: [
       { trait_type: 'Quantum Spin', value: '1/2' },
       { trait_type: 'Entanglement State', value: 'Bell State 1' },
@@ -741,7 +741,7 @@ const INITIAL_NFTS_SEED = [
     chiaCoinId: '0x3b128c90d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e01a2b3c4d5e6f7a8',
     royaltyPercentage: 3.5,
     mintTimestamp: '2026-07-20',
-    description: 'Superposition wave-function particle metadata stored across decentralized P2P DIG mirrors.',
+    description: 'Superposition wave-function particle metadata (local catalog entry, not anchored on-chain).',
     attributes: [
       { trait_type: 'Wave Frequency', value: '142.8 MHz' },
       { trait_type: 'Superposition Phase', value: 'Phase Alpha' },
@@ -1555,7 +1555,7 @@ export function WalletProvider({ children }) {
       }),
       createDataLayerStore('Testnet11 Spend Height Telemetry', {
         type: 'blockchain_telemetry',
-        spend_height: '421900',
+        spend_height: null, // no on-chain spend height until the store is anchored; telemetry populates this
         block_time_sec: '18.7'
       })
     ];

@@ -103,9 +103,9 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Quantum Superposition Metadata Store',
-        storeId: null,
+        storeId: 'local-quantum-superposition-metadata-store',
         rootHash: null,
-        mirrors: 12,
+        mirrors: 0,
         kvPairs: { particle_3d_positions: 'synced', merkle_nodes: 100, active_matrix: 'true' }
       }
     },
@@ -148,9 +148,9 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       category: 'Bosons',
       field: 'DataLayer',
       type: 'Boson',
-      description: 'Cryptographically signed message on testnet11 regarding DataLayer mirror state.',
+      description: 'Message relayed via the local DIG gateway regarding DataLayer mirror state.',
       stats: '24 Likes',
-      badge: 'On-Chain',
+      badge: 'Relayed',
       tabTarget: 'feed'
     },
     {
@@ -176,9 +176,9 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'dig-mirrors',
       storeData: {
         label: 'Dark Matter Simulation DataStore',
-        storeId: null,
+        storeId: 'local-dark-matter-simulation-datastore',
         rootHash: null,
-        mirrors: 842,
+        mirrors: 0,
         kvPairs: { n_body_particles: 1000000, galaxy_halo: 'synced', P2P_DIG_nodes: 842 }
       }
     },
@@ -205,9 +205,9 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Chialisp Smart Coin Registry Store',
-        storeId: null,
+        storeId: 'local-chialisp-smart-coin-registry-store',
         rootHash: null,
-        mirrors: 42,
+        mirrors: 0,
         kvPairs: { verified_puzzles: 42, compiler_version: 'v0.9.1', clvm_cost_max: 1100000000 }
       }
     },
@@ -267,9 +267,9 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       tabTarget: 'datalayer',
       storeData: {
         label: 'Sub-Atomic Particle Collision Archive',
-        storeId: null,
+        storeId: 'local-sub-atomic-particle-collision-archive',
         rootHash: null,
-        mirrors: 64,
+        mirrors: 0,
         kvPairs: { events_logged: 85420, energy_tev: 13.6, CERN_sync: '100%' }
       }
     },
@@ -301,15 +301,15 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       category: 'DataLayer',
       field: 'Simulation',
       type: 'DataLayer Store',
-      description: 'W3C-compliant decentralized identity credential indexer anchored to Chia DataLayer tree roots.',
+      description: 'W3C-compliant decentralized identity credential indexer (local relay catalog entry).',
       stats: '185 Verified DIDs',
       badge: 'Active',
       tabTarget: 'datalayer',
       storeData: {
         label: 'Decentralized Identity Indexer Store',
-        storeId: null,
+        storeId: 'local-decentralized-identity-indexer-store',
         rootHash: null,
-        mirrors: 185,
+        mirrors: 0,
         kvPairs: { verified_dids: 185, schema_version: 'W3C-v1.0' }
       }
     },
@@ -636,7 +636,7 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
             ) : (
               <div className="text-slate-400 text-xs flex items-center justify-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>All DIG DataStore discovery items synced across P2P DIG mirrors</span>
+                <span>All local relay discovery items loaded</span>
               </div>
             )}
           </div>

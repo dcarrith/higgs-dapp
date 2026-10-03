@@ -108,7 +108,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       chiaCoinId: '0x9a8f4e12b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0',
       royaltyPercentage: 5,
       mintTimestamp: '2026-07-15',
-      description: 'Authentic 3D Quantum Entanglement digital artifact registered on Chia DataLayer with zero-escrow P2P atomic swap rules.',
+      description: 'Authentic 3D Quantum Entanglement digital artifact (local catalog entry, not minted on-chain) with zero-escrow P2P atomic swap rules.',
       attributes: [
         { trait_type: 'Quantum Spin', value: '1/2' },
         { trait_type: 'Entanglement State', value: 'Bell State 1' },
@@ -167,7 +167,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       chiaCoinId: '0x8f125a90b1c2d3e4f5a6b7c8d9e01a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8',
       royaltyPercentage: 4.0,
       mintTimestamp: '2026-07-28',
-      description: 'N-body dark matter galaxy simulation payload anchored to DataLayer store 0x8f12...5a90.',
+      description: 'N-body dark matter galaxy simulation payload (local catalog entry, not anchored on-chain).',
       attributes: [
         { trait_type: 'Particle Count', value: '10^8 Particles' },
         { trait_type: 'Halos Computed', value: '1,420 Halos' }
@@ -275,7 +275,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       chiaCoinId: '0x22c177d844e399f01a2b5c6d8f9a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a',
       royaltyPercentage: 3.0,
       mintTimestamp: '2026-08-02',
-      description: 'Recorded LIGO interferometry strain wave data certified on Chia DataLayer tree root.',
+      description: 'Recorded LIGO interferometry strain wave data (local catalog entry, not certified on-chain).',
       attributes: [
         { trait_type: 'Strain Detector', value: 'LIGO Hanford' },
         { trait_type: 'Event Code', value: 'GW260802' }
@@ -329,7 +329,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
       chiaCoinId: '0x11e288f933b466c722a133b455c688d999e077f844d355c233b488d911a255c2',
       royaltyPercentage: 1.0,
       mintTimestamp: '2026-08-03',
-      description: 'W3C-compliant decentralized identity credential token issued on Chia DataLayer.',
+      description: 'W3C-compliant decentralized identity credential token (local catalog entry, not issued on-chain).',
       attributes: [
         { trait_type: 'Credential Standard', value: 'W3C DID v1.0' },
         { trait_type: 'Revocation Scheme', value: 'DataLayer Tree Revocation' }
@@ -1053,7 +1053,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   ) : (
                     <div className="text-slate-400 text-xs flex items-center justify-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                      <span>All DIG DataStore NFT offer files synced across P2P DIG mirrors</span>
+                      <span>All local relay NFT offer files loaded</span>
                     </div>
                   )}
                 </div>
