@@ -1041,7 +1041,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   {isLoadingMore ? (
                     <div className="p-4 rounded-2xl bg-cyan-950/60 border border-cyan-500/30 text-cyan-300 text-xs flex items-center justify-center gap-2 animate-pulse w-fit mx-auto shadow-[0_0_15px_rgba(0,255,255,0.2)]">
                       <RefreshCw className="w-4 h-4 text-cyan-400 animate-spin" />
-                      <span>Streaming next DIG DataStore chunk from Merkle root 0x7c4d...3e21...</span>
+                      <span>Streaming next DIG DataStore chunk from local relay…</span>
                     </div>
                   ) : hasMore ? (
                     <button

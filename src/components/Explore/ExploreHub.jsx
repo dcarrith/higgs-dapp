@@ -52,7 +52,7 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
       username: '@AstroLab',
       avatar: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=400&q=80',
       date: '1 day ago',
-      content: 'N-body dark matter simulation dataset anchored to DataLayer store 0x8f12...5a90.',
+      content: 'N-body dark matter simulation dataset indexed in the local DIG relay catalog (no on-chain anchor).',
       likes: 64,
       replies: 15,
       field: 'Astrophysics'
