@@ -14,7 +14,7 @@
     }
   },
   {
-    "storeId": "0xsovereign_123",
+    "storeId": "local-alice-sovereign-store",
     "storeName": "Alice Sovereign Store",
     "kvPairs": {
       "payload": "[{\"id\":\"b_alice_1\",\"content\":\"Hello Alice\",\"createdAtTimestamp\":5000}]",

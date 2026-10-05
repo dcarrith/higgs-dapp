@@ -142,7 +142,7 @@ const INITIAL_BOSONS_SEED = [
     id: 'boson_99',
     author: 'xch1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9',
     authorName: 'AstroPhysic_Lab',
-    content: 'N-body dark matter simulation dataset indexed in the local DIG relay. 10^6 particles synced across 842 DIG nodes (relay mirroring, not an on-chain anchor)!',
+    content: 'N-body dark matter simulation dataset indexed in the local DIG relay. 10^6 particles synced via relay mirroring (not an on-chain anchor)!',
     timestamp: 'Jul 31, 2026',
     createdAt: '2026-07-31T12:00:00.000Z',
     createdAtTimestamp: 1785499200000,
@@ -320,7 +320,7 @@ const INITIAL_FERMIONS_SEED = [
     readTime: '8 min read',
     timestamp: '2 hours ago',
     excerpt: 'Exploring atomic state synchronization across distributed DIG nodes using Chia DataLayer key-value Merkle roots without central orchestrators.',
-    content: `# Abstract\n\nChia DataLayer provides a decentralized key-value database backed by on-chain Merkle tree roots. By leveraging atomic state transitions, P2P DIG mirrors achieve high throughput data synchronization without requiring cloud infrastructure.\n\n## 1. Merkle Root Verification\n\nEvery payload update emits a 32-byte Merkle root onto the Chia blockchain. DIG peer nodes sync key-value deltas and verify hash consistency in real-time.\n\n\`\`\`json\n{\n  "store_id": "0x9a8f...4e12",\n  "root_hash": "0x4b12...8c90",\n  "mirrors": 12\n}\n\`\`\`\n\n## 2. Superposition Replication Protocol\n\nWhen multiple DIG mirrors publish conflicting key-value state updates, the protocol resolves state collisions by selecting the latest valid spend height verified on testnet11.\n\n## Conclusion\n\nDecentralized state verification guarantees data integrity across quantum superpositions.`,
+    content: `# Abstract\n\nChia DataLayer provides a decentralized key-value database backed by on-chain Merkle tree roots. By leveraging atomic state transitions, P2P DIG mirrors achieve high throughput data synchronization without requiring cloud infrastructure.\n\n## 1. Merkle Root Verification\n\nEvery payload update emits a 32-byte Merkle root onto the Chia blockchain. DIG peer nodes sync key-value deltas and verify hash consistency in real-time.\n\n\`\`\`json\n{\n  "store_id": null,\n  "root_hash": null,\n  "mirrors": 0\n}\n\`\`\`\n\n## 2. Superposition Replication Protocol\n\nWhen multiple DIG mirrors publish conflicting key-value state updates, the protocol resolves state collisions by selecting the latest valid spend height verified on testnet11.\n\n## Conclusion\n\nDecentralized state verification guarantees data integrity across quantum superpositions.`,
     storeId: '0x9a8f4e12c9b45678d901e234f567a890b12c34d',
     merkleRoot: '0x4b128c90e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8',
     signature: '0x8f2a99e1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5',
@@ -1509,7 +1509,7 @@ export function WalletProvider({ children }) {
       }),
       createDataLayerStore('DIG P2P Mirror Network Store', {
         type: 'p2p_replication_nodes',
-        active_mirrors: '12',
+        active_mirrors: '0',
         network: 'testnet11'
       }),
       createDataLayerStore('Dark Matter N-Body Simulation Store', {
