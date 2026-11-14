@@ -1,6 +1,9 @@
 # Dependencies
 /node_modules
 /vendor
+/dist
+/coverage
+/reports
 
 # Laravel / Backend Build & Cache
 /bootstrap/ssr

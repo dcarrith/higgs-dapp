@@ -1,6 +1,27 @@
-.git
+# Dependencies & Build Output
 node_modules
 dist
 coverage
-*.md
-!INSTALL.md
+reports
+
+# Git & Editor Files
+.git
+.gitignore
+.DS_Store
+.idea
+.vscode
+
+# Secrets, Environment & Private Certificates (Never Bake into Container Images)
+.env
+.env.*
+server/certs
+*.key
+*.crt
+*.pem
+
+# Local Documentation, Vaults & Test Artifacts
+infrastructure-vault
+.gbrain
+.omp
+scratch_*.yaml
+*.log
