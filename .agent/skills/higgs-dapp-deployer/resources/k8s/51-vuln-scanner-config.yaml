@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: higgs-dapp-vuln-targets
+  namespace: higgs
+  labels:
+    app: higgs-dapp
+    component: vuln-scanner
+data:
+  targets.txt: |
+    http://higgs-dapp-service.higgs.svc.cluster.local:80
+    http://higgs-dapp-service.higgs.svc.cluster.local:80/api/health
+    http://higgs-dapp-service.higgs.svc.cluster.local:80/reports/security-report.md

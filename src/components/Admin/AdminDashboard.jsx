@@ -10,6 +10,32 @@ import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQua
 import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 import { fetchBlockchainState } from '../../services/chiaRpcService';
+import {
+  DBRAIN_VERSION,
+  DBRAIN_LOBES,
+  DBRAIN_TOPOLOGY_PROFILES,
+  DBRAIN_ENDPOINT_PRESETS,
+  getDbrainConfig,
+  saveDbrainConfig,
+  checkDbrainHealth,
+  fetchDbrainStores,
+  forkDbrainStore,
+  recallFromDbrain,
+  rememberInDbrain,
+  getLocalDbrainCapsules,
+  neurocallFromDbrain,
+  recordDbrainPlasticity,
+  getDbrainPlasticityLedger,
+  queryDbrainBiTemporalSpo,
+  runDbrainDreamConsolidation,
+  compileDbrainBootstrapCortex
+} from '../../services/dbrainService';
+import {
+  CEREBREAL_LAYERS,
+  getCerebrealFrames,
+  checkCbrainObservatoryHealth,
+  runLifeguardBisectAndRevert
+} from '../../services/cognitiveEcosystemService';
 
 const QUARKY_PARAM_FIELDS = [
   { key: 'temperature', label: 'temperature', placeholder: '0.7' },
@@ -34,7 +60,7 @@ export default function AdminDashboard() {
     fetchBlockchainState().then(s => { if (isMountedRef.current && s && s.success && s.height != null) setNodeHeight(s.height); }).catch(() => {});
   }, []);
 
-  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig, quarkyProfiles, updateQuarkyProfiles } = useWallet();
+  const { isConnected, address, profile, isHiggsDaoFounder, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint, updateQuarkyConfig, quarkyWorkflowConfig, updateQuarkyWorkflowConfig, quarkyProfiles, updateQuarkyProfiles, dbrainConfig, updateDbrainConfig } = useWallet();
   const [nodeHeight, setNodeHeight] = useState(null);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'quarky' | 'nodes' | 'audit'
 
@@ -107,7 +133,224 @@ export default function AdminDashboard() {
 
   // Live Quarky Queue State
   const [queueItems, setQueueItems] = useState([]);
-  const [quarkySubTab, setQuarkySubTab] = useState('queue'); // 'queue' | 'config' | 'profiles'
+  const [quarkySubTab, setQuarkySubTab] = useState('queue'); // 'queue' | 'config' | 'profiles' | 'dbrain'
+
+  // dbrain Cortex State & Handlers
+  const [dbrainForm, setDbrainForm] = useState(() => dbrainConfig || getDbrainConfig());
+  const [dbrainHealthResult, setDbrainHealthResult] = useState(null);
+  const [isCheckingDbrain, setIsCheckingDbrain] = useState(false);
+  const [dbrainStores, setDbrainStores] = useState([]);
+  const [dbrainSaveSuccess, setDbrainSaveSuccess] = useState(false);
+  const [dbrainRecallQueryInput, setDbrainRecallQueryInput] = useState('Chia 3.0 Proof of Space 2.0 CHIP-0048');
+  const [dbrainRecallLobeInput, setDbrainRecallLobeInput] = useState('all');
+  const [dbrainRecallResults, setDbrainRecallResults] = useState(null);
+  const [isRecallingDbrain, setIsRecallingDbrain] = useState(false);
+  const [dbrainMintTitleInput, setDbrainMintTitleInput] = useState('');
+  const [dbrainMintLobeInput, setDbrainMintLobeInput] = useState('semantic');
+  const [dbrainMintContentInput, setDbrainMintContentInput] = useState('');
+  const [dbrainMintResult, setDbrainMintResult] = useState(null);
+  const [isMintingDbrain, setIsMintingDbrain] = useState(false);
+  const [dbrainForkNameInput, setDbrainForkNameInput] = useState('Quarky Ephemeral Subagent Fork');
+  const [dbrainForkResult, setDbrainForkResult] = useState(null);
+  const [isForkingDbrain, setIsForkingDbrain] = useState(false);
+
+  useEffect(() => {
+    if (dbrainConfig) {
+      setDbrainForm(dbrainConfig);
+    }
+  }, [dbrainConfig]);
+
+  const handleSaveDbrainForm = (e) => {
+    if (e) e.preventDefault();
+    const saved = saveDbrainConfig(dbrainForm);
+    setDbrainForm(saved);
+    if (typeof updateDbrainConfig === 'function') {
+      updateDbrainConfig(saved);
+    }
+    setDbrainSaveSuccess(true);
+    setTimeout(() => { if (isMountedRef.current) setDbrainSaveSuccess(false); }, 2500);
+  };
+
+  const handleTestDbrainConnection = async () => {
+    setIsCheckingDbrain(true);
+    setDbrainHealthResult(null);
+    try {
+      const health = await checkDbrainHealth(dbrainForm);
+      const storesRes = await fetchDbrainStores(dbrainForm);
+      if (isMountedRef.current) {
+        setDbrainHealthResult(health);
+        if (Array.isArray(storesRes?.stores)) {
+          setDbrainStores(storesRes.stores);
+        }
+      }
+    } finally {
+      if (isMountedRef.current) setIsCheckingDbrain(false);
+    }
+  };
+
+  const handleToggleDbrainLobe = (lobeName) => {
+    setDbrainForm(prev => {
+      const current = Array.isArray(prev.activeLobes) ? prev.activeLobes : ['semantic', 'episodic', 'procedural', 'working'];
+      const next = current.includes(lobeName)
+        ? current.filter(l => l !== lobeName)
+        : [...current, lobeName];
+      return { ...prev, activeLobes: next.length > 0 ? next : ['semantic'] };
+    });
+  };
+
+  const handleRunDbrainRecallTest = async () => {
+    setIsRecallingDbrain(true);
+    try {
+      const res = await recallFromDbrain(
+        {
+          query: dbrainRecallQueryInput,
+          lobe: dbrainRecallLobeInput,
+          storeId: dbrainForm.quarkyStoreId,
+          limit: dbrainForm.recallTopK
+        },
+        dbrainForm
+      );
+      if (isMountedRef.current) setDbrainRecallResults(res);
+    } finally {
+      if (isMountedRef.current) setIsRecallingDbrain(false);
+    }
+  };
+
+  const handleRunDbrainMintTest = async () => {
+    if (!dbrainMintContentInput.trim()) return;
+    setIsMintingDbrain(true);
+    try {
+      const res = await rememberInDbrain(
+        {
+          storeId: dbrainForm.quarkyStoreId,
+          lobe: dbrainMintLobeInput,
+          title: dbrainMintTitleInput || 'Admin Sovereign Memory Capsule',
+          content: dbrainMintContentInput,
+          tags: ['higgs', 'quarky', dbrainMintLobeInput]
+        },
+        dbrainForm
+      );
+      if (isMountedRef.current) {
+        setDbrainMintResult(res);
+        setDbrainMintTitleInput('');
+        setDbrainMintContentInput('');
+      }
+    } finally {
+      if (isMountedRef.current) setIsMintingDbrain(false);
+    }
+  };
+
+  const handleForkDbrainSubagent = async () => {
+    setIsForkingDbrain(true);
+    try {
+      const res = await forkDbrainStore(
+        {
+          parentStoreId: dbrainForm.quarkyStoreId,
+          forkName: dbrainForkNameInput || 'Quarky Ephemeral Subagent Fork',
+          ownerDid: address || 'did:chia:quarky_subagent'
+        },
+        dbrainForm
+      );
+      if (isMountedRef.current) setDbrainForkResult(res);
+    } finally {
+      if (isMountedRef.current) setIsForkingDbrain(false);
+    }
+  };
+
+  // dbrain v3.0.2 & cbrain.to v3.0.2 (Cerebreal + Sentinel-Prime Lifeguard) State & Handlers
+  const [neuroTaskPhaseInput, setNeuroTaskPhaseInput] = useState('PLANNING');
+  const [neuroResults, setNeuroResults] = useState(null);
+  const [isRunningNeuro, setIsRunningNeuro] = useState(false);
+  const [spoSubjectInput, setSpoSubjectInput] = useState('chia_consensus');
+  const [spoIncludeSuperseded, setSpoIncludeSuperseded] = useState(true);
+  const [spoResults, setSpoResults] = useState(null);
+  const [dreamResult, setDreamResult] = useState(null);
+  const [isDreaming, setIsDreaming] = useState(false);
+  const [bootstrapResult, setBootstrapResult] = useState(null);
+  const [plasticitySnapshot, setPlasticitySnapshot] = useState(() => getDbrainPlasticityLedger());
+
+  const [cerebrealFrames, setCerebrealFrames] = useState(() => getCerebrealFrames());
+  const [selectedFrameId, setSelectedFrameId] = useState(() => getCerebrealFrames()[2]?.id || getCerebrealFrames()[0]?.id || '');
+  const [lifeguardReport, setLifeguardReport] = useState(null);
+  const [isRunningLifeguard, setIsRunningLifeguard] = useState(false);
+  const [cbrainHealth, setCbrainHealth] = useState(null);
+
+  const handleRunNeuroRecallTest = async () => {
+    setIsRunningNeuro(true);
+    try {
+      const res = await neurocallFromDbrain(
+        {
+          query: dbrainRecallQueryInput,
+          storeId: dbrainForm.quarkyStoreId,
+          lobe: dbrainRecallLobeInput,
+          taskPhase: neuroTaskPhaseInput,
+          topK: dbrainForm.recallTopK,
+          disclosureTier: 'compact'
+        },
+        dbrainForm
+      );
+      if (isMountedRef.current) setNeuroResults(res);
+    } finally {
+      if (isMountedRef.current) setIsRunningNeuro(false);
+    }
+  };
+
+  const handleManualPlasticity = async (capsuleId, outcome) => {
+    await recordDbrainPlasticity(
+      { storeId: dbrainForm.quarkyStoreId, capsuleIds: [capsuleId], outcome },
+      dbrainForm
+    );
+    if (isMountedRef.current) {
+      setPlasticitySnapshot(getDbrainPlasticityLedger());
+    }
+  };
+
+  const handleRunBiTemporalQuery = async () => {
+    const res = await queryDbrainBiTemporalSpo(
+      { subject: spoSubjectInput, includeSuperseded: spoIncludeSuperseded },
+      dbrainForm
+    );
+    if (isMountedRef.current) setSpoResults(res);
+  };
+
+  const handleRunDreamConsolidation = async () => {
+    setIsDreaming(true);
+    try {
+      const res = await runDbrainDreamConsolidation(
+        { storeId: dbrainForm.quarkyStoreId, commitToStore: true },
+        dbrainForm
+      );
+      if (isMountedRef.current) setDreamResult(res);
+    } finally {
+      if (isMountedRef.current) setIsDreaming(false);
+    }
+  };
+
+  const handleCompileBootstrapHeader = async () => {
+    const res = await compileDbrainBootstrapCortex(
+      { storeId: dbrainForm.quarkyStoreId, maxTokens: 512 },
+      dbrainForm
+    );
+    if (isMountedRef.current) setBootstrapResult(res);
+  };
+
+  const handleProbeCbrainHealth = async () => {
+    const res = await checkCbrainObservatoryHealth();
+    if (isMountedRef.current) setCbrainHealth(res);
+  };
+
+  const handleRunSentinelLifeguard = async () => {
+    setIsRunningLifeguard(true);
+    try {
+      const report = await runLifeguardBisectAndRevert({ driftThreshold: 0.45 });
+      if (isMountedRef.current) {
+        setLifeguardReport(report);
+        setCerebrealFrames(getCerebrealFrames());
+      }
+    } finally {
+      if (isMountedRef.current) setIsRunningLifeguard(false);
+    }
+  };
 
   // Quarky Inference Profile Editor State
   const [profileEditor, setProfileEditor] = useState(null); // draft profile being edited
@@ -910,34 +1153,67 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {/* Sub-tab switches */}
-            <div className="flex items-center gap-2">
+            {/* Sub-tab switches (WCAG 1.4.1 non-color underline shape + single-row scroll) */}
+            <div className="flex overflow-x-auto items-center gap-2">
               <button
+                id="quarky-subtab-queue"
+                type="button"
+                aria-pressed={quarkySubTab === 'queue'}
                 onClick={() => setQuarkySubTab('queue')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  quarkySubTab === 'queue' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50' : 'bg-black/40 text-slate-400'
+                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
+                  quarkySubTab === 'queue' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5 text-violet-400" />
                 <span>Live Queue ({queueItems.length})</span>
               </button>
               <button
+                id="quarky-subtab-config"
+                type="button"
+                aria-pressed={quarkySubTab === 'config'}
                 onClick={() => setQuarkySubTab('config')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  quarkySubTab === 'config' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50' : 'bg-black/40 text-slate-400'
+                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
+                  quarkySubTab === 'config' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
                 }`}
               >
                 <Cpu className="w-3.5 h-3.5 text-cyan-400" />
                 <span>Bearer Token Config</span>
               </button>
               <button
+                id="quarky-subtab-profiles"
+                type="button"
+                aria-pressed={quarkySubTab === 'profiles'}
                 onClick={() => setQuarkySubTab('profiles')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  quarkySubTab === 'profiles' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/50' : 'bg-black/40 text-slate-400'
+                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
+                  quarkySubTab === 'profiles' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
                 <span>Inference Profiles ({quarkyProfiles.length})</span>
+              </button>
+              <button
+                id="quarky-subtab-dbrain"
+                type="button"
+                aria-pressed={quarkySubTab === 'dbrain'}
+                onClick={() => setQuarkySubTab('dbrain')}
+                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
+                  quarkySubTab === 'dbrain' ? 'bg-pink-500/20 text-pink-200 border-pink-400' : 'bg-black/40 border-transparent text-slate-400'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 text-pink-400" />
+                <span>dbrain Cortex v{DBRAIN_VERSION} ({getLocalDbrainCapsules().length})</span>
+              </button>
+              <button
+                id="quarky-subtab-cbrain"
+                type="button"
+                aria-pressed={quarkySubTab === 'cbrain'}
+                onClick={() => setQuarkySubTab('cbrain')}
+                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
+                  quarkySubTab === 'cbrain' ? 'bg-emerald-500/20 text-emerald-200 border-[#00e676]' : 'bg-black/40 border-transparent text-slate-400'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#00e676]" />
+                <span>cbrain.to Lifeguard</span>
               </button>
             </div>
           </div>
@@ -1528,6 +1804,666 @@ export default function AdminDashboard() {
                 </div>
               )}
             </div>
+          ) : quarkySubTab === 'dbrain' ? (
+            <div className="space-y-6">
+              {/* Overview Banner */}
+              <div className="p-4 rounded-2xl bg-black/60 border border-pink-500/30 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-pink-400" />
+                    <h4 className="text-sm font-bold text-white font-sans">
+                      dbrain.to Sovereign 5-Lobe Agent Cortex (CHIP-0035 + DIG P2P + MCP JSON-RPC 2.0)
+                    </h4>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <label className="flex items-center gap-1.5 text-xs text-emerald-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dbrainForm.enabled !== false}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, enabled: e.target.checked }))}
+                        className="accent-emerald-400"
+                      />
+                      <span>Enable dbrain Cortex</span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-xs text-cyan-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(dbrainForm.remoteSync)}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, remoteSync: e.target.checked }))}
+                        className="accent-cyan-400"
+                      />
+                      <span>Live Remote Instance Sync</span>
+                    </label>
+                  </div>
+                </div>
+                <p className="text-xs text-slate-300 font-sans leading-relaxed">
+                  Connect <strong className="text-cyan-300 font-mono">@quarky</strong> and <strong className="text-pink-300 font-mono">Higgs Aegis</strong> to a sovereign <code className="text-pink-300 font-mono">dbrain</code> instance (<code className="text-cyan-300 font-mono">@dbrain/core v{DBRAIN_VERSION}</code> + <code className="text-emerald-300 font-mono">@dbrain/harness</code> Ring-0 MCP Firewall) for <code className="text-cyan-300 font-mono">&lt;0.1ms</code> Neuro-Ontological Recall (<code className="text-emerald-300 font-mono">-62.4%</code> prompt tokens), off-leaf Hebbian synaptic plasticity, 4-coordinate Bi-Temporal SPO time-travel, Sleep-Time Dream Consolidation, <code className="text-pink-300 font-mono">WOTS+-SHA256</code> post-quantum signatures, and recursive Citation-DAG royalties.
+                </p>
+              </div>
+
+              {/* Connection & Endpoint Config Form */}
+              <form onSubmit={handleSaveDbrainForm} className="space-y-4 p-5 rounded-2xl bg-black/50 border border-cyan-500/25">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs text-cyan-300 font-bold">
+                        dbrain Instance Endpoint URL
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {DBRAIN_ENDPOINT_PRESETS.map((preset) => (
+                          <button
+                            key={preset.url}
+                            type="button"
+                            onClick={() => setDbrainForm(prev => ({
+                              ...prev,
+                              endpoint: preset.url,
+                              topologyProfile: preset.profile,
+                              remoteSync: true
+                            }))}
+                            className="px-2 py-0.5 rounded-lg bg-cyan-950/70 hover:bg-cyan-900 border border-cyan-500/30 text-[10px] text-cyan-300 cursor-pointer transition-colors"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={dbrainForm.endpoint || ''}
+                      onChange={(e) => setDbrainForm(prev => ({ ...prev, endpoint: e.target.value }))}
+                      placeholder="https://dbrain.to or http://localhost:3000"
+                      className="w-full px-3.5 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-cyan-300 font-bold block">
+                      Transport Protocol Mode
+                    </label>
+                    <select
+                      value={dbrainForm.protocolMode || 'auto'}
+                      onChange={(e) => setDbrainForm(prev => ({ ...prev, protocolMode: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white focus:outline-none focus:border-cyan-400"
+                    >
+                      <option value="auto">Auto (MCP JSON-RPC 2.0 + REST + Local Cache)</option>
+                      <option value="mcp">MCP JSON-RPC 2.0 (/api/mcp tools/call)</option>
+                      <option value="rest">REST API (/api/dbrain/recall &amp; /capsules)</option>
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-cyan-300 font-bold block">
+                      Deployment Topology Profile
+                    </label>
+                    <select
+                      value={dbrainForm.topologyProfile || 'community'}
+                      onChange={(e) => setDbrainForm(prev => ({ ...prev, topologyProfile: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white focus:outline-none focus:border-cyan-400"
+                    >
+                      {DBRAIN_TOPOLOGY_PROFILES.map((tp) => (
+                        <option key={tp.id} value={tp.id}>
+                          {tp.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-cyan-300 font-bold block">
+                      @quarky Primary Brain Store ID (CHIP-0035)
+                    </label>
+                    <input
+                      type="text"
+                      value={dbrainForm.quarkyStoreId || ''}
+                      onChange={(e) => setDbrainForm(prev => ({ ...prev, quarkyStoreId: e.target.value }))}
+                      placeholder="0x00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-cyan-200 focus:outline-none focus:border-cyan-400"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs text-pink-300 font-bold block">
+                      Higgs Aegis Alignment Store ID
+                    </label>
+                    <input
+                      type="text"
+                      value={dbrainForm.aegisStoreId || ''}
+                      onChange={(e) => setDbrainForm(prev => ({ ...prev, aegisStoreId: e.target.value }))}
+                      placeholder="0x00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f"
+                      className="w-full px-3 py-2 rounded-xl bg-black/70 border border-pink-500/30 text-xs text-pink-200 focus:outline-none focus:border-pink-400"
+                    />
+                  </div>
+                </div>
+
+                {/* 5-Lobe Selector & Recall Settings */}
+                <div className="pt-2 border-t border-cyan-500/20 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-200">
+                      Active 5-Lobe Cortex Partitioning
+                    </span>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="text-slate-400">Top-K Recall:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={dbrainForm.recallTopK || 4}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, recallTopK: Number(e.target.value) || 4 }))}
+                        className="w-16 px-2 py-1 rounded-lg bg-black/70 border border-cyan-500/30 text-xs text-cyan-300 text-center"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {DBRAIN_LOBES.map((lobe) => {
+                      const active = Array.isArray(dbrainForm.activeLobes) && dbrainForm.activeLobes.includes(lobe);
+                      return (
+                        <button
+                          key={lobe}
+                          type="button"
+                          onClick={() => handleToggleDbrainLobe(lobe)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase cursor-pointer border transition-all ${
+                            active
+                              ? 'bg-pink-500/20 border-pink-400 text-pink-200 shadow-[0_0_10px_rgba(236,72,153,0.25)]'
+                              : 'bg-black/50 border-slate-700 text-slate-400'
+                          }`}
+                        >
+                          {lobe}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dbrainForm.autoRecallBeforeInference !== false}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, autoRecallBeforeInference: e.target.checked }))}
+                        className="accent-cyan-400"
+                      />
+                      <span>Auto-Recall Verified Memories Before @quarky Inference (RAG)</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dbrainForm.autoRememberAfterInference !== false}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, autoRememberAfterInference: e.target.checked }))}
+                        className="accent-cyan-400"
+                      />
+                      <span>Auto-Mint DBRAIN-v1.3 Memory Capsules After @quarky Inference</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dbrainForm.aegisAlignmentSync !== false}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, aegisAlignmentSync: e.target.checked }))}
+                        className="accent-pink-400"
+                      />
+                      <span>Sync Higgs Aegis Overrides to dbrain Alignment Lobe &amp; Antibodies</span>
+                    </label>
+                    <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={dbrainForm.enableCitationRoyalties !== false}
+                        onChange={(e) => setDbrainForm(prev => ({ ...prev, enableCitationRoyalties: e.target.checked }))}
+                        className="accent-emerald-400"
+                      />
+                      <span>Trigger Citation-DAG Royalties (60/25/10/5 Split) on Recall</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400 text-cyan-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5 text-cyan-300" />
+                    <span>Save dbrain Configuration</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleTestDbrainConnection}
+                    disabled={isCheckingDbrain}
+                    className="px-4 py-2 rounded-xl bg-pink-500/20 hover:bg-pink-500/30 border border-pink-400/70 text-pink-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isCheckingDbrain ? 'animate-spin' : ''}`} />
+                    <span>{isCheckingDbrain ? 'Probing dbrain...' : 'Test Connection & Scan Stores'}</span>
+                  </button>
+
+                  {dbrainSaveSuccess && (
+                    <span className="text-xs text-emerald-400 flex items-center gap-1">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>dbrain Cortex configuration saved!</span>
+                    </span>
+                  )}
+                </div>
+
+                {dbrainHealthResult && (
+                  <div className={`p-3 rounded-xl border text-xs ${
+                    dbrainHealthResult.reachable
+                      ? 'bg-emerald-950/50 border-emerald-500/40 text-emerald-200'
+                      : 'bg-amber-950/50 border-amber-500/40 text-amber-200'
+                  }`}>
+                    <div className="font-bold">
+                      {dbrainHealthResult.reachable
+                        ? `Connected to dbrain (${dbrainHealthResult.service || 'dbrain-gateway'}) in ${dbrainHealthResult.latencyMs}ms`
+                        : `Remote dbrain unreachable — operating on Resilient Local 5-Lobe Cortex Cache (${getLocalDbrainCapsules().length} capsules)`}
+                    </div>
+                    {dbrainStores.length > 0 && (
+                      <div className="mt-1.5 text-[11px] text-cyan-300">
+                        Discovered {dbrainStores.length} Brain Store(s): {dbrainStores.map(s => s.name || s.storeId).join(' • ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </form>
+
+              {/* Zero-Copy Copy-on-Write Subagent Forking & Live Recall/Mint Tester */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Live Hybrid Recall & Capsule Mint Tester */}
+                <div className="p-4 rounded-2xl bg-black/50 border border-cyan-500/25 space-y-3">
+                  <h5 className="text-xs font-bold text-cyan-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Search className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>Live dbrain 4-Signal Recall Tester</span>
+                  </h5>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={dbrainRecallQueryInput}
+                      onChange={(e) => setDbrainRecallQueryInput(e.target.value)}
+                      placeholder="Query memory capsules (e.g. PoS2 CHIP-0048)"
+                      className="flex-1 px-3 py-1.5 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white"
+                    />
+                    <select
+                      value={dbrainRecallLobeInput}
+                      onChange={(e) => setDbrainRecallLobeInput(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-cyan-200"
+                    >
+                      <option value="all">All Lobes</option>
+                      {DBRAIN_LOBES.map(l => (
+                        <option key={l} value={l}>{l}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleRunDbrainRecallTest}
+                      disabled={isRecallingDbrain}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-xs font-bold cursor-pointer"
+                    >
+                      {isRecallingDbrain ? '...' : 'Recall'}
+                    </button>
+                  </div>
+
+                  {dbrainRecallResults && (
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                      <div className="text-[10px] text-slate-400">
+                        Source: <strong className="text-cyan-300">{dbrainRecallResults.source}</strong> • {dbrainRecallResults.capsules?.length || 0} capsule(s) ({dbrainRecallResults.latencyMs}ms)
+                      </div>
+                      {(dbrainRecallResults.capsules || []).map((cap) => (
+                        <div key={cap.id} className="p-2.5 rounded-xl bg-black/70 border border-cyan-500/20 text-[11px] space-y-0.5">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-bold text-pink-300">[{cap.id}] ({cap.lobe})</span>
+                            <span className="text-emerald-400">
+                              {cap.relevanceScore != null ? `score: ${cap.relevanceScore}` : cap.merkleRoot?.slice(0, 12)}
+                            </span>
+                          </div>
+                          <div className="font-bold text-white font-sans">{cap.title}</div>
+                          <div className="text-slate-300 font-sans line-clamp-2">{cap.content}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Mint Memory Capsule & Zero-Copy CoW Subagent Fork */}
+                <div className="p-4 rounded-2xl bg-black/50 border border-pink-500/25 space-y-3">
+                  <h5 className="text-xs font-bold text-pink-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Zap className="w-3.5 h-3.5 text-pink-400" />
+                    <span>Mint DBRAIN-v1.3 Capsule &amp; Zero-Copy CoW Fork</span>
+                  </h5>
+                  <div className="grid grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={dbrainMintTitleInput}
+                      onChange={(e) => setDbrainMintTitleInput(e.target.value)}
+                      placeholder="Capsule title..."
+                      className="col-span-2 px-3 py-1.5 rounded-xl bg-black/70 border border-pink-500/30 text-xs text-white"
+                    />
+                    <select
+                      value={dbrainMintLobeInput}
+                      onChange={(e) => setDbrainMintLobeInput(e.target.value)}
+                      className="px-2 py-1.5 rounded-xl bg-black/70 border border-pink-500/30 text-xs text-pink-200"
+                    >
+                      {DBRAIN_LOBES.map(l => (
+                        <option key={l} value={l}>{l}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={dbrainMintContentInput}
+                    onChange={(e) => setDbrainMintContentInput(e.target.value)}
+                    placeholder="Enter sovereign knowledge or alignment directive to anchor into @quarky's dbrain..."
+                    className="w-full px-3 py-1.5 rounded-xl bg-black/70 border border-pink-500/30 text-xs text-white font-sans"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRunDbrainMintTest}
+                      disabled={isMintingDbrain || !dbrainMintContentInput.trim()}
+                      className="px-3 py-1.5 rounded-xl bg-pink-500/20 border border-pink-400 text-pink-200 text-xs font-bold cursor-pointer disabled:opacity-40"
+                    >
+                      {isMintingDbrain ? 'Minting...' : '+ Mint Memory Capsule'}
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={dbrainForkNameInput}
+                        onChange={(e) => setDbrainForkNameInput(e.target.value)}
+                        placeholder="Subagent fork name"
+                        className="w-36 px-2.5 py-1 rounded-xl bg-black/70 border border-violet-500/30 text-[11px] text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleForkDbrainSubagent}
+                        disabled={isForkingDbrain}
+                        className="px-2.5 py-1 rounded-xl bg-violet-500/20 border border-violet-400 text-violet-200 text-[11px] font-bold cursor-pointer"
+                        title="Fork @quarky's primary brain store in O(1) via Zero-Copy Copy-on-Write Merkle pointers"
+                      >
+                        {isForkingDbrain ? '...' : 'CoW Fork'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {dbrainMintResult?.capsule && (
+                    <div className="p-2 rounded-xl bg-emerald-950/50 border border-emerald-500/30 text-[11px] text-emerald-200">
+                      Minted <strong>{dbrainMintResult.capsule.id}</strong> into <strong>{dbrainMintResult.capsule.lobe}</strong> lobe ({dbrainMintResult.source})
+                    </div>
+                  )}
+
+                  {dbrainForkResult?.fork && (
+                    <div className="p-2 rounded-xl bg-violet-950/50 border border-violet-500/30 text-[11px] text-violet-200">
+                      Zero-Copy CoW Fork created: <strong>{dbrainForkResult.fork.name}</strong> ({dbrainForkResult.fork.storeId?.slice(0, 14)}... • 0 bytes duplicated)
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* @dbrain/core v3.0.2 Neurocall, Hebbian Plasticity, Bi-Temporal SPO & Dream Consolidation */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="p-4 rounded-2xl bg-black/50 border border-emerald-500/30 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h5 className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>v3.0.2 Neurocall (&lt;0.1ms) &amp; Off-Leaf Hebbian Plasticity</span>
+                    </h5>
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200">
+                      -62.4% Tokens
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={neuroTaskPhaseInput}
+                      onChange={(e) => setNeuroTaskPhaseInput(e.target.value)}
+                      className="flex-1 px-2.5 py-1.5 rounded-xl bg-black/70 border border-emerald-500/30 text-xs text-emerald-200"
+                    >
+                      <option value="PLANNING">Phase: PLANNING</option>
+                      <option value="SECURITY_AUDIT">Phase: SECURITY_AUDIT</option>
+                      <option value="GOVERNANCE">Phase: GOVERNANCE</option>
+                      <option value="DEBUGGING">Phase: DEBUGGING</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleRunNeuroRecallTest}
+                      disabled={isRunningNeuro}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400 text-emerald-200 text-xs font-bold cursor-pointer"
+                    >
+                      {isRunningNeuro ? '...' : 'Run Neurocall'}
+                    </button>
+                  </div>
+
+                  {neuroResults && (
+                    <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                      <div className="text-[10px] text-slate-300">
+                        Engine: <strong className="text-emerald-300">{neuroResults.source}</strong> • {neuroResults.latencyMs}ms • Saved <strong className="text-cyan-300">{neuroResults.tokenSavingsPct}%</strong> tokens
+                      </div>
+                      {(neuroResults.capsules || []).map((c) => {
+                        const weight = plasticitySnapshot[c.id]?.weight ?? c.synapticWeight ?? 1.0;
+                        return (
+                          <div key={c.id} className="p-2.5 rounded-xl bg-black/70 border border-emerald-500/20 text-[11px] space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-cyan-300">[{c.id}] w={weight}</span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleManualPlasticity(c.id, 'ltp')}
+                                  className="px-2 py-0.5 rounded bg-emerald-950 border border-emerald-500/40 text-[10px] text-emerald-300 cursor-pointer"
+                                  title="Hebbian Long-Term Potentiation (off-leaf; Merkle root unchanged)"
+                                >
+                                  +LTP
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleManualPlasticity(c.id, 'ltd')}
+                                  className="px-2 py-0.5 rounded bg-amber-950 border border-amber-500/40 text-[10px] text-amber-300 cursor-pointer"
+                                  title="Hebbian Long-Term Depression"
+                                >
+                                  -LTD
+                                </button>
+                              </div>
+                            </div>
+                            <div className="text-white font-sans font-bold">{c.title}</div>
+                            <div className="text-slate-300 font-sans">{c.content}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-black/50 border border-violet-500/30 space-y-3">
+                  <h5 className="text-xs font-bold text-violet-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-violet-400" />
+                    <span>Bi-Temporal SPO Time-Travel, Dream &amp; Bootstrap Cortex</span>
+                  </h5>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={spoSubjectInput}
+                      onChange={(e) => setSpoSubjectInput(e.target.value)}
+                      placeholder="SPO subject (e.g. chia_consensus)"
+                      className="flex-1 px-2.5 py-1.5 rounded-xl bg-black/70 border border-violet-500/30 text-xs text-white"
+                    />
+                    <label className="flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={spoIncludeSuperseded}
+                        onChange={(e) => setSpoIncludeSuperseded(e.target.checked)}
+                        className="accent-violet-400"
+                      />
+                      <span>History</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleRunBiTemporalQuery}
+                      className="px-3 py-1.5 rounded-xl bg-violet-500/20 border border-violet-400 text-violet-200 text-xs font-bold cursor-pointer"
+                    >
+                      SPO Query
+                    </button>
+                  </div>
+
+                  {spoResults && (
+                    <div className="space-y-1 max-h-32 overflow-y-auto text-[10px]">
+                      {(spoResults.facts || []).map((f) => (
+                        <div key={f.id} className="p-2 rounded-lg bg-black/70 border border-violet-500/20 text-slate-200">
+                          <span className="text-cyan-300 font-bold">{f.subject}.{f.predicate}</span> → {f.object}{' '}
+                          <span className="text-slate-400">({f.tValidTo ? 'superseded' : 'active'})</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-violet-500/20">
+                    <button
+                      type="button"
+                      onClick={handleRunDreamConsolidation}
+                      disabled={isDreaming}
+                      className="px-3 py-1.5 rounded-xl bg-pink-500/20 border border-pink-400 text-pink-200 text-xs font-bold cursor-pointer"
+                    >
+                      {isDreaming ? 'Dreaming...' : '🌙 Run Sleep-Time Dream Consolidation'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCompileBootstrapHeader}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-xs font-bold cursor-pointer"
+                    >
+                      Compile Layer-4 Bootstrap (&lt;512 tok)
+                    </button>
+                  </div>
+
+                  {dreamResult && (
+                    <div className="p-2 rounded-xl bg-pink-950/40 border border-pink-500/30 text-[10px] text-pink-200">
+                      Consolidated {dreamResult.inspectedEpisodicCount} episodic traces (retention {dreamResult.retentionFactor}) → promoted <strong>{dreamResult.promotedSemanticCapsule?.id || 'semantic capsule'}</strong>
+                    </div>
+                  )}
+
+                  {bootstrapResult && (
+                    <pre className="p-2 rounded-xl bg-black/80 border border-cyan-500/25 text-[10px] text-cyan-200 whitespace-pre-wrap">
+                      {bootstrapResult.header} ({bootstrapResult.estimatedTokens} / {bootstrapResult.maxTokens} tokens)
+                    </pre>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : quarkySubTab === 'cbrain' ? (
+            <div aria-labelledby="quarky-subtab-cbrain">
+              <div className="space-y-6">
+                {/* cbrain.to v3.0.2 Cognitive Lifeguard at the Helm Banner */}
+                <div className="p-5 rounded-2xl bg-black/70 border border-[#00e676]/50 space-y-3 shadow-[0_0_20px_rgba(0,230,118,0.12)]">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#00e676] animate-ping" />
+                        <h4 className="text-sm font-extrabold text-white font-sans">
+                          cbrain.to v3.0.2 — Cerebreal 5-Layer Cognitive Dissector &amp; Sentinel-Prime Lifeguard
+                        </h4>
+                      </div>
+                      <p className="text-xs text-slate-300 font-sans">
+                        Continuous semantic drift surveillance across <strong className="text-cyan-300">@quarky</strong> and <strong className="text-pink-300">Higgs Aegis</strong>. Executes <code className="text-[#00e676]">O(log₂ N)</code> Merkle generation <code className="text-[#00e676]">bisect</code>, reverts cortex pointers to the last verified root, and broadcasts a <strong className="text-[#00e676]">#00e676 Green Siren Ring-0 Antibody</strong>.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleProbeCbrainHealth}
+                        className="px-3 py-2 rounded-xl bg-black/60 border border-cyan-500/40 text-cyan-200 text-xs font-bold cursor-pointer"
+                      >
+                        Probe Observatory
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRunSentinelLifeguard}
+                        disabled={isRunningLifeguard}
+                        className="px-4 py-2 rounded-xl bg-[#00e676]/20 hover:bg-[#00e676]/30 border border-[#00e676] text-[#00e676] text-xs font-extrabold cursor-pointer flex items-center gap-1.5"
+                      >
+                        <ShieldCheck className="w-4 h-4 text-[#00e676]" />
+                        <span>{isRunningLifeguard ? 'Bisecting...' : 'Run Sentinel-Prime O(log₂ N) Bisect & Revert'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {cbrainHealth && (
+                    <div className="p-2.5 rounded-xl bg-black/60 border border-cyan-500/30 text-[11px] text-cyan-200">
+                      Observatory Mode: <strong>{cbrainHealth.online ? 'LIVE REMOTE' : cbrainHealth.fallbackMode}</strong> • Lifeguard: <strong className="text-[#00e676]">{cbrainHealth.lifeguardAgent} ({cbrainHealth.lifeguardColor})</strong> • {cbrainHealth.latencyMs}ms
+                    </div>
+                  )}
+
+                  {lifeguardReport && (
+                    <div className="p-3.5 rounded-xl bg-emerald-950/50 border border-[#00e676]/60 space-y-2 text-xs">
+                      <div className="font-bold text-[#00e676]">
+                        {lifeguardReport.status === 'REVERTED_AND_IMMUNIZED'
+                          ? `✓ Green Siren Active: Isolated drift at Generation #${lifeguardReport.isolatedFaultGeneration} in ${lifeguardReport.bisectSteps} O(log₂ N) probes → Reverted to Generation #${lifeguardReport.revertedToGeneration} (${lifeguardReport.revertedToMerkleRoot?.slice(0, 14)}...) & Synthesized Ring-0 Antibody ${lifeguardReport.antibody?.id}`
+                          : `✓ All ${lifeguardReport.inspectedCount} cortex generations verified CLEAN in ${lifeguardReport.bisectSteps} O(log₂ N) probes.`}
+                      </div>
+                      <div className="flex flex-wrap gap-2 text-[10px] text-slate-300">
+                        {(lifeguardReport.steps || []).map((st) => (
+                          <span key={st.step} className="px-2 py-0.5 rounded bg-black/70 border border-emerald-500/30">
+                            Probe #{st.step}: Gen {st.generation} (drift {st.driftScore}) → {st.verdict}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Cerebreal 5-Layer Cognitive Dissector */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="space-y-2">
+                    <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block">
+                      Merkle Cortex Generations
+                    </span>
+                    {cerebrealFrames.map((frm) => (
+                      <button
+                        key={frm.id}
+                        type="button"
+                        onClick={() => setSelectedFrameId(frm.id)}
+                        className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer space-y-1 ${
+                          selectedFrameId === frm.id
+                            ? 'bg-cyan-950/60 border-cyan-400'
+                            : 'bg-black/50 border-slate-700 hover:border-cyan-500/40'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-bold text-white">Gen #{frm.generation} • {frm.agent}</span>
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                            frm.status === 'HEALTHY'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : frm.status === 'REVERTED_QUARANTINED'
+                                ? 'bg-violet-500/20 text-violet-300'
+                                : 'bg-red-500/20 text-red-300'
+                          }`}>
+                            {frm.status}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Drift: <strong>{frm.driftScore}</strong> • Root: {frm.merkleRoot?.slice(0, 12)}...
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="lg:col-span-2 p-4 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-2.5">
+                    {(() => {
+                      const activeFrm = cerebrealFrames.find(f => f.id === selectedFrameId) || cerebrealFrames[0];
+                      if (!activeFrm) return null;
+                      return (
+                        <>
+                          <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2">
+                            <span className="text-xs font-bold text-cyan-300">
+                              Cerebreal 5-Layer Dissection — {activeFrm.id} (Gen #{activeFrm.generation})
+                            </span>
+                            <span className="text-[10px] text-slate-400">{activeFrm.merkleRoot?.slice(0, 18)}...</span>
+                          </div>
+                          {CEREBREAL_LAYERS.map((layer) => (
+                            <div key={layer.id} className="p-2.5 rounded-xl bg-black/70 border border-cyan-500/15 space-y-0.5">
+                              <div className="text-[10px] font-bold text-[#00e676]">{layer.label}</div>
+                              <div className="text-xs text-slate-200 font-sans">
+                                {activeFrm.layers?.[layer.id] || '—'}
+                              </div>
+                            </div>
+                          ))}
+                        </>
+                      );
+                    })()}
+                  </div>
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="space-y-4">
               {/* Queue Telemetry Cards */}
@@ -1629,6 +2565,12 @@ export default function AdminDashboard() {
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono flex items-center gap-1">
                                 <SlidersHorizontal className="w-3 h-3" />
                                 {item.profile}
+                              </span>
+                            )}
+                            {item.dbrainRecall && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-pink-950/60 border border-pink-500/40 text-pink-300 font-mono flex items-center gap-1" title={`Recalled from ${item.dbrainRecall.source}`}>
+                                <Layers className="w-3 h-3" />
+                                dbrain ({item.dbrainRecall.count})
                               </span>
                             )}
                           </div>

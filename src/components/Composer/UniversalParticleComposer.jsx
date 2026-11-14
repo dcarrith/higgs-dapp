@@ -3,7 +3,16 @@ import { Sparkles, Send, FileText, Zap, X, ShieldCheck } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 
 export default function UniversalParticleComposer({ isOpen, onClose }) {
-  const { isConnected, address, signMessage, connectWallet } = useWallet();
+  const {
+    isConnected,
+    address,
+    did,
+    profile,
+    signMessage,
+    connectWallet,
+    addBosonToDataStore,
+    addFermionToDataStore
+  } = useWallet();
   const [mode, setMode] = useState('boson'); // 'boson' | 'fermion'
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -22,7 +31,51 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
 
     setIsEmitting(true);
     try {
-      await signMessage(mode === 'fermion' ? `Fermion: ${title}` : content);
+      const sigResult = await signMessage(mode === 'fermion' ? `Fermion: ${title}` : content);
+      const now = Date.now();
+      const authorHandle = profile?.username || (address ? `@${address.slice(0, 10)}` : '@QuantumNode');
+      const authorName = profile?.displayName || authorHandle;
+
+      if (mode === 'fermion') {
+        addFermionToDataStore?.({
+          id: `fermion_${now}`,
+          title: title.trim() || 'Untitled Quantum Manuscript',
+          abstract: content.trim().slice(0, 220),
+          content: content.trim(),
+          category,
+          author: authorName,
+          authorHandle,
+          authorAddress: address || '',
+          authorDid: did || '',
+          signature: sigResult?.signature || null,
+          attested: Boolean(sigResult?.attested),
+          createdAt: 'Just now',
+          createdAtTimestamp: now,
+          updatedAtTimestamp: now,
+          citations: 0,
+          peerReviews: []
+        });
+      } else {
+        addBosonToDataStore?.({
+          id: `boson_${now}`,
+          author: authorName,
+          handle: authorHandle,
+          authorAddress: address || '',
+          authorDid: did || '',
+          avatar: profile?.avatar || '⚛️',
+          content: content.trim(),
+          timestamp: 'Just now',
+          createdAtTimestamp: now,
+          updatedAtTimestamp: now,
+          likes: 0,
+          reposts: 0,
+          replies: [],
+          verified: true,
+          signature: sigResult?.signature || null,
+          attested: Boolean(sigResult?.attested)
+        });
+      }
+
       setTitle('');
       setContent('');
       setIsEmitting(false);
@@ -82,15 +135,31 @@ export default function UniversalParticleComposer({ isOpen, onClose }) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'fermion' && (
-            <div className="space-y-1">
-              <label className="text-xs font-mono text-slate-300">Article Title</label>
-              <input
-                type="text"
-                placeholder="Publication title..."
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-cyan-400"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs font-mono text-slate-300">Article Title</label>
+                <input
+                  type="text"
+                  placeholder="Publication title..."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-cyan-400"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-mono text-slate-300">Discipline</label>
+                <select
+                  aria-label="Discipline"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+                >
+                  <option value="Quantum Physics">Quantum Physics</option>
+                  <option value="Cryptography & Zero-Knowledge">Cryptography & ZK</option>
+                  <option value="Decentralized AI">Decentralized AI</option>
+                  <option value="Cosmology & Astrophysics">Cosmology</option>
+                </select>
+              </div>
             </div>
           )}
 

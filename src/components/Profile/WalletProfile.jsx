@@ -1,9 +1,21 @@
 import { useState, useEffect } from 'react';
-import { Wallet, ShieldCheck, Database, Layers, ExternalLink, ArrowRight, CheckCircle2, Key, Image as ImageIcon, Edit3, X, Sparkles, Check, ArrowLeft, User, Lock, Eye, Save, Coins, FileText, Heart, Repeat2, Users, Download, UserPlus, TrendingUp, Send, Zap, UserCheck } from 'lucide-react';
+import { Wallet, ShieldCheck, Database, Layers, ExternalLink, ArrowRight, CheckCircle2, Key, Image as ImageIcon, Edit3, X, Sparkles, Check, ArrowLeft, User, Lock, Eye, Save, Coins, FileText, Heart, Repeat2, Users, Download, UserPlus, TrendingUp, Send, Zap, UserCheck, Trash2, Plus, Star } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { formatDisplayHandle, getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, calculateXcHandleFee } from '../../services/xcHandleService';
 import { getLeadsForProfile, getLeadsSummaryMetrics } from '../../services/leadScoringService';
-import { updateSocialGraph } from '../../utils/socialGraph';
+import {
+  getUserMassedIds,
+  getActiveSubscription,
+  createOfferSubscription,
+  cancelSubscription,
+  toggleSubscriptionAutoRenew,
+  getUserWallets,
+  addUserWallet,
+  setDefaultUserWallet,
+  removeUserWallet
+} from '../../services/web2ParityService';
+import { getLocalDbrainCapsules, shredDbrainCapsuleDek } from '../../services/dbrainService';
+import { updateSocialGraph, buildProfileSocialMetadata, SOCIAL_CARD_ASSETS } from '../../utils/socialGraph';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 
 export default function WalletProfile({ setActiveTab, targetUser = null }) {
@@ -57,15 +69,18 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
   useEffect(() => {
     const handleName = resolvedTarget ? (resolvedTarget.name || resolvedTarget.displayName || resolvedTarget.username) : (profile?.name || profile?.username || 'Quantum Researcher');
     const handleDid = resolvedTarget ? (resolvedTarget.did || resolvedTarget.username) : (did || profile?.handle || 'Chia DID');
-    const handleBio = resolvedTarget ? resolvedTarget.bio : (profile?.bio || 'Chia DID Identity & DataLayer research profile on HIGGS.GLOBAL.');
-    const handleAvatar = resolvedTarget ? (resolvedTarget.avatar || resolvedTarget.avatarUrl) : (profile?.avatar || '/assets/higgs-logo-white.png');
+    const handleBio = resolvedTarget ? resolvedTarget.bio : (profile?.bio || 'Sovereign Chia DID Identity & DataLayer profile on HIGGS.GLOBAL.');
+    const handleAvatar = resolvedTarget ? (resolvedTarget.avatar || resolvedTarget.avatarUrl) : (profile?.avatar || SOCIAL_CARD_ASSETS.profile);
 
-    updateSocialGraph({
-      title: `${handleName} (${handleDid}) | HIGGS Profile`,
-      description: handleBio,
-      image: handleAvatar || '/assets/higgs-logo-white.png',
-      type: 'profile'
-    });
+    updateSocialGraph(
+      buildProfileSocialMetadata({
+        handleName,
+        handleDid,
+        bio: handleBio,
+        avatar: handleAvatar,
+        username: resolvedTarget?.username || profile?.username || handleName
+      })
+    );
   }, [targetUser, profile, did]);
 
   const displayProfile = resolvedTarget || profile || explorerProfiles['@DrQuantum'];
@@ -153,6 +168,84 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
   const leadsMetrics = getLeadsSummaryMetrics(profileLeads);
 
   const officialXcHandle = getXcHandleForAddress(address || did);
+  const viewerHandle = profile?.username || '@citizen';
+  const creatorTargetKey = displayProfile.username || displayProfile.did || displayProfile.displayName || 'creator';
+
+  // Web2 Parity: Creator .offer Subscriptions, Multi-Wallet Registry & GDPR Art. 17 DEK Shredding
+  const [creatorSub, setCreatorSub] = useState(() => getActiveSubscription(creatorTargetKey, viewerHandle));
+  const [subStatusMsg, setSubStatusMsg] = useState(null);
+  const [userWallets, setUserWallets] = useState(() => getUserWallets(address));
+  const [newWalletLabel, setNewWalletLabel] = useState('');
+  const [newWalletAddress, setNewWalletAddress] = useState('');
+  const [walletErrorMsg, setWalletErrorMsg] = useState(null);
+  const [dbrainCapsules, setDbrainCapsules] = useState(() => getLocalDbrainCapsules());
+  const [capsulePendingShred, setCapsulePendingShred] = useState(null);
+  const [shredStatusMsg, setShredStatusMsg] = useState(null);
+
+  useEffect(() => {
+    setCreatorSub(getActiveSubscription(creatorTargetKey, viewerHandle));
+  }, [creatorTargetKey, viewerHandle]);
+
+  useEffect(() => {
+    setUserWallets(getUserWallets(address));
+  }, [address]);
+
+  const handleSubscribeCreator = () => {
+    const sub = createOfferSubscription({
+      targetId: creatorTargetKey,
+      targetType: 'creator',
+      targetName: displayProfile.displayName || creatorTargetKey,
+      subscriber: viewerHandle,
+      priceXch: Number(editSubscriptionFee) || 0.25,
+      intervalDays: 30,
+      autoRenew: true
+    });
+    setCreatorSub(sub);
+    setSubStatusMsg(`Local .offer subscription intent staged for ${displayProfile.displayName || creatorTargetKey} (${sub.priceXch} XCH / 30d).`);
+    setTimeout(() => setSubStatusMsg(null), 5000);
+  };
+
+  const handleCancelCreatorSub = () => {
+    if (!creatorSub) return;
+    cancelSubscription(creatorSub.id);
+    setCreatorSub(null);
+    setSubStatusMsg('Subscription cancelled.');
+    setTimeout(() => setSubStatusMsg(null), 4000);
+  };
+
+  const handleToggleCreatorAutoRenew = () => {
+    if (!creatorSub) return;
+    const updated = toggleSubscriptionAutoRenew(creatorSub.id);
+    setCreatorSub(updated);
+  };
+
+  const handleAddSecondaryWallet = (e) => {
+    e && e.preventDefault();
+    setWalletErrorMsg(null);
+    try {
+      const next = addUserWallet(
+        { label: newWalletLabel || 'Cold Vault Wallet', address: newWalletAddress },
+        address
+      );
+      setUserWallets(next);
+      setNewWalletLabel('');
+      setNewWalletAddress('');
+    } catch (err) {
+      setWalletErrorMsg(err.message);
+    }
+  };
+
+  const handleConfirmShredDek = () => {
+    if (!capsulePendingShred) return;
+    const receipt = shredDbrainCapsuleDek({
+      capsuleId: capsulePendingShred.id,
+      reason: 'Citizen GDPR Art. 17 Right-to-Erasure Request'
+    });
+    setDbrainCapsules(getLocalDbrainCapsules());
+    setCapsulePendingShred(null);
+    setShredStatusMsg(`AES-256-GCM DEK destroyed for ${receipt.capsuleId} — Chia DataLayer Merkle root (${receipt.merkleRoot?.slice(0, 12)}...) preserved intact.`);
+    setTimeout(() => setShredStatusMsg(null), 6000);
+  };
 
   // Seeded Datasets for @DrQuantum Profile Views
   const userBosons = [
@@ -162,7 +255,18 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
     { id: 'b4', title: 'Quantum Entanglement Sub-Atomic Particle Collision Analysis', root: null, staked: '120.0 XCH', likes: 56, entangles: 18, time: '3 days ago' }
   ];
 
+  const dynamicMassed = getUserMassedIds(viewerHandle).map((itemId) => ({
+    id: `mass_${itemId}`,
+    title: `Citizen Massed Particle / Fermion (${itemId})`,
+    author: viewerHandle,
+    root: null,
+    likes: 1,
+    entangles: 1,
+    time: 'Just now'
+  }));
+
   const userMassed = [
+    ...dynamicMassed,
     { id: 'm1', title: 'Sub-Atomic Particle Collision Data Mining via Decentralized Storage', author: '@ProfDarkEnergy', root: null, likes: 64, entangles: 19, time: '4 hours ago' },
     { id: 'm2', title: 'Mathematical Validation of Chia CAT Governance Tokens in DAOs', author: '@ChiaBuilder_99', root: null, likes: 92, entangles: 28, time: '1 day ago' },
     { id: 'm3', title: 'HIP-0002 DataLayer Key-Value Store Specification Deep Dive', author: '@ChiaNetwork', root: null, likes: 118, entangles: 45, time: '2 days ago' }
@@ -411,10 +515,55 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                           </button>
                         );
                       })()}
+
+                      {creatorSub ? (
+                        <div className="flex items-center gap-1.5 bg-emerald-950/70 border border-emerald-400/60 px-3 py-1.5 rounded-full text-[11px] font-mono text-emerald-200">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Subscribed ({creatorSub.priceXch} XCH)</span>
+                          <button
+                            type="button"
+                            onClick={handleToggleCreatorAutoRenew}
+                            className="px-2 py-0.5 rounded-full bg-black/60 border border-emerald-500/30 text-[10px] text-cyan-300 cursor-pointer"
+                            title="Toggle .offer renewal reminder"
+                          >
+                            {creatorSub.autoRenew ? 'Auto-Renew: ON' : 'Auto-Renew: OFF'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelCreatorSub}
+                            className="px-2 py-0.5 rounded-full bg-red-950/60 border border-red-500/40 text-[10px] text-red-300 hover:bg-red-900/60 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleSubscribeCreator}
+                          className="px-4 py-2.5 rounded-full text-xs font-bold font-mono bg-emerald-950/70 border border-emerald-400/60 text-emerald-200 hover:bg-emerald-900/70 transition-all cursor-pointer flex items-center gap-1.5"
+                        >
+                          <Coins className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Subscribe (.offer)</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab && setActiveTab('arena', displayProfile.username || displayProfile.displayName)}
+                        className="px-4 py-2.5 rounded-full text-xs font-bold font-mono bg-amber-950/70 border border-amber-400/60 text-amber-200 hover:bg-amber-900/70 transition-all cursor-pointer flex items-center gap-1.5"
+                      >
+                        <span>⚔ Challenge in Arena</span>
+                      </button>
                     </div>
                   )}
                 </div>
               </div>
+
+              {subStatusMsg && (
+                <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-xs font-mono text-emerald-200">
+                  {subStatusMsg}
+                </div>
+              )}
 
               {/* Bio & On-Chain Identifiers */}
               <div className="space-y-3 pt-1">
@@ -1342,10 +1491,13 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
               </button>
             </div>
 
-            {/* One-Word Edit Sub-Navigation Tabs Bar */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-cyan-500/20 pt-4 font-mono text-xs">
+            {/* One-Word Edit Sub-Navigation Tabs Bar (WCAG 1.4.1 non-color underline shape + single-row scroll) */}
+            <div
+              className="flex overflow-x-auto items-center gap-2 border-t border-cyan-500/20 pt-4 font-mono text-xs"
+            >
               {[
                 { id: 'identity', label: 'Identity', icon: User },
+                { id: 'wallets', label: 'Wallets', icon: Wallet },
                 { id: 'security', label: 'Security', icon: Lock },
                 { id: 'privacy', label: 'Privacy', icon: Eye }
               ].map(t => {
@@ -1354,11 +1506,14 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                 return (
                   <button
                     key={t.id}
+                    id={`profile-edit-tab-${t.id}`}
+                    type="button"
+                    aria-pressed={isActive}
                     onClick={() => setEditTab(t.id)}
-                    className={`px-4 py-2 rounded-full font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer ${
+                    className={`flex-none px-4 py-2 rounded-t-xl font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer border-b-2 ${
                       isActive
-                        ? 'bg-cyan-400 text-black shadow-[0_0_15px_rgba(0,255,255,0.4)]'
-                        : 'bg-black/60 border border-violet-500/30 text-slate-300 hover:text-white hover:border-cyan-500/40 hover:bg-violet-950/60'
+                        ? 'bg-cyan-950/80 border-cyan-300 text-cyan-200 shadow-[0_0_15px_rgba(0,255,255,0.25)]'
+                        : 'bg-black/60 border-transparent text-slate-300 hover:text-white hover:border-cyan-500/40 hover:bg-violet-950/60'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1666,8 +1821,188 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                   <span>Save Privacy Controls</span>
                 </button>
               </div>
+
+              {/* GDPR Art. 17 Cryptographic Right-to-Erasure (Per-Capsule AES-256-GCM DEK Key-Shredding) */}
+              <div className="holographic-panel p-5 sm:p-6 rounded-2xl border border-pink-500/30 space-y-4">
+                <div className="flex items-center justify-between border-b border-pink-500/20 pb-2.5">
+                  <h2 className="text-base font-bold text-white uppercase tracking-wider flex items-center gap-2 font-sans">
+                    <ShieldCheck className="w-4 h-4 text-pink-400" />
+                    <span>GDPR Art. 17 Cryptographic Right-to-Erasure (dbrain v3.0.2)</span>
+                  </h2>
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-pink-500/20 border border-pink-500/40 text-pink-200">
+                    AES-256-GCM DEK Shred
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-sans leading-relaxed">
+                  Destroy the per-capsule <code className="text-pink-300">AES-256-GCM</code> Data Encryption Key (DEK) so private memory ciphertext can never be decrypted again — while preserving the immutable 32-byte Chia DataLayer Merkle root intact.
+                </p>
+
+                {shredStatusMsg && (
+                  <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-xs text-emerald-200">
+                    {shredStatusMsg}
+                  </div>
+                )}
+
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {dbrainCapsules.map((cap) => (
+                    <div key={cap.id} className="p-3 rounded-xl bg-black/60 border border-pink-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 text-[11px]">
+                          <span className="font-bold text-pink-300">[{cap.id}]</span>
+                          <span className="text-slate-400 uppercase">{cap.lobe}</span>
+                          {cap.dekShredded && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-950 border border-red-500/40 text-[10px] text-red-300 font-bold">
+                              DEK DESTROYED
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs font-bold text-white font-sans truncate">{cap.title}</div>
+                        <div className="text-[10px] text-cyan-400/80 truncate">
+                          Merkle Root: {cap.merkleRoot || '0x—'}
+                        </div>
+                      </div>
+                      {!cap.dekShredded && (
+                        <button
+                          type="button"
+                          onClick={() => setCapsulePendingShred(cap)}
+                          className="px-3 py-1.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 hover:bg-red-900/60 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-400" />
+                          <span>Shred DEK</span>
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
+
+          {/* EDIT SUB-TAB 4: MULTI-WALLET REGISTRY */}
+          {editTab === 'wallets' && (
+            <div aria-labelledby="profile-edit-tab-wallets">
+              <div className="space-y-5 max-w-4xl font-mono">
+                <div className="holographic-panel p-5 sm:p-6 rounded-2xl border border-cyan-500/30 space-y-5">
+                  <div className="flex items-center justify-between border-b border-cyan-500/20 pb-2.5">
+                    <h2 className="text-base font-bold text-white uppercase tracking-wider flex items-center gap-2 font-sans">
+                      <Wallet className="w-4 h-4 text-cyan-400" />
+                      <span>Sovereign Multi-Wallet Registry</span>
+                    </h2>
+                    <span className="text-[10px] text-cyan-300">{userWallets.length} Linked Address(es)</span>
+                  </div>
+                  <p className="text-xs text-slate-300 font-sans">
+                    Register secondary Chia <code className="text-cyan-300">xch1...</code> / <code className="text-cyan-300">txch1...</code> cold vaults, DID payout addresses, and creator royalty targets.
+                  </p>
+
+                  <form onSubmit={handleAddSecondaryWallet} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      value={newWalletLabel}
+                      onChange={(e) => setNewWalletLabel(e.target.value)}
+                      placeholder="Label (e.g. Cold Hardware Vault)"
+                      className="px-3 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white"
+                    />
+                    <input
+                      type="text"
+                      value={newWalletAddress}
+                      onChange={(e) => setNewWalletAddress(e.target.value)}
+                      placeholder="xch1... or txch1..."
+                      className="px-3 py-2 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-cyan-200"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:bg-cyan-500/30"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Link Chia Address</span>
+                    </button>
+                  </form>
+
+                  {walletErrorMsg && (
+                    <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-xs text-red-300">
+                      {walletErrorMsg}
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    {userWallets.map((w) => (
+                      <div key={w.id} className="p-3.5 rounded-xl bg-black/60 border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-white font-sans">{w.label}</span>
+                            {w.isDefault && (
+                              <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-[10px] text-emerald-300 font-bold">
+                                PRIMARY PAYOUT
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-cyan-300 truncate">{w.address}</div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!w.isDefault && (
+                            <button
+                              type="button"
+                              onClick={() => setUserWallets(setDefaultUserWallet(w.id, address))}
+                              className="px-2.5 py-1 rounded-lg bg-cyan-950/60 border border-cyan-500/30 text-[10px] text-cyan-200 hover:bg-cyan-900/60 cursor-pointer flex items-center gap-1"
+                            >
+                              <Star className="w-3 h-3 text-cyan-300" />
+                              <span>Set Primary</span>
+                            </button>
+                          )}
+                          {userWallets.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setUserWallets(removeUserWallet(w.id, address))}
+                              className="px-2.5 py-1 rounded-lg bg-red-950/50 border border-red-500/30 text-[10px] text-red-300 hover:bg-red-900/50 cursor-pointer"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* GDPR Art. 17 DEK Destruction Confirmation Modal (AGENTS.md Rule 3.1 Centered + Safe Cancel AutoFocus) */}
+      {capsulePendingShred && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shred-dek-dialog-title"
+          className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-contain"
+        >
+          <div className="holographic-panel p-6 rounded-3xl border border-red-500/50 max-w-md w-full space-y-4 font-sans">
+            <h3 id="shred-dek-dialog-title" className="text-lg font-extrabold text-white flex items-center gap-2">
+              <Trash2 className="w-5 h-5 text-red-400" />
+              <span>Destroy Per-Capsule AES-256-GCM DEK?</span>
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              You are permanently destroying the Data Encryption Key for capsule <strong className="text-pink-300 font-mono">{capsulePendingShred.id}</strong>. Its encrypted payload becomes mathematically unrecoverable while its 32-byte Chia DataLayer Merkle root remains valid.
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2 font-mono text-xs">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setCapsulePendingShred(null)}
+                className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-600 text-slate-200 hover:bg-slate-800 font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmShredDek}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold cursor-pointer"
+              >
+                Shred DEK Permanently
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

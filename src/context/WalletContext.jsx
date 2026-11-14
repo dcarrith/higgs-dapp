@@ -14,6 +14,7 @@ import {
 import { pushDataStoreUpdate, fetchRemoteDataStores, subscribeToDigRelay, subscribeToStreamableRelay } from '../services/digNetworkService';
 import { getXcHandleForAddress, isXcHandleRegistered, isXcHandleOwnedBy, normalizeXcHandle, resolveXcHandle, formatDisplayHandle, calculateXcHandleFee, registerXcHandle as registerXcHandleService } from '../services/xcHandleService';
 import { getStoredNotBotIdentity, saveNotBotIdentity, clearNotBotIdentity, verifyNotBotPresentation } from '../services/notBotService';
+import { getDbrainConfig, saveDbrainConfig } from '../services/dbrainService';
 import {
   sanitizeBoson,
   mergeBosonLists,
@@ -1060,7 +1061,7 @@ export function WalletProvider({ children }) {
         if (saved !== null) return JSON.parse(saved);
       } catch (e) {}
     }
-    return true; // Default to true in dev/testing mode so connected users always have Founder authority!
+    return Boolean(!import.meta.env?.PROD || import.meta.env?.MODE === 'test');
   });
 
   const toggleFounderMode = () => {
@@ -1275,6 +1276,16 @@ export function WalletProvider({ children }) {
         localStorage.setItem('higgs_quarky_profiles', JSON.stringify(next));
       } catch (e) {}
     }
+  };
+
+  // Persistent Decentralized Agent Brain (dbrain.to / @dbrain/core) Configuration
+  const [dbrainConfig, setDbrainConfig] = useState(() => getDbrainConfig());
+
+  const updateDbrainConfig = (newCfg) => {
+    setDbrainConfig(prev => {
+      const merged = typeof newCfg === 'function' ? newCfg(prev) : { ...prev, ...newCfg };
+      return saveDbrainConfig(merged);
+    });
   };
 
   const mintQuarkyNft = async ({ image, prompt, destinationType = 'media', targetGroupId = null }) => {
@@ -2463,6 +2474,8 @@ export function WalletProvider({ children }) {
       updateQuarkyWorkflowConfig,
       quarkyProfiles,
       updateQuarkyProfiles,
+      dbrainConfig,
+      updateDbrainConfig,
       notBotIdentity,
       verifyNotBotIdentity,
       disconnectNotBotIdentity,

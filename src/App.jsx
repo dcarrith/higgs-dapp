@@ -14,9 +14,15 @@ import QuantumGroups from './components/Groups/QuantumGroups';
 import AdminDashboard from './components/Admin/AdminDashboard';
 import NotificationCenter from './components/Notifications/NotificationCenter';
 import WalletProfile from './components/Profile/WalletProfile';
+import ChiaGamingArena from './components/Arena/ChiaGamingArena';
 import UniversalParticleComposer from './components/Composer/UniversalParticleComposer';
 import { parseHashRoute, buildHashRoute, slugify } from './utils/urlUtils';
-import { updateSocialGraph } from './utils/socialGraph';
+import {
+  updateSocialGraph,
+  SOCIAL_CARD_ASSETS,
+  buildArenaSocialMetadata,
+  buildOfferSocialMetadata
+} from './utils/socialGraph';
 
 function AppContent() {
   const [{ tab: activeTab, slug: activeSlug }, setRoute] = useState(parseHashRoute);
@@ -60,15 +66,17 @@ function AppContent() {
         break;
       case 'feed':
         updateSocialGraph({
-          title: 'Quantum Boson Stream | HIGGS.GLOBAL',
-          description: 'Live P2P Boson state broadcast feed on Chia Testnet11. Emit short-form messages, tip authors in XCH, and interact with Stryx HALO AI.'
+          title: 'Sovereign Boson Stream | HIGGS.GLOBAL',
+          description: 'Live P2P Boson social feed on Chia DataLayer & DIG. Own your social graph, tip creators in XCH, and query @quarky AI.',
+          image: SOCIAL_CARD_ASSETS.boson
         });
         break;
       case 'fermions':
         if (!activeSlug) {
           updateSocialGraph({
-            title: 'Particle Articles Archive | HIGGS.GLOBAL',
-            description: 'Peer-reviewed particle articles, quantum physics research papers, and Chia DataLayer synchronization specifications.'
+            title: 'Particle Articles & Sovereign Publishing | HIGGS.GLOBAL',
+            description: 'Censorship-resistant long-form Particle essays, research manifestos, and zero-tax creator publishing on Chia DataLayer.',
+            image: SOCIAL_CARD_ASSETS.particle
           });
         }
         break;
@@ -76,41 +84,59 @@ function AppContent() {
       case 'daos':
         if (!activeSlug) {
           updateSocialGraph({
-            title: 'Quantum Groups & DAOs | HIGGS.GLOBAL',
-            description: 'Explore research pods, collective DataStores, and on-chain Quantum DAO governance parameters on Chia Testnet11.'
+            title: 'Sovereign Groups & On-Chain DAOs | HIGGS.GLOBAL',
+            description: 'Explore community collectives, sovereign DataStores, and Rue/Chialisp DAO governance proposals on HIGGS.GLOBAL.',
+            image: SOCIAL_CARD_ASSETS.dao
           });
         }
         break;
       case 'explore':
         updateSocialGraph({
-          title: 'Quantum Lattice Explorer | HIGGS.GLOBAL',
-          description: 'Interactive 3D graph representation of non-local particle entanglements, node pings, and DataLayer Merkle roots.'
+          title: 'Quantum Lattice & Social Graph Explorer | HIGGS.GLOBAL',
+          description: 'Interactive 3D graph of sovereign DataStores, peer mirrors, and Chia DataLayer Merkle roots.',
+          image: SOCIAL_CARD_ASSETS.hero
         });
         break;
       case 'nfts':
       case 'market':
-        updateSocialGraph({
-          title: 'Escrowless NFT & Offer Files Hub | HIGGS.GLOBAL',
-          description: 'Non-custodial zero-escrow asset swaps via Chia Offer Files and CAT token liquidity reserves.'
-        });
+        updateSocialGraph(
+          buildOfferSocialMetadata({
+            title: 'Escrowless NFT & .Offer Vault',
+            description: 'Non-custodial zero-escrow asset swaps via Chia .offer files and CAT token liquidity reserves.',
+            slug: activeSlug
+          })
+        );
         break;
       case 'datalayer':
         updateSocialGraph({
           title: 'DataLayer Merkle Inspector | HIGGS.GLOBAL',
-          description: 'Audit 32-byte Merkle tree root hashes, inspect key-value diffs, and verify P2P DIG node replication.'
+          description: 'Audit 32-byte Merkle tree root hashes, inspect key-value diffs, and verify P2P DIG node replication.',
+          image: SOCIAL_CARD_ASSETS.hero
         });
         break;
       case 'admin':
         updateSocialGraph({
           title: 'Admin Protocol Shield | HIGGS.GLOBAL',
-          description: 'Protocol shield telemetry, Stryx HALO AI model parameters, and node administration dashboard.'
+          description: 'Protocol shield telemetry, Quarky & Aegis AI parameters, and sovereign node administration.',
+          image: SOCIAL_CARD_ASSETS.hero
         });
+        break;
+      case 'arena':
+      case 'poker':
+        updateSocialGraph(
+          buildArenaSocialMetadata({
+            gameId: activeSlug,
+            gameName: 'Chia P2P Gaming Arena'
+          })
+        );
         break;
       case 'profile':
         if (!activeSlug) {
           updateSocialGraph({
-            title: 'Quantum Wallet Profile | HIGGS.GLOBAL',
-            description: 'Chia DID identity, CHIP-0054 handle resolution, and published particle research archive.'
+            title: 'Sovereign Citizen Profile | HIGGS.GLOBAL',
+            description: 'Chia DID identity, CHIP-0054 .xch handle resolution, not.bot personhood, and sovereign DataStore archive.',
+            image: SOCIAL_CARD_ASSETS.profile,
+            type: 'profile'
           });
         }
         break;
@@ -154,6 +180,9 @@ function AppContent() {
         {(activeTab === 'groups' || activeTab === 'daos') && <QuantumGroups initialSlug={activeSlug} />}
         {activeTab === 'admin' && <AdminDashboard />}
         {activeTab === 'notifications' && <NotificationCenter setActiveTab={navigateTo} />}
+        {(activeTab === 'arena' || activeTab === 'poker') && (
+          <ChiaGamingArena initialTargetOpponent={activeSlug ? `@${activeSlug.replace(/^@/, '')}` : ''} />
+        )}
         {activeTab === 'profile' && <WalletProfile setActiveTab={navigateTo} targetUser={activeSlug || selectedUser} />}
       </main>
 

@@ -6,13 +6,35 @@ metadata:
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     nginx.ingress.kubernetes.io/hsts: "true"
     nginx.ingress.kubernetes.io/hsts-max-age: "31536000"
     nginx.ingress.kubernetes.io/hsts-include-subdomains: "true"
 spec:
   ingressClassName: nginx
   rules:
+  - host: higgs.global
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: higgs-dapp-service
+            port:
+              number: 80
+  - host: www.higgs.global
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: higgs-dapp-service
+            port:
+              number: 80
   - host: dapp.higgs.global
     http:
       paths:
@@ -25,5 +47,7 @@ spec:
               number: 80
   tls:
   - hosts:
+    - higgs.global
+    - www.higgs.global
     - dapp.higgs.global
     secretName: dapp-higgs-global-tls

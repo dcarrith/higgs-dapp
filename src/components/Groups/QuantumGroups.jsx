@@ -2,9 +2,19 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Users, Search, Plus, ShieldCheck, Database, Sparkles, CheckCircle2, ArrowLeft, Coins, Lock, Activity, Info, Layers, Cpu, Send, Copy, Check, Image as ImageIcon, Tag, ArrowRight, RefreshCw, X, Bot, Award, ShieldAlert, Terminal, Trash2, Edit3, Upload } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
-import { updateSocialGraph } from '../../utils/socialGraph';
+import { updateSocialGraph, buildGroupSocialMetadata } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 import { getXcHandleForAddress } from '../../services/xcHandleService';
+import RueGroupDaoPanel from '../DAO/RueGroupDaoPanel';
+import { getOrCreateGroupRueDao } from '../../services/rueDaoService';
+import {
+  getActiveSubscription,
+  createOfferSubscription,
+  cancelSubscription,
+  toggleSubscriptionAutoRenew,
+  getGroupWallets,
+  addGroupWallet
+} from '../../services/web2ParityService';
 
 const AI_AGENT_MODELS = [
   {
@@ -205,10 +215,17 @@ export default function QuantumGroups({ initialSlug = '' }) {
 
   // Group Creation Form State
   const [isDaoType, setIsDaoType] = useState(false);
+  const [rueGovernanceMode, setRueGovernanceMode] = useState('token_weighted');
   const [groupName, setGroupName] = useState('');
   const [groupField, setGroupField] = useState('Physics');
   const [groupDescription, setGroupDescription] = useState('');
   const [treasuryXch, setTreasuryXch] = useState('10.0');
+
+  // Group Subscription & Multi-Wallet Registry State
+  const [subRefreshTick, setSubRefreshTick] = useState(0);
+  const [groupWalletLabel, setGroupWalletLabel] = useState('');
+  const [groupWalletAddr, setGroupWalletAddr] = useState('');
+  const [groupWalletErr, setGroupWalletErr] = useState('');
 
   // Proposal Creation State for DAOs
   const [newPropTitle, setNewPropTitle] = useState('');
@@ -702,12 +719,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
   useEffect(() => {
     if (activeView === 'detail' && selectedGroup) {
       window.dispatchEvent(new CustomEvent('higgs:active-group-detail', { detail: selectedGroup }));
-      updateSocialGraph({
-        title: `${selectedGroup.name} | HIGGS Quantum Cluster`,
-        description: selectedGroup.description || `${selectedGroup.name} - Quantum research collective on HIGGS.GLOBAL.`,
-        image: selectedGroup.bannerImage || selectedGroup.avatarImage || '/assets/higgs-logo-white.png',
-        type: 'website'
-      });
+      updateSocialGraph(buildGroupSocialMetadata(selectedGroup));
     } else {
       window.dispatchEvent(new CustomEvent('higgs:active-group-detail', { detail: null }));
     }
@@ -1189,6 +1201,7 @@ export default function QuantumGroups({ initialSlug = '' }) {
       slug: groupName.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       field: groupField,
       isDao: isDaoType,
+      rueGovernanceMode: isDaoType ? rueGovernanceMode : null,
       description: groupDescription.trim() || 'Newly established quantum community cluster on Chia Testnet11.',
       bannerImage: '',
       avatarImage: '',
@@ -1227,6 +1240,12 @@ export default function QuantumGroups({ initialSlug = '' }) {
       ] : []
     };
 
+    if (isDaoType) {
+      getOrCreateGroupRueDao(newGroup.id, {
+        groupName: newGroup.name,
+        governanceMode: rueGovernanceMode
+      });
+    }
     setGroups(prev => [newGroup, ...prev]);
     if (addGroupToDataStore) {
       addGroupToDataStore(newGroup);
@@ -2292,6 +2311,118 @@ export default function QuantumGroups({ initialSlug = '' }) {
                         </button>
                       </div>
                     )}
+
+                    {/* Non-Custodial Group Subscription (.offer Intent) */}
+                    {(() => {
+                      void subRefreshTick;
+                      const subHandle = profile?.username ? `@${profile.username.replace(/^@/, '')}` : '@citizen';
+                      const activeSub = getActiveSubscription(selectedGroup.id, subHandle);
+                      const groupWallets = getGroupWallets(selectedGroup.id);
+                      return (
+                        <div className="space-y-4 pt-4 border-t border-violet-500/20">
+                          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-cyan-950/30 border border-cyan-500/30">
+                            <div>
+                              <div className="font-bold text-white font-sans text-sm">
+                                Sovereign Group Subscription (.offer Intent)
+                              </div>
+                              <div className="text-[11px] text-slate-400">
+                                {activeSub
+                                  ? `Subscribed (${activeSub.priceXch} XCH / 30d) • Auto-Renew: ${activeSub.autoRenew ? 'ON' : 'OFF'}`
+                                  : 'Support cluster mirrors & research via peer-to-peer Chia .offer intent'}
+                              </div>
+                            </div>
+                            {activeSub ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    toggleSubscriptionAutoRenew(activeSub.id);
+                                    setSubRefreshTick(t => t + 1);
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-slate-900 border border-cyan-500/40 text-cyan-300 text-xs font-bold cursor-pointer"
+                                >
+                                  {activeSub.autoRenew ? 'Disable Auto-Renew' : 'Enable Auto-Renew'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    cancelSubscription(activeSub.id);
+                                    setSubRefreshTick(t => t + 1);
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-300 text-xs font-bold cursor-pointer"
+                                >
+                                  Cancel Sub
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  createOfferSubscription({
+                                    targetId: selectedGroup.id,
+                                    targetType: 'group',
+                                    targetName: selectedGroup.name,
+                                    subscriber: subHandle,
+                                    priceXch: 0.25
+                                  });
+                                  setSubRefreshTick(t => t + 1);
+                                }}
+                                className="px-4 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 text-white text-xs font-bold cursor-pointer"
+                              >
+                                Subscribe (0.25 XCH .offer)
+                              </button>
+                            )}
+                          </div>
+
+                          {/* Group Multi-Wallet Registry */}
+                          <div className="p-4 rounded-2xl bg-black/40 border border-violet-500/20 space-y-3">
+                            <div className="font-bold text-violet-300 text-xs uppercase">
+                              Group Multi-Wallet Registry ({groupWallets.length + (selectedGroup.chiaAddress ? 1 : 0)})
+                            </div>
+                            {groupWallets.map((gw) => (
+                              <div key={gw.id} className="flex items-center justify-between text-xs p-2 rounded-xl bg-slate-950 border border-slate-800">
+                                <span className="text-white font-bold">{gw.label}</span>
+                                <span className="text-cyan-300 truncate max-w-[220px]">{gw.address}</span>
+                              </div>
+                            ))}
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                placeholder="Vault Label (e.g. CAT Liquidity Vault)"
+                                value={groupWalletLabel}
+                                onChange={(e) => setGroupWalletLabel(e.target.value)}
+                                className="bg-slate-950 border border-violet-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                              />
+                              <input
+                                type="text"
+                                placeholder="xch1... or txch1..."
+                                value={groupWalletAddr}
+                                onChange={(e) => setGroupWalletAddr(e.target.value)}
+                                className="flex-1 bg-slate-950 border border-violet-500/30 rounded-xl px-3 py-2 text-xs text-white"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  try {
+                                    setGroupWalletErr('');
+                                    addGroupWallet(selectedGroup.id, { label: groupWalletLabel, address: groupWalletAddr });
+                                    setGroupWalletLabel('');
+                                    setGroupWalletAddr('');
+                                    setSubRefreshTick(t => t + 1);
+                                  } catch (err) {
+                                    setGroupWalletErr(err.message);
+                                  }
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold cursor-pointer"
+                              >
+                                + Add Vault
+                              </button>
+                            </div>
+                            {groupWalletErr && <div className="text-rose-400 text-[11px]">{groupWalletErr}</div>}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               )}
@@ -2334,6 +2465,9 @@ export default function QuantumGroups({ initialSlug = '' }) {
               {/* SUB-TAB 5: DAO */}
               {detailSubTab === 'dao' && selectedGroup.isDao && (
                 <div className="space-y-6">
+                  {/* Chia DAO v1 (Rue v0.11.0 12-Puzzle Standard) Suite */}
+                  <RueGroupDaoPanel group={selectedGroup} />
+
                   {/* DAO Rules Consensus Card */}
                   <div className="holographic-panel p-6 rounded-3xl space-y-4 border-pink-500/30 font-mono text-xs">
                     <h3 className="text-lg font-bold text-white font-sans flex items-center gap-2">
@@ -2514,15 +2648,30 @@ export default function QuantumGroups({ initialSlug = '' }) {
             </div>
 
             {isDaoType && (
-              <div className="space-y-1.5 p-4 rounded-2xl bg-pink-950/40 border border-pink-500/30">
-                <label className="text-xs text-pink-300 font-bold">Initial Treasury Funding (XCH)</label>
-                <input
-                  type="number"
-                  step="0.1"
-                  value={treasuryXch}
-                  onChange={(e) => setTreasuryXch(e.target.value)}
-                  className="w-full bg-black/60 border border-pink-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-pink-400"
-                />
+              <div className="space-y-3 p-4 rounded-2xl bg-pink-950/40 border border-pink-500/30">
+                <div className="space-y-1.5">
+                  <label className="text-xs text-pink-300 font-bold">Initial Treasury Funding (XCH)</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={treasuryXch}
+                    onChange={(e) => setTreasuryXch(e.target.value)}
+                    className="w-full bg-black/60 border border-pink-500/30 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-pink-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-cyan-300 font-bold">
+                    Chia DAO v1 (Rue v0.11.0) Governance Mode
+                  </label>
+                  <select
+                    value={rueGovernanceMode}
+                    onChange={(e) => setRueGovernanceMode(e.target.value)}
+                    className="w-full bg-black/60 border border-cyan-500/40 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-cyan-400"
+                  >
+                    <option value="token_weighted">Token-Weighted CAT2 Lockup (dao_vote_lockup.rue)</option>
+                    <option value="soulbound_1p1v">1p1v Soulbound + Depth-32 IMT not.bot Registry (dao_member_lockup.rue + dao_registry.rue)</option>
+                  </select>
+                </div>
               </div>
             )}
 

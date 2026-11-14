@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to the **HIGGS Sovereign Web3 Social Network dApp** (`higgs-boson-dapp`) are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
+
+## [2.2.1] - 2026-11-13
+
+### Fixed
+- **Twitter/X (`Twitterbot`) Social Card Preflight & Crawler Hardening (`server/server.js`, `nginx.conf`, `public/robots.txt`):**
+  - Added full HTTP `HEAD` preflight support (`sendGetOrHeadResponse` with accurate `Content-Length` and empty body) across `/s/*`, `/api/oembed`, `/api/og/card.svg`, and `/api/health` so `Twitterbot/1.0` `HEAD https://dapp.higgs.global/` preflight checks return `200 OK` (`text/html`) instead of `404`.
+  - Added `public/robots.txt` and dedicated Nginx `location = /robots.txt` (`text/plain`) so social crawlers receive explicit `Allow: /` rules rather than the SPA HTML fallback.
+  - Normalized all 5 `public/assets/og/concept-*.jpg` cards to exact `1200x630` baseline JPEGs (`~220 KB`, stripping C2PA JUMBF metadata chunks), eliminated duplicate `Cache-Control` headers on `/assets/og/`, added `twitter:url` + `?v=2.2.1` cache-busting, and replaced `/s/*` inline style attributes with nonce-protected `<style nonce="...">` (`style-src 'self' 'nonce-...'`).
+
+## [2.2.0] - 2026-11-13
+
+### Added
+- **Platform-Tailored Rich Social Sharing, OpenGraph, oEmbed & Farcaster Frame Suite:**
+  - Added 5 high-resolution (`1200x630` `16:9`) rich share card assets in `public/assets/og/` anchored on the official `HIGGS GLOBAL` filigree medallion seal and 3D purple `#8A2BE2` + cyan `#00FFFF` matrix lattice:
+    1. **Concept 1 (`concept-1-sovereign-hero.jpg`):** Root homepage & brand shares on X/Twitter, Facebook, and general links.
+    2. **Concept 2 (`concept-2-boson-quote.jpg`):** Holographic Boson post quotes, `@quarky` replies, and `@handle.xch` profiles on Discord, Telegram, Slack, and Bluesky.
+    3. **Concept 3 (`concept-3-particle-editorial.jpg`):** Editorial Particle articles and Group DAO proposals on LinkedIn, Reddit, Substack, and Hacker News.
+    4. **Concept 4 (`concept-4-messenger-compact.jpg`):** Center-safe `1:1` medallion card for mobile chat bubbles (iMessage/`Applebot`, WhatsApp, Signal, SMS).
+    5. **Concept 5 (`concept-5-arena-action.jpg`):** Interactive Web3 Action Frame (`fc:frame="vNext"`) for P2P Gaming Arena duels and zero-escrow `.offer` swaps.
+  - Added crawler-aware server-rendered share gateway (`GET /s/:tab/:slug`), Nginx root crawler proxy (`@social_crawler`), `oEmbed 1.0` JSON endpoint (`GET /api/oembed`), dynamic `1200x630` SVG card generator (`GET /api/og/card.svg`), multi-host auto-detection (`higgs.global` & `dapp.higgs.global`), and accessible `ShareLinkButton` controls.
+
+## [2.1.0] - 2026-11-13
+
+### Added
+- **Chia P2P Gaming Arena (`Chia-Network/chia-gaming` State Channels & Potato Protocol):**
+  - Renamed primary sidebar navigation item from `Poker Arena` to **`Arena`** (`#arena`, retaining `#poker` route alias compatibility).
+  - Added 2-of-2 BLS aggregate signature **Payment / State Channel** & **Potato Protocol** off-chain ledger (`chiaGamingService.js`), tracking instant 0-gas sequence transitions, live channel XCH splits, cooperative 2-of-2 settlement closes, and Chialisp **Referee Coin** dispute unrolls (`32-block` timeout window).
+  - Added 5 playable peer-to-peer Chia state-channel games in `ChiaGamingArena.jsx`:
+    1. **California Poker (`CalPoker`):** Official `chia-gaming` 16-card face-up simultaneous 4-card commit-reveal swap with 5-of-8 hand evaluator.
+    2. **Merkle Naval Battleship:** Zero-knowledge 8x8 salted Fleet Merkle Root commitment combat with 2D arrow-key roving spatial navigation.
+    3. **Cryptographic War:** Dual-entropy commit-reveal card duel with automatic 3-card burn `WAR!` tie escalations.
+    4. **Space Poker (Heads-Up Hold'em):** Fast two-player Texas Hold'em cash sessions wired into the state-channel balance ledger.
+    5. **Krunk Word Duel:** Official `chia-gaming` paired 5-letter salted dictionary cipher duel.
+
+## [2.0.0] - 2026-11-13
+
+### Added
+- **Full Web2-to-Web3 Sovereign Social Feature Parity (`web2ParityService.js` & `QuantumPokerArena.jsx`):**
+  - **Give Mass (`giveBosonMass`):** Peer-to-peer XCH / mojo micro-tipping (`1` to `10^12` mojos) directly on Boson feed particles with atomic `.offer` settlement.
+  - **Sovereign Profile Custom Fields & Creator `.offer` Subscriptions:** Arbitrary DataLayer key-value profile fields (`normalizeProfileCustomFields`) and non-custodial creator subscription tiers (`createSubscriptionTierOffer`) with zero platform take-rate.
+  - **CHIP-0007 NFT Collections, `.offer` Auction Bids & Cryptographic Burn:** Sovereign collection manifests (`createNftCollectionManifest`), escrowless `.offer` auction bidding (`createNftAuctionBidOffer`), and verifiable burn sink provenance (`createNftBurnProof`, `0xdead...dead`).
+  - **Multi-Wallet Registry & P2P Mirror Bounties:** Multi-wallet DID/XCH address linking (`registerLinkedWallet`, `removeLinkedWallet`) and P2P DataLayer mirror node bounty manifests + clean unsubscribe (`createMirrorBountyManifest`, `unsubscribeMirrorStore`).
+  - **Quantum Hold'em Arena (`QuantumPokerArena.jsx`):** Provably fair SHA-256 commit-reveal Texas Hold'em arena with non-custodial XCH `.offer` buy-in channels.
+- **`dbrain.to v3.0.2` Sovereign Agent Memory Integration (`dbrainService.js`, `quarkyFactCheckService.js`):**
+  - Integrated `@dbrain/core` + `@dbrain/harness` `v3.0.2` HTTP/MCP client (`recallMemories`, `rememberCapsule`, `diffBrains`, `getRoyaltyStream`, `probeLshSuite`, `executeHarnessTool`).
+  - Automatic `dbrain_recall` context injection and `dbrain_remember` verified-claim archiving for `@quarky` and `Higgs Aegis` agents, plus SSRF-guarded `/api/dbrain/*` gateway routes in `server/server.js`.
+- **`cbrain.to v3.0.2` & `liquidi.sh v3.0.2` Cognitive & Royalty Ecosystem Integration (`cognitiveEcosystemService.js`):**
+  - **`cbrain.to`:** `Cerebreal` 5-Layer Cortical Dissector (`L0` Sensory -> `L4` Executive) and `Sentinel-Prime` (`#00e676`) `O(log2 N)` Merkle `bisect` + `revert` quarantine against poisoned context capsules.
+  - **`liquidi.sh`:** Sovereign `.dig` Capsule Orderbook, `6000 / 2500 / 1000 / 500 bps` recursive citation-DAG royalty waterfall calculator, `SHI-ANTI-SHILL` deterministic sybil/shill filter, and `$DIG` Ring-0 Antibody Staking Sanctuary.
+- **`chia-dao-v1` (`CHIP-dcarrith-chia-dao-standard`, Rue `v0.11.0`) Complete 12-Puzzle Group Governance (`rueDaoService.js`, `RueGroupDaoPanel.jsx`):**
+  - Integrated all 12 Chia DAO puzzles across Core Singleton, Voting (`proposal_yes_no`, `proposal_election`), Treasury Timelock (`proposal_spend`, `proposal_upgrade`, `proposal_mint_did`, `treasury_recovery`), and Dynamic Governance Parameters (`proposal_update_thresholds`, `proposal_toggle_minting`).
+  - Enforces anti-flash-loan vote coin locking, linear quorum + supermajority bps evaluation, mandatory timelock delay, and `CREATE_COIN_ANNOUNCEMENT` (`60`) / `ASSERT_PUZZLE_ANNOUNCEMENT` (`63`) treasury spend verification.
+- **`higgs-dapp-deployer` DevSecOps & Kubernetes Release Skill (`.agent/skills/higgs-dapp-deployer/`):**
+  - Canonical SemVer 2.0.0 lockstep verifier (`VERSION` + `scripts/version.mjs`), ESLint static analysis reporter, Vitest V8 coverage reporter, hardened multi-stage Alpine container (`apk upgrade --no-cache`, runtime `npm` stripped, `/reports/*` `403 Forbidden`), Trivy/Grype CVE scanner + remediation playbook generator, in-cluster Nuclei vulnerability scanner, and zero-downtime `kind` Kubernetes rollout automation.
+
+## [1.0.0] - 2026-08-05
+
+### Added
+- Initial sovereign Web3 HIGGS dApp (`higgs-boson-dapp`) with Chia DataLayer DIG gateway (`server/server.js`), Boson/Fermion social feed, `@quarky` + ComfyUI inference proxies, CHIP-0054 `xchandles`, and `did:julia` (`not.bot`) Proof-of-Humanity verification.
