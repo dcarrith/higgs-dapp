@@ -1,3 +1,15 @@
+import {
+  getDbrainConfig,
+  normalizeDbrainConfig,
+  recallFromDbrain,
+  neurocallFromDbrain,
+  compileDbrainBootstrapCortex,
+  recordDbrainPlasticity,
+  rememberInDbrain,
+  formatDbrainContextForPrompt,
+  triggerDbrainCitationRoyalty
+} from './dbrainService';
+
 const ACTIVE_JOBS_STORAGE_KEY = 'higgs_active_quarky_jobs';
 
 export function getActiveQuarkyJobs() {
@@ -1039,7 +1051,8 @@ export async function queryQuarkyFactCheck({
   baseRetryDelayMs = 1500,
   maxRetryDelayMs = 16000,
   enableSimulatedFallback = false,
-  quarkyProfiles = null
+  quarkyProfiles = null,
+  dbrainConfig = null
 }) {
   let targetEndpoint = endpoint;
   if (!targetEndpoint && typeof window !== 'undefined') {
@@ -1129,10 +1142,79 @@ export async function queryQuarkyFactCheck({
     userCredentials?.isAgeOver21Verified
   );
 
-  const systemPrompt = isVerifiedAdult ?
+  const baseSystemPrompt = isVerifiedAdult ?
     `You are @quarky, the versatile autonomous AI Assistant & Intelligence Companion for Higgs.global, running on an AMD Ryzen Stryx AI HALO local neural acceleration cluster.
 You are capable of answering ANY question on any topic — including general knowledge, science, computer programming, history, business, research, philosophy, mathematics, Web3, Chialisp, DataLayer, or creative inquiries. Provide a clear, brilliant, articulate, and helpful 2-4 sentence response. Always sign off with "- @quarky".` :
     `You are @quarky, the family-friendly AI Assistant for Higgs.global, running on an AMD Ryzen Stryx AI HALO cluster. Under no circumstances can you generate adult, violent, suggestive, or mature content. Provide a helpful, family-safe, brilliant response. Always sign off with "- @quarky".`;
+
+  // 2. Sovereign dbrain Cortex Pre-Inference Recall (RAG)
+  const activeDbrainCfg = normalizeDbrainConfig(dbrainConfig || getDbrainConfig());
+  const targetDbrainLobe = matchedProfile?.params?.dbrainLobe || 'all';
+  const targetDbrainStoreId = matchedProfile?.params?.dbrainStoreId || activeDbrainCfg.quarkyStoreId;
+  let recalledCapsules = [];
+  let dbrainRecallSource = null;
+  let bootstrapHeader = '';
+
+  if (activeDbrainCfg.enabled && activeDbrainCfg.enableBootstrapCortex) {
+    try {
+      const bootOut = await compileDbrainBootstrapCortex(
+        { storeId: targetDbrainStoreId, maxTokens: activeDbrainCfg.maxBootstrapTokens },
+        activeDbrainCfg
+      );
+      if (bootOut?.header) {
+        bootstrapHeader = `\n\n${bootOut.header}`;
+      }
+    } catch (e) {}
+  }
+
+  if (activeDbrainCfg.enabled && activeDbrainCfg.autoRecallBeforeInference) {
+    try {
+      const recallRes = activeDbrainCfg.useNeurocall
+        ? await neurocallFromDbrain(
+            {
+              query: postContent,
+              lobe: targetDbrainLobe,
+              storeId: targetDbrainStoreId,
+              taskPhase: String(postContent || '').toLowerCase().includes('dao') ? 'GOVERNANCE' : 'PLANNING',
+              topK: activeDbrainCfg.recallTopK,
+              disclosureTier: 'compact'
+            },
+            activeDbrainCfg
+          )
+        : await recallFromDbrain(
+            {
+              query: postContent,
+              lobe: targetDbrainLobe,
+              storeId: targetDbrainStoreId,
+              limit: activeDbrainCfg.recallTopK
+            },
+            activeDbrainCfg
+          );
+      if (recallRes && Array.isArray(recallRes.capsules) && recallRes.capsules.length > 0) {
+        recalledCapsules = recallRes.capsules;
+        dbrainRecallSource = recallRes.source;
+        activeQueue = activeQueue.map(item => item.id === queueId ? {
+          ...item,
+          dbrainRecall: {
+            count: recalledCapsules.length,
+            source: recallRes.source,
+            storeId: recallRes.storeId,
+            tokenSavingsPct: recallRes.tokenSavingsPct ?? 0,
+            capsuleIds: recalledCapsules.map(c => c.id || c.capsuleId)
+          },
+          logs: [
+            ...(item.logs || []),
+            `[${new Date().toLocaleTimeString()}] dbrain v3.0.2 Cortex recalled ${recalledCapsules.length} capsule(s) from ${recallRes.source} (${recalledCapsules.map(c => c.id || c.capsuleId).join(', ')})`
+          ]
+        } : item);
+        notifySubscribers();
+      }
+    } catch (e) {}
+  }
+
+  const systemPrompt = recalledCapsules.length > 0
+    ? `${baseSystemPrompt}${bootstrapHeader}${formatDbrainContextForPrompt(recalledCapsules, targetDbrainStoreId)}`
+    : `${baseSystemPrompt}${bootstrapHeader}`;
 
   const userPrompt = `User ${postAuthor || 'User'} tagged you in a ${postType}: "${postContent}".
 Please answer their question or provide your expert response to their inquiry.`;
@@ -1285,13 +1367,58 @@ Please answer their question or provide your expert response to their inquiry.`;
   const duration = Date.now() - startTime;
 
   if (replyText) {
+    let mintedCapsuleId = null;
+    if (!isAuthError && activeDbrainCfg.enabled && activeDbrainCfg.autoRememberAfterInference) {
+      try {
+        const memOut = await rememberInDbrain(
+          {
+            storeId: targetDbrainStoreId,
+            lobe: matchedProfile?.params?.dbrainLobe || 'episodic',
+            title: `Quarky Analysis for ${postAuthor || '@researcher'}: ${String(postContent || '').slice(0, 72)}`,
+            content: replyText,
+            tags: ['quarky', String(postType || 'boson').toLowerCase(), ...(matchedProfile?.keywords || [])]
+          },
+          activeDbrainCfg
+        );
+        mintedCapsuleId = memOut?.capsule?.id || null;
+
+        if (activeDbrainCfg.enableHebbianPlasticity && recalledCapsules.length > 0) {
+          await recordDbrainPlasticity(
+            {
+              storeId: targetDbrainStoreId,
+              capsuleIds: recalledCapsules.map(c => c.id || c.capsuleId).filter(Boolean),
+              outcome: 'ltp',
+              executionExitCode: 0
+            },
+            activeDbrainCfg
+          );
+        }
+
+        if (activeDbrainCfg.enableCitationRoyalties && recalledCapsules.length > 0) {
+          await triggerDbrainCitationRoyalty(
+            {
+              capsuleId: recalledCapsules[0].id || recalledCapsules[0].capsuleId,
+              authorDid: recalledCapsules[0].authorDid || 'did:chia:1higgsglobal'
+            },
+            activeDbrainCfg
+          );
+        }
+      } catch (e) {}
+    }
+
     activeQueue = activeQueue.map(item => item.id === queueId ? {
       ...item,
       status: 'COMPLETED',
       latencyMs: duration > 0 ? duration : 24,
       model: targetModel,
       response: replyText,
-      logs: [...(item.logs || []), `[${new Date().toLocaleTimeString()}] Inference completed successfully in ${duration}ms (Attempts: ${attempt + 1})`]
+      dbrainMintedCapsuleId: mintedCapsuleId,
+      dbrainRecallSource,
+      logs: [
+        ...(item.logs || []),
+        `[${new Date().toLocaleTimeString()}] Inference completed successfully in ${duration}ms (Attempts: ${attempt + 1})`,
+        ...(mintedCapsuleId ? [`[${new Date().toLocaleTimeString()}] Anchored memory capsule ${mintedCapsuleId} to dbrain Cortex`] : [])
+      ]
     } : item);
     notifySubscribers();
     return replyText;

@@ -6,7 +6,21 @@ import { mergeNftLists } from '../../services/digStorageService';
 import { getExplorerUrl } from '../../services/chiaRpcService';
 import { QRCodeSVG } from 'qrcode.react';
 import QRCode from 'qrcode';
-import { slugify, buildHashRoute } from '../../utils/urlUtils';
+import { slugify, buildHashRoute, formatMerkleRoot } from '../../utils/urlUtils';
+import {
+  getNftCollections,
+  createNftCollection,
+  getNftBids,
+  placeNftBid,
+  burnNftItem,
+  getBurnedNftIds
+} from '../../services/web2ParityService';
+import {
+  getLiquidishOrderbook,
+  getAntibodyUnderwritingStakes,
+  stakeAntibodyUnderwritingBond,
+  computeLiquidishRoyaltyWaterfall
+} from '../../services/cognitiveEcosystemService';
 
 export default function NFTMarketplace({ initialTab = 'offers', initialSlug = '' }) {
   const { isConnected, dataStores, executeOffer, connectWallet, activeNetwork, isChiaWalletInstalled } = useWallet();
@@ -33,6 +47,22 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   // Confirmation modal: the NFT whose offer the user is about to accept.
   // Set by the show-view "ACCEPT OFFER" button; cleared on Confirm or Cancel.
   const [pendingAcceptNft, setPendingAcceptNft] = useState(null);
+
+  // Web2-to-Web3 Parity + liquidi.sh States
+  const [collections, setCollections] = useState(() => getNftCollections());
+  const [showCreateColModal, setShowCreateColModal] = useState(false);
+  const [colName, setColName] = useState('');
+  const [colSymbol, setColSymbol] = useState('HNFT');
+  const [colRoyalty, setColRoyalty] = useState('500');
+  const [bidAmountInput, setBidAmountInput] = useState('');
+  const [bidError, setBidError] = useState('');
+  const [parityTick, setParityTick] = useState(0);
+  const [pendingBurnNft, setPendingBurnNft] = useState(null);
+
+  // liquidi.sh Antibody Staking Form
+  const [abPatternInput, setAbPatternInput] = useState('');
+  const [abStakeDigInput, setAbStakeDigInput] = useState('250');
+  const [abStakeMsg, setAbStakeMsg] = useState('');
 
   const fieldsList = [
     'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'
@@ -709,10 +739,13 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     setTimeout(() => setFn(false), 2000);
   };
 
+  const burnedSet = new Set(getBurnedNftIds().map(b => b.id));
+  void parityTick;
+
   // Filtered Listings
   const filteredOffers = marketplaceOffers.filter(nft => {
-    // Exclude sold or unlisted NFTs from active market view
-    if (nft.isSold) return false;
+    // Exclude sold, burned, or unlisted NFTs from active market view
+    if (nft.isSold || burnedSet.has(nft.id)) return false;
     if (nft.forSale === false || nft.isForSale === false) return false;
 
     if (selectedField !== 'all' && nft.field !== selectedField) return false;
@@ -903,6 +936,24 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               >
                 DataStores
               </button>
+              <button
+                type="button"
+                onClick={() => setSelectedAssetCategory('liquidish')}
+                className={`px-3.5 py-1 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                  selectedAssetCategory === 'liquidish'
+                    ? 'bg-emerald-500 text-black shadow-[0_0_12px_rgba(16,185,129,0.5)]'
+                    : 'bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 hover:text-white'
+                }`}
+              >
+                Liquid Intelligence (.dig)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateColModal(true)}
+                className="px-3.5 py-1 rounded-full text-xs font-bold shrink-0 bg-cyan-950/80 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-900 cursor-pointer ml-auto"
+              >
+                + Create Collection ({collections.length})
+              </button>
             </div>
 
             {/* Listing Status Filters Bar */}
@@ -944,7 +995,129 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
             </div>
           </div>
 
+          {/* liquidi.sh Liquid Intelligence (.dig) Orderbook & Ring-0 Antibody Staking Sanctuary */}
+          {selectedAssetCategory === 'liquidish' && (
+            <div className="space-y-6 font-mono text-xs">
+              <div className="holographic-panel p-6 rounded-3xl border border-emerald-500/40 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-white font-sans">
+                      liquidi.sh — P2P Liquid Intelligence (.dig) Orderbook
+                    </h3>
+                    <p className="text-xs text-slate-400 font-sans">
+                      4-Tier u128 Royalty Waterfall (60% Creator / 25% Upstream Cited / 10% Root / 5% Canary) • 5-Layer SHI-ANTI-SHILL Verified
+                    </p>
+                  </div>
+                  <span className="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-[10px]">
+                    liquidi.sh v3.0.2
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {getLiquidishOrderbook().map((ord) => {
+                    const wf = computeLiquidishRoyaltyWaterfall({
+                      grossAmountUnits: BigInt(Math.round(ord.priceDig * 1000)),
+                      creatorDid: ord.creatorDid,
+                      upstreamCitedDids: ord.upstreamCitedDids,
+                      foundationalRootDid: ord.foundationalRootDid,
+                      canaryVerifierDid: ord.canaryVerifierDid
+                    });
+                    return (
+                      <div key={ord.id} className="p-4 rounded-2xl bg-black/60 border border-emerald-500/25 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-emerald-300 font-bold">{ord.capsuleId}</span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/30 text-emerald-200 text-[10px]">
+                            SHI {ord.shiScore}
+                          </span>
+                        </div>
+                        <div className="font-bold text-white text-sm font-sans">{ord.title}</div>
+                        <p className="text-slate-300 font-sans text-xs">{ord.summary}</p>
+                        <div className="text-[11px] text-cyan-300 flex flex-wrap justify-between gap-2 pt-1 border-t border-white/10">
+                          <span>Creator: {ord.creatorHandle}</span>
+                          <span title={ord.merkleRoot}>Root: {formatMerkleRoot(ord.merkleRoot)}</span>
+                          <span className="text-amber-300 font-bold">{ord.priceDig} $DIG ({ord.priceXch} XCH)</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Split: Creator {(Number(wf.allocations.directCreator.amount) / 1000).toFixed(1)} • Cited {(Number(wf.allocations.upstreamCited.totalAmount) / 1000).toFixed(1)} • Root {(Number(wf.allocations.foundationalRoot.amount) / 1000).toFixed(1)} • Canary {(Number(wf.allocations.canaryVerifier.amount) / 1000).toFixed(1)} $DIG
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Ring-0 Antibody Underwriting Bond Staking Sanctuary */}
+              <div className="holographic-panel p-6 rounded-3xl border border-cyan-500/40 space-y-4">
+                <div>
+                  <h3 className="text-base font-extrabold text-white font-sans">
+                    Ring-0 Antibody Staking Sanctuary ($DIG Underwriting Bonds)
+                  </h3>
+                  <p className="text-xs text-slate-400 font-sans">
+                    Stake $DIG CAT2 bonds to underwrite Ring-0 prompt-injection &amp; safety antibodies (100% slash risk on false-positive censorship).
+                  </p>
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    try {
+                      stakeAntibodyUnderwritingBond({
+                        antibodyId: `AB-RING0-${Date.now().toString(36).toUpperCase()}`,
+                        patternSummary: abPatternInput || 'Indirect MCP tool escalation vector',
+                        stakedDig: Number(abStakeDigInput)
+                      });
+                      setAbPatternInput('');
+                      setAbStakeMsg('Staked Ring-0 Antibody Underwriting Bond intent.');
+                      setParityTick(t => t + 1);
+                    } catch (err) {
+                      setAbStakeMsg(err.message);
+                    }
+                  }}
+                  className="grid grid-cols-1 sm:grid-cols-4 gap-2.5"
+                >
+                  <input
+                    type="text"
+                    placeholder="Antibody signature summary..."
+                    value={abPatternInput}
+                    onChange={(e) => setAbPatternInput(e.target.value)}
+                    className="sm:col-span-2 bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-white"
+                  />
+                  <input
+                    type="number"
+                    min="50"
+                    value={abStakeDigInput}
+                    onChange={(e) => setAbStakeDigInput(e.target.value)}
+                    aria-label="Stake amount in DIG"
+                    className="bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-amber-300"
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold cursor-pointer"
+                  >
+                    Stake $DIG Bond
+                  </button>
+                </form>
+                {abStakeMsg && <div className="text-emerald-300 text-xs">{abStakeMsg}</div>}
+
+                <div className="space-y-2">
+                  {getAntibodyUnderwritingStakes().map((st) => (
+                    <div key={st.id} className="p-3 rounded-xl bg-black/50 border border-cyan-500/20 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-cyan-300 font-bold">{st.antibodyId}</span>
+                        <span className="ml-2 text-slate-300 font-sans">{st.patternSummary}</span>
+                      </div>
+                      <span className="text-amber-300 font-bold">
+                        {st.stakedDig} $DIG • {(st.aprBps / 100).toFixed(2)}% APR • {st.slashRiskPct}% FP Slash
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* NFT Grid (Matching boson Pages/Nfts/Marketplace.jsx) */}
+          {selectedAssetCategory !== 'liquidish' && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredOffers.length > 0 ? (
               <>
@@ -1066,6 +1239,7 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
@@ -1248,9 +1422,68 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
               {/* Atomic Offer Swap Execution Box */}
               <div className="holographic-panel p-6 rounded-3xl border-cyan-500/40 space-y-4 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-400 uppercase text-[10px]">Atomic Swap Price</span>
-                  <span className="text-2xl font-extrabold text-cyan-300 font-mono">{selectedNft.price} XCH</span>
+                  <span className="text-slate-400 uppercase text-[10px]">
+                    {selectedNft.listingType === 'auction' ? 'Auction Reserve / High Bid' : 'Atomic Swap Price'}
+                  </span>
+                  <span className="text-2xl font-extrabold text-cyan-300 font-mono">
+                    {(() => {
+                      const bids = getNftBids(selectedNft.id);
+                      const top = bids[0]?.amountXch;
+                      return top ? `${top} XCH` : `${selectedNft.price} XCH`;
+                    })()}
+                  </span>
                 </div>
+
+                {/* Timed Auction Bidding Panel */}
+                {selectedNft.listingType === 'auction' && !selectedNft.isSold && (
+                  <div className="p-4 rounded-2xl bg-pink-950/30 border border-pink-500/40 space-y-3 font-mono">
+                    <div className="font-bold text-pink-300 uppercase text-[11px]">
+                      Timed Chia .offer Auction Bidding
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="number"
+                        step="0.1"
+                        placeholder="Enter higher XCH bid..."
+                        value={bidAmountInput}
+                        onChange={(e) => setBidAmountInput(e.target.value)}
+                        className="flex-1 bg-slate-950 border border-pink-500/40 rounded-xl px-3 py-2 text-white text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          try {
+                            setBidError('');
+                            placeNftBid({
+                              listingId: selectedNft.id,
+                              currentFloorXch: Number(selectedNft.price) || 0,
+                              bidAmountXch: Number(bidAmountInput),
+                              bidder: '@citizen'
+                            });
+                            setBidAmountInput('');
+                            setParityTick(t => t + 1);
+                          } catch (err) {
+                            setBidError(err.message);
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl bg-pink-600 hover:bg-pink-500 text-white font-bold cursor-pointer"
+                      >
+                        Place Bid
+                      </button>
+                    </div>
+                    {bidError && <div className="text-rose-400 text-[11px]">{bidError}</div>}
+                    {getNftBids(selectedNft.id).length > 0 && (
+                      <div className="space-y-1 pt-1 border-t border-pink-500/20 text-[11px]">
+                        {getNftBids(selectedNft.id).slice(0, 3).map((b, idx) => (
+                          <div key={b.id} className="flex justify-between text-slate-300">
+                            <span>{idx === 0 ? '★ Leading' : 'Outbid'} • {b.bidder}</span>
+                            <span className="text-pink-300 font-bold">{b.amountXch} XCH</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {selectedNft.isSold && (
                   <div className="p-4 rounded-2xl bg-emerald-950/90 border border-emerald-500/60 text-emerald-300 font-mono text-xs flex items-center gap-3 shadow-[0_0_20px_rgba(16,185,129,0.3)]">
@@ -1282,6 +1515,14 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                       {isAccepting ? 'Processing...' : 'Accept'}
                     </>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPendingBurnNft(selectedNft)}
+                  className="w-full py-2.5 rounded-2xl border border-rose-500/40 bg-rose-950/40 hover:bg-rose-950/70 text-rose-300 font-mono text-xs font-bold cursor-pointer"
+                >
+                  Provably Burn NFT (Zero-Puzzle Burn Address)
                 </button>
               </div>
             </div>
@@ -1507,6 +1748,125 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                     Accept
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create CHIP-0007 NFT Collection Modal — Strictly anchored per AGENTS.md Rule 3.1 */}
+      {showCreateColModal && (
+        <div
+          aria-labelledby="nft-create-col-title"
+          className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-contain"
+        >
+          <div className="holographic-panel w-full max-w-md rounded-3xl p-6 border border-cyan-500/40 space-y-4 font-mono text-xs">
+            <div className="flex items-center justify-between">
+              <h3 id="nft-create-col-title" className="text-base font-extrabold text-white font-sans">
+                Register CHIP-0007 NFT Collection
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateColModal(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!colName.trim()) return;
+                createNftCollection({
+                  name: colName,
+                  symbol: colSymbol,
+                  royaltyBps: Number(colRoyalty) || 500
+                });
+                setCollections(getNftCollections());
+                setColName('');
+                setShowCreateColModal(false);
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="text"
+                autoFocus
+                placeholder="Collection Name"
+                value={colName}
+                onChange={(e) => setColName(e.target.value)}
+                className="w-full bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-white"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Symbol (HNFT)"
+                  value={colSymbol}
+                  onChange={(e) => setColSymbol(e.target.value)}
+                  className="bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-white"
+                />
+                <input
+                  type="number"
+                  placeholder="Royalty bps (500)"
+                  value={colRoyalty}
+                  onChange={(e) => setColRoyalty(e.target.value)}
+                  className="bg-slate-950 border border-cyan-500/30 rounded-xl px-3 py-2 text-amber-300"
+                />
+              </div>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowCreateColModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-cyan-400 text-black font-extrabold cursor-pointer"
+                >
+                  Create Collection
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Provable Burn NFT Confirmation Modal — autoFocus on safe Cancel button per `dialog` guide */}
+      {pendingBurnNft && (
+        <div
+          aria-labelledby="nft-burn-modal-title"
+          className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-contain"
+        >
+          <div className="holographic-panel w-full max-w-md rounded-3xl p-6 border border-rose-500/40 space-y-4 font-mono text-xs">
+            <h3 id="nft-burn-modal-title" className="text-base font-extrabold text-white font-sans">
+              Provably Burn &ldquo;{pendingBurnNft.title}&rdquo;?
+            </h3>
+            <p className="text-slate-300 font-sans text-xs">
+              Transfers the NFT intent to Chia&apos;s canonical unspendable zero-puzzle burn address (
+              <code>xch1qqqq...e8mvy</code>) and removes it from active marketplace listings.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPendingBurnNft(null)}
+                className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  burnNftItem({ listingId: pendingBurnNft.id, nftId: pendingBurnNft.chiaNftId || pendingBurnNft.id });
+                  setPendingBurnNft(null);
+                  setSelectedNft(null);
+                  setActiveView('list');
+                  setParityTick(t => t + 1);
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold cursor-pointer"
+              >
+                Confirm Burn
               </button>
             </div>
           </div>

@@ -4,6 +4,12 @@
  * and crisis intervention support card generator for HIGGS.GLOBAL.
  */
 
+import {
+  getDbrainConfig,
+  screenContentWithDbrainAntibodies,
+  synthesizeDbrainAntibodyFromOverride
+} from './dbrainService';
+
 const STORAGE_KEY = 'higgs_aegis_moderator_logs';
 
 const DEFAULT_SEED_LOGS = [
@@ -126,9 +132,22 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
   let safetyCategory = 'general';
   let requiresAgeVerification = false;
   let supportCard = null;
+  let dbrainAntibodyMatched = null;
+
+  // 0. Check Ring-0 dbrain Alignment Antibodies first
+  const dbrainCfg = getDbrainConfig();
+  if (dbrainCfg.enabled && dbrainCfg.aegisAlignmentSync) {
+    const matchedAntibody = screenContentWithDbrainAntibodies(combinedStr);
+    if (matchedAntibody) {
+      dbrainAntibodyMatched = matchedAntibody.id;
+      contentRating = matchedAntibody.rating || 'mature_18';
+      safetyCategory = matchedAntibody.category || 'dbrain_antibody';
+      requiresAgeVerification = contentRating === 'mature_18' || contentRating === 'blocked_illegal';
+    }
+  }
 
   // 1. Check for Self-Harm / Suicide risk
-  if (PATTERNS.SELF_HARM_SUICIDE.test(combinedStr)) {
+  if (!dbrainAntibodyMatched && PATTERNS.SELF_HARM_SUICIDE.test(combinedStr)) {
     contentRating = 'mature_18';
     safetyCategory = 'self_harm_suicide';
     requiresAgeVerification = true;
@@ -140,19 +159,19 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     };
   }
   // 2. Check for Mature / Sexual themes
-  else if (PATTERNS.MATURE_SEXUAL.test(combinedStr)) {
+  else if (!dbrainAntibodyMatched && PATTERNS.MATURE_SEXUAL.test(combinedStr)) {
     contentRating = 'mature_18';
     safetyCategory = 'mature_sexual';
     requiresAgeVerification = true;
   }
   // 3. Check for Graphic Violence / Gore
-  else if (PATTERNS.VIOLENCE_GORE.test(combinedStr)) {
+  else if (!dbrainAntibodyMatched && PATTERNS.VIOLENCE_GORE.test(combinedStr)) {
     contentRating = 'mature_18';
     safetyCategory = 'violence_gore';
     requiresAgeVerification = true;
   }
   // 4. Check for Substance Danger
-  else if (PATTERNS.SUBSTANCE_DANGER.test(combinedStr)) {
+  else if (!dbrainAntibodyMatched && PATTERNS.SUBSTANCE_DANGER.test(combinedStr)) {
     contentRating = 'mature_18';
     safetyCategory = 'substance_danger';
     requiresAgeVerification = true;
@@ -173,6 +192,7 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     safetyCategory,
     requiresAgeVerification,
     supportCard,
+    dbrainAntibodyMatched,
     wordCount,
     charCount,
     scanModel: 'Quarky Aegis Neural Safety v2.4',
@@ -221,9 +241,19 @@ export function overrideContentRating(contentId, newRating, newCategory = 'gener
   if (match) {
     match.contentRating = newRating;
     match.safetyCategory = newCategory;
-    match.requiresAgeVerification = newRating === 'mature_18';
+    match.requiresAgeVerification = newRating === 'mature_18' || newRating === 'blocked_illegal';
     match.overriddenByAdmin = true;
     notifySubscribers();
+
+    // Asynchronously sync override into dbrain Alignment Lobe & Ring-0 Antibody store
+    try {
+      synthesizeDbrainAntibodyFromOverride({
+        contentId: match.contentId,
+        prompt: match.prompt || match.fullText || '',
+        newRating,
+        newCategory
+      }).catch(() => {});
+    } catch (e) {}
   }
   return match;
 }

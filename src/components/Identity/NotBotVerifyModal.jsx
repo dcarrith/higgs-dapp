@@ -1,13 +1,64 @@
-import { useState } from 'react';
-import { ShieldCheck, QrCode, Lock, CheckCircle2, AlertCircle, X, Sparkles, UserCheck, RefreshCw } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import { ShieldCheck, Lock, CheckCircle2, AlertCircle, X, Sparkles, UserCheck, RefreshCw } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { generateNotBotChallenge, simulateNotBotVerification } from '../../services/notBotService';
+import { generateNotBotChallenge, generateNotBotChallengeOnline, simulateNotBotVerification } from '../../services/notBotService';
+
+/**
+ * Generates a deterministic 21x21 QR-style matrix (with standard 7x7 finder patterns)
+ * seeded from the live not.bot challenge URI so each challenge token renders a distinct matrix.
+ */
+function buildQrMatrix(uri = '') {
+  const size = 21;
+  const grid = Array.from({ length: size }, () => Array(size).fill(false));
+
+  const drawFinder = (r0, c0) => {
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < 7; c++) {
+        const isBorder = r === 0 || r === 6 || c === 0 || c === 6;
+        const isInner = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+        grid[r0 + r][c0 + c] = isBorder || isInner;
+      }
+    }
+  };
+
+  drawFinder(0, 0);
+  drawFinder(0, size - 7);
+  drawFinder(size - 7, 0);
+
+  // Timing patterns
+  for (let i = 8; i < size - 8; i++) {
+    grid[6][i] = i % 2 === 0;
+    grid[i][6] = i % 2 === 0;
+  }
+
+  let hash = 2166136261;
+  for (let i = 0; i < uri.length; i++) {
+    hash ^= uri.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const inTopLeft = r < 8 && c < 8;
+      const inTopRight = r < 8 && c >= size - 8;
+      const inBottomLeft = r >= size - 8 && c < 8;
+      if (inTopLeft || inTopRight || inBottomLeft || r === 6 || c === 6) continue;
+      const idx = r * size + c;
+      const charCode = uri.charCodeAt(idx % Math.max(1, uri.length)) || 0;
+      grid[r][c] = ((hash ^ (charCode * (idx + 17))) & 1) === 1;
+    }
+  }
+
+  return grid;
+}
 
 export default function NotBotVerifyModal({ isOpen, onClose }) {
   const { notBotIdentity, verifyNotBotIdentity, disconnectNotBotIdentity } = useWallet();
   const [challenge, setChallenge] = useState(() => generateNotBotChallenge());
   const [isVerifying, setIsVerifying] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
+
+  const qrMatrix = useMemo(() => buildQrMatrix(challenge?.qrUri || challenge?.challengeId || ''), [challenge]);
 
   if (!isOpen) return null;
 
@@ -22,8 +73,9 @@ export default function NotBotVerifyModal({ isOpen, onClose }) {
     }, 600);
   };
 
-  const handleRefreshChallenge = () => {
-    setChallenge(generateNotBotChallenge());
+  const handleRefreshChallenge = async () => {
+    const next = await generateNotBotChallengeOnline();
+    setChallenge(next);
   };
 
   return (
@@ -105,8 +157,28 @@ export default function NotBotVerifyModal({ isOpen, onClose }) {
         {/* QR Code & Scan Instructions */}
         <div className="space-y-4 text-center">
           <div className="p-4 rounded-2xl bg-black/80 border border-cyan-500/20 flex flex-col items-center justify-center space-y-2">
-            <div className="p-3 bg-white rounded-2xl shadow-lg">
-              <QrCode className="w-28 h-28 text-black" />
+            <div className="p-3 bg-white rounded-2xl shadow-lg" data-testid="notbot-qr-code" data-qr-uri={challenge.qrUri}>
+              <svg
+                viewBox="0 0 21 21"
+                className="w-28 h-28 text-black"
+                role="img"
+                aria-label={`not.bot verification QR code for ${challenge.challengeId}`}
+              >
+                {qrMatrix.map((row, rIdx) =>
+                  row.map((cell, cIdx) =>
+                    cell ? (
+                      <rect
+                        key={`${rIdx}-${cIdx}`}
+                        x={cIdx}
+                        y={rIdx}
+                        width="1"
+                        height="1"
+                        fill="currentColor"
+                      />
+                    ) : null
+                  )
+                )}
+              </svg>
             </div>
             <p className="text-[11px] font-mono text-slate-400 max-w-xs pt-1">
               Scan with the <span className="text-cyan-300 font-bold">not.bot app</span> on your phone to present your zero-knowledge passport attestation.

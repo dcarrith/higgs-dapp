@@ -220,4 +220,30 @@ describe('AdminDashboard Component', () => {
       localStorage.removeItem('higgs_quarky_profiles');
     }
   });
+
+  it('switches to Quarky > dbrain Cortex sub-tab, configures dbrain endpoint, and tests recall & CoW fork', async () => {
+    render(
+      <WalletProvider>
+        <AdminDashboard />
+      </WalletProvider>
+    );
+
+    fireEvent.click(screen.getByText('Quarky'));
+    fireEvent.click(screen.getByText(/dbrain Cortex/i));
+
+    expect(screen.getByText(/dbrain\.to Sovereign 5-Lobe Agent Cortex/i)).toBeInTheDocument();
+
+    // Click preset pill
+    fireEvent.click(screen.getByText(/Local Homelab \(:3000\)/i));
+    const endpointInput = screen.getByPlaceholderText(/https:\/\/dbrain\.to or http:\/\/localhost:3000/i);
+    expect(endpointInput.value).toBe('http://localhost:3000');
+
+    // Save configuration
+    fireEvent.click(screen.getByText(/Save dbrain Configuration/i));
+    expect(screen.getByText(/dbrain Cortex configuration saved!/i)).toBeInTheDocument();
+
+    // Trigger Zero-Copy CoW Subagent Fork
+    fireEvent.click(screen.getByText('CoW Fork'));
+    expect(await screen.findByText(/Zero-Copy CoW Fork created:/i)).toBeInTheDocument();
+  });
 });

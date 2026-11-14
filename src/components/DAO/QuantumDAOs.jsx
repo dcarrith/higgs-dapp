@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Users, CheckCircle2, Plus } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
+import RueGroupDaoPanel from './RueGroupDaoPanel';
 
 export default function QuantumDAOs() {
   const { isConnected, balances, signMessage, connectWallet } = useWallet();
@@ -159,6 +160,9 @@ export default function QuantumDAOs() {
           </div>
         ))}
       </div>
+
+      {/* Chia DAO v1 (Rue v0.11.0 12-Puzzle Standard) Suite */}
+      <RueGroupDaoPanel group={{ id: 'grp_higgs_protocol_dao', name: 'Higgs Protocol Governance DAO' }} />
     </div>
   );
 }

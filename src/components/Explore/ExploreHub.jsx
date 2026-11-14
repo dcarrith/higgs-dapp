@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Search, Compass, Users, TrendingUp, Sparkles, Heart, MessageSquare, ArrowRight, RefreshCw, CheckCircle2 } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
+import { getCustomFields } from '../../services/web2ParityService';
 
 export default function ExploreHub({ setActiveTab, onNavigate }) {
   const { isConnected, connectWallet, followingUsers = {}, toggleFollowUser, addBosonToDataStore } = useWallet();
@@ -20,7 +21,8 @@ export default function ExploreHub({ setActiveTab, onNavigate }) {
   };
 
   const popularFields = [
-    'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'
+    'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer',
+    ...getCustomFields().map(cf => cf.name)
   ];
 
   const trendingBosons = [
