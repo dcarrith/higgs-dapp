@@ -5,6 +5,8 @@ metadata:
   namespace: higgs
 spec:
   dnsNames:
+  - higgs.global
+  - www.higgs.global
   - dapp.higgs.global
   issuerRef:
     group: cert-manager.io

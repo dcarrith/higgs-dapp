@@ -1,0 +1,49 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: higgs-dapp-vuln-scanner
+  namespace: higgs
+  labels:
+    app: higgs-dapp
+    component: vuln-scanner
+spec:
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: higgs-dapp
+        component: vuln-scanner
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: nuclei
+        image: projectdiscovery/nuclei:latest
+        imagePullPolicy: IfNotPresent
+        args:
+        - "-list"
+        - "/targets/targets.txt"
+        - "-tags"
+        - "misconfig,exposure,cve,tech,headers"
+        - "-jsonl"
+        - "-silent"
+        - "-nc"
+        - "-timeout"
+        - "8"
+        - "-retries"
+        - "1"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 1Gi
+        volumeMounts:
+        - name: scanner-targets
+          mountPath: /targets
+          readOnly: true
+      volumes:
+      - name: scanner-targets
+        configMap:
+          name: higgs-dapp-vuln-targets

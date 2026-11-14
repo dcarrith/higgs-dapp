@@ -1,14 +1,20 @@
 {
   "name": "higgs-boson-dapp",
   "private": true,
-  "version": "1.0.0",
+  "version": "2.2.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "version:current": "node scripts/version.mjs --current",
+    "version:check": "node scripts/version.mjs --check",
+    "version:bump:patch": "node scripts/version.mjs --bump patch",
+    "version:bump:minor": "node scripts/version.mjs --bump minor",
+    "version:bump:major": "node scripts/version.mjs --bump major"
   },
   "dependencies": {
     "@react-three/drei": "^10.0.0",
