@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Wallet, Home, Database, Users, ShoppingBag, FileText, Compass, Server, Bell, Menu, X, LogOut, Plus, ShieldCheck } from 'lucide-react';
+import { Wallet, Home, Database, Users, ShoppingBag, FileText, Compass, Server, Bell, Menu, X, LogOut, Plus, ShieldCheck, Swords } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
 import { formatDisplayHandle } from '../services/xcHandleService';
 import NotBotVerifyModal from './Identity/NotBotVerifyModal';
@@ -16,6 +16,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
     { id: 'fermions', label: 'Particles', icon: FileText },
     { id: 'groups', label: 'Groups', icon: Users },
     { id: 'market', label: 'Market', icon: ShoppingBag },
+    { id: 'arena', label: 'Arena', icon: Swords },
     { id: 'datalayer', label: 'DataLayer', icon: Database },
     { id: 'dig-mirrors', label: 'DIG Mirrors', icon: Server }
   ];
@@ -68,7 +69,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
           <nav className="p-4 space-y-1.5 flex-1 overflow-y-auto font-sans">
             {navItems.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id || (activeTab === 'hero' && item.id === 'home');
+              const isActive = activeTab === item.id || (activeTab === 'hero' && item.id === 'home') || (activeTab === 'poker' && item.id === 'arena');
               return (
                 <button
                   key={item.id}
@@ -179,7 +180,7 @@ export default function Navbar({ activeTab, setActiveTab, onOpenComposer }) {
         <nav className="space-y-1 flex-1 font-sans">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id || (activeTab === 'hero' && item.id === 'home');
+            const isActive = activeTab === item.id || (activeTab === 'hero' && item.id === 'home') || (activeTab === 'poker' && item.id === 'arena');
             return (
               <button
                 key={item.id}
