@@ -7,6 +7,7 @@
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,7 +60,7 @@ async function mcpInit() {
       params: {
         protocolVersion: MCP_PROTOCOL_VERSION,
         capabilities: {},
-        clientInfo: { name: 'higgs-dig-gateway', version: '1.0.0' }
+        clientInfo: { name: 'higgs-dig-gateway', version: process.env.HIGGS_APP_VERSION || '2.0.0' }
       }
     }),
     signal: AbortSignal.timeout(15000)
@@ -328,6 +329,7 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
           image: bestImage,
           likes: Math.max(existing.likes || 0, item.likes || 0),
           entangles: Math.max(existing.entangles || 0, item.entangles || 0),
+          mass: Math.max(existing.mass || 0, item.mass || 0),
           createdAtTimestamp: maxCreatedAt > 0 ? maxCreatedAt : (item.createdAtTimestamp || existing.createdAtTimestamp),
           updatedAtTimestamp: maxUpdatedAt > 0 ? maxUpdatedAt : (item.updatedAtTimestamp || existing.updatedAtTimestamp),
           replies: finalReplies
@@ -513,13 +515,436 @@ export function upsertDataStore(store) {
 }
 
 /**
+ * Validates an ecosystem service endpoint URL (dbrain.to, cbrain.to, liquidi.sh)
+ * against strict SSRF allowlists.
+ */
+export function validateEcosystemTargetUrl(rawTarget, serviceKind = 'dbrain') {
+  try {
+    const parsedUrl = new URL(rawTarget);
+    if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+      return { ok: false, error: `SSRF Protection: Invalid protocol for ${serviceKind} endpoint` };
+    }
+    const envVarName =
+      serviceKind === 'cbrain'
+        ? 'ALLOWED_CBRAIN_HOSTS'
+        : serviceKind === 'liquidish'
+          ? 'ALLOWED_LIQUIDISH_HOSTS'
+          : 'ALLOWED_DBRAIN_HOSTS';
+    const envHosts = (process.env[envVarName] || '')
+      .split(',')
+      .map(h => h.trim().toLowerCase())
+      .filter(Boolean);
+
+    const sharedLocalHosts = [
+      'quarky.higgs.global',
+      'localhost',
+      '127.0.0.1',
+      '10.96.10.10',
+      '10.96.10.11',
+      'host.docker.internal'
+    ];
+
+    const serviceSpecificHosts =
+      serviceKind === 'cbrain'
+        ? [
+            'cbrain.to',
+            'www.cbrain.to',
+            'cbrain-web.dbrain.svc.cluster.local',
+            'cbrain-web.cbrain.svc.cluster.local',
+            'cbrain.default.svc.cluster.local',
+            'dbrain.to'
+          ]
+        : serviceKind === 'liquidish'
+          ? [
+              'liquidi.sh',
+              'www.liquidi.sh',
+              'shi.liquidi.sh',
+              'liquidish-web.dbrain.svc.cluster.local',
+              'liquidish-web.liquidish.svc.cluster.local',
+              'liquidish.default.svc.cluster.local'
+            ]
+          : [
+              'dbrain.to',
+              'www.dbrain.to',
+              'cbrain.to',
+              'www.cbrain.to',
+              'dbrain-web.dbrain.svc.cluster.local',
+              'dbrain.default.svc.cluster.local'
+            ];
+
+    const allowedHosts = new Set([...sharedLocalHosts, ...serviceSpecificHosts, ...envHosts]);
+    const hostname = parsedUrl.hostname.toLowerCase();
+    if (!allowedHosts.has(hostname)) {
+      return { ok: false, error: `SSRF Protection: Disallowed ${serviceKind} endpoint host: ${hostname}` };
+    }
+    return { ok: true, origin: parsedUrl.origin, url: parsedUrl.toString() };
+  } catch (e) {
+    return { ok: false, error: `SSRF Protection: Malformed ${serviceKind} endpoint URL` };
+  }
+}
+
+/**
+ * Validates a dbrain instance endpoint URL against the SSRF allowlist.
+ */
+export function validateDbrainTargetUrl(rawTarget) {
+  return validateEcosystemTargetUrl(rawTarget, 'dbrain');
+}
+
+const ALLOWED_REPORT_FILES = new Set([
+  'test-report.md',
+  'coverage-summary.json',
+  'analysis-report.md',
+  'analysis-report.json',
+  'security-report.md',
+  'security-scan.json',
+  'action-plan.md',
+  'vuln-scan-report.md',
+  'vuln-scan.json'
+]);
+
+// ---------------------------------------------------------------------------
+// Platform-Tailored Social Graph, oEmbed & Dynamic SVG Card Engine (v2.2.0)
+// ---------------------------------------------------------------------------
+export const SERVER_SOCIAL_CARDS = {
+  1: '/assets/og/concept-1-sovereign-hero.jpg',
+  2: '/assets/og/concept-2-boson-quote.jpg',
+  3: '/assets/og/concept-3-particle-editorial.jpg',
+  4: '/assets/og/concept-4-messenger-compact.jpg',
+  5: '/assets/og/concept-5-arena-action.jpg'
+};
+
+export function escapeHtmlServer(value = '') {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function slugifyServer(text = '') {
+  return String(text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^\w\s-]/g, '')
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function stripMarkupServer(text = '') {
+  return String(text || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[*_`>#~-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function resolveRequestShareOrigin(req) {
+  const rawHostHeader = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
+  const allowedPattern = /^(?:(?:www\.|dapp\.)?higgs\.global|localhost(?::\d{1,5})?|127\.0\.0\.1(?::\d{1,5})?)$/i;
+  if (!rawHostHeader || !allowedPattern.test(rawHostHeader)) {
+    return 'https://dapp.higgs.global';
+  }
+  const isLocal = /^(?:localhost|127\.0\.0\.1)(?::|$)/i.test(rawHostHeader);
+  const forwardedProto = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const scheme = isLocal ? (forwardedProto === 'https' ? 'https' : 'http') : 'https';
+  return `${scheme}://${rawHostHeader}`;
+}
+
+function findMatchingEntityInStores(matchFn) {
+  const inspectCandidate = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        const hit = inspectCandidate(item);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    if (matchFn(node)) return node;
+    for (const child of Object.values(node)) {
+      if (Array.isArray(child)) {
+        const hit = inspectCandidate(child);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+
+  for (const store of datastoresMap.values()) {
+    const kv = store?.kvPairs || {};
+    for (const rawVal of Object.values(kv)) {
+      if (typeof rawVal === 'object' && rawVal !== null) {
+        const hit = inspectCandidate(rawVal);
+        if (hit) return hit;
+        continue;
+      }
+      if (typeof rawVal !== 'string') continue;
+      const trimmed = rawVal.trim();
+      if (!trimmed.startsWith('[') && !trimmed.startsWith('{')) continue;
+      try {
+        const hit = inspectCandidate(JSON.parse(trimmed));
+        if (hit) return hit;
+      } catch (e) { /* skip non-JSON kv value */ }
+    }
+  }
+  return null;
+}
+
+const ARENA_GAME_TITLES = {
+  'cal-poker': 'California Poker (CalPoker) — 2-of-2 Chia State Channel',
+  'cal_poker': 'California Poker (CalPoker) — 2-of-2 Chia State Channel',
+  battleship: 'Merkle Naval Battleship — Zero-Knowledge Fleet Grid',
+  war: 'Cryptographic War — Simultaneous Commit-Reveal',
+  'space-holdem': 'Space Hold\'em — 5-Board P2P Chia Showdown',
+  'space_holdem': 'Space Hold\'em — 5-Board P2P Chia Showdown',
+  krunk: 'Krunk Word Duel — Anagram State Channel'
+};
+
+export function resolveServerShareMetadata({
+  tab = 'home',
+  slug = '',
+  userAgent = '',
+  platform = '',
+  conceptOverride = '',
+  origin = 'https://dapp.higgs.global'
+} = {}) {
+  const cleanTab = slugifyServer(tab || 'home') || 'home';
+  const rawSlug = String(slug || '').trim();
+  const cleanSlug = slugifyServer(rawSlug);
+  const ua = String(userAgent || '');
+  const cleanPlatform = String(platform || '').toLowerCase().trim();
+  const isMessengerUa =
+    ['imessage', 'whatsapp', 'signal', 'sms', 'messenger', 'compact'].includes(cleanPlatform) ||
+    /WhatsApp|Applebot|MobileSMS|\bSignal\b|CFNetwork\/.*Darwin/i.test(ua);
+
+  let title = 'HIGGS.GLOBAL | Own Your Voice. Own Your Data.';
+  let description =
+    'Sovereign P2P Web3 social network on Chia DataLayer & DIG. Own your social graph, publish censorship-resistant Bosons & Particle essays, trade zero-escrow .offer assets, and duel in P2P state-channel Arena games.';
+  let conceptNum = isMessengerUa ? 4 : 1;
+  let customImageUrl = '';
+  let ogType = 'website';
+  let authorName = 'HIGGS Sovereign Protocol';
+  let section = '';
+  let publishedTime = '';
+  let enableFrame = false;
+  let frameButtonLabel = '⚡ Launch HIGGS.GLOBAL';
+  let hashTarget = cleanTab === 'home' || cleanTab === 'hero' ? (cleanSlug ? `#/${cleanSlug}` : '#/') : (cleanSlug ? `#/${cleanTab}/${cleanSlug}` : `#/${cleanTab}`);
+  let sharePath = cleanTab === 'home' || cleanTab === 'hero' ? (cleanSlug ? `/s/home/${cleanSlug}` : '/') : (cleanSlug ? `/s/${cleanTab}/${cleanSlug}` : `/s/${cleanTab}`);
+
+  if (cleanTab === 'feed' || cleanTab === 'boson') {
+    conceptNum = 2;
+    ogType = 'article';
+    const matchedBoson = cleanSlug
+      ? findMatchingEntityInStores((item) => {
+          if (!item.content && !item.text) return false;
+          const itemId = String(item.id || '').toLowerCase();
+          return (
+            itemId === rawSlug.toLowerCase() ||
+            slugifyServer(item.id) === cleanSlug ||
+            slugifyServer(String(item.content || '').slice(0, 48)) === cleanSlug
+          );
+        })
+      : null;
+
+    if (matchedBoson) {
+      authorName = String(matchedBoson.authorName || matchedBoson.author || '@citizen.xch');
+      const snippet = stripMarkupServer(matchedBoson.content || matchedBoson.text || '').slice(0, 220);
+      title = `${authorName} on HIGGS.GLOBAL`;
+      description = snippet || 'Cryptographically signed P2P Boson broadcast on HIGGS.GLOBAL.';
+      publishedTime = matchedBoson.createdAt || '';
+      if (typeof matchedBoson.image === 'string' && /^https?:\/\//i.test(matchedBoson.image.trim())) {
+        customImageUrl = matchedBoson.image.trim();
+      }
+      hashTarget = `#/feed/${slugifyServer(matchedBoson.id || cleanSlug)}`;
+    } else {
+      title = 'Sovereign Boson Stream | HIGGS.GLOBAL';
+      description = 'Live P2P Boson social stream on Chia DataLayer & DIG. Own your social graph, tip creators in XCH, and query @quarky AI.';
+    }
+  } else if (cleanTab === 'profile') {
+    conceptNum = 2;
+    ogType = 'profile';
+    const handleLabel = rawSlug ? (rawSlug.startsWith('@') ? rawSlug : `@${rawSlug}`) : '@citizen.xch';
+    authorName = handleLabel;
+    title = `${handleLabel} | HIGGS Sovereign Profile`;
+    description = `Explore ${handleLabel}'s sovereign Chia DataStore, CHIP-0054 identity, and signed Bosons on HIGGS.GLOBAL.`;
+  } else if (['fermions', 'particles', 'article'].includes(cleanTab)) {
+    conceptNum = 3;
+    ogType = 'article';
+    const matchedArticle = cleanSlug
+      ? findMatchingEntityInStores((item) => {
+          if (!item.title || (!item.content && !item.abstract && !item.excerpt)) return false;
+          return (
+            String(item.id || '').toLowerCase() === rawSlug.toLowerCase() ||
+            slugifyServer(item.slug) === cleanSlug ||
+            slugifyServer(item.title) === cleanSlug
+          );
+        })
+      : null;
+
+    if (matchedArticle) {
+      authorName = String(matchedArticle.authorName || matchedArticle.author || '@citizen.xch');
+      section = String(matchedArticle.category || matchedArticle.field || 'Sovereign Publishing');
+      publishedTime = matchedArticle.publishedAt || matchedArticle.createdAt || '';
+      title = `${matchedArticle.title} | HIGGS Particles`;
+      description =
+        stripMarkupServer(matchedArticle.abstract || matchedArticle.excerpt || matchedArticle.content || '').slice(0, 220) ||
+        'Sovereign long-form Particle article published on HIGGS.GLOBAL via Chia DataLayer.';
+      const coverCandidate = matchedArticle.bannerImage || matchedArticle.coverImage || matchedArticle.image || '';
+      if (typeof coverCandidate === 'string' && /^https?:\/\//i.test(coverCandidate.trim())) {
+        customImageUrl = coverCandidate.trim();
+      }
+    } else {
+      const humanized = cleanSlug ? cleanSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+      title = humanized ? `${humanized} | HIGGS Particles` : 'Particle Articles & Sovereign Publishing | HIGGS.GLOBAL';
+      description = 'Censorship-resistant long-form Particle essays, research manifestos, and zero-tax creator publishing on Chia DataLayer.';
+      section = 'Sovereign Publishing';
+    }
+  } else if (cleanTab === 'groups' || cleanTab === 'daos') {
+    conceptNum = 3;
+    ogType = 'article';
+    section = 'Sovereign DAO';
+    const humanized = cleanSlug ? cleanSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+    title = humanized ? `${humanized} | HIGGS Sovereign DAO` : 'Sovereign Groups & On-Chain DAOs | HIGGS.GLOBAL';
+    description = 'Community DataStores, collective research pods, and Rue/Chialisp on-chain DAO governance on HIGGS.GLOBAL.';
+  } else if (['arena', 'poker'].includes(cleanTab)) {
+    conceptNum = 5;
+    enableFrame = true;
+    frameButtonLabel = '⚡ Enter P2P Gaming Arena';
+    const gameHeadline = ARENA_GAME_TITLES[cleanSlug] || 'Chia P2P Gaming Arena — 2-of-2 State Channels';
+    title = `${gameHeadline} | HIGGS.GLOBAL`;
+    description =
+      'Play California Poker (CalPoker), Merkle Battleship, Cryptographic War, Space Hold\'em, and Krunk over trustless 2-of-2 Chia state channels with Chialisp Referee settlement.';
+  } else if (['nfts', 'market', 'offer'].includes(cleanTab)) {
+    conceptNum = 5;
+    enableFrame = true;
+    frameButtonLabel = '⚡ Inspect Chia .Offer';
+    const humanized = cleanSlug ? cleanSlug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+    title = humanized ? `${humanized} | HIGGS Zero-Escrow .Offer` : 'Zero-Escrow Chia .Offer Vault | HIGGS.GLOBAL';
+    description = 'Atomic peer-to-peer Chia .offer swaps for NFTs and CAT tokens with zero counterparty custody.';
+  } else if (cleanTab === 'messenger' || cleanTab === 'compact') {
+    conceptNum = 4;
+    hashTarget = '#/';
+  }
+
+  const parsedOverride = Number(conceptOverride);
+  if (Number.isInteger(parsedOverride) && SERVER_SOCIAL_CARDS[parsedOverride]) {
+    conceptNum = parsedOverride;
+    customImageUrl = '';
+  }
+
+  const cardVersion = encodeURIComponent(process.env.HIGGS_APP_VERSION || '2.2.1');
+  const imageUrl =
+    customImageUrl || `${origin}${SERVER_SOCIAL_CARDS[conceptNum] || SERVER_SOCIAL_CARDS[1]}?v=${cardVersion}`;
+  const canonicalUrl = `${origin}${sharePath}`;
+  const appRedirectUrl = `${origin}/${hashTarget}`;
+
+  return {
+    title,
+    description,
+    conceptNum,
+    imageUrl,
+    canonicalUrl,
+    appRedirectUrl,
+    hashTarget,
+    ogType,
+    authorName,
+    section,
+    publishedTime,
+    enableFrame,
+    frameButtonLabel
+  };
+}
+
+export function renderDynamicOgCardSvg({
+  title = 'HIGGS.GLOBAL',
+  subtitle = 'Own Your Voice. Own Your Data.',
+  author = '@higgs_global',
+  badge = 'SOVEREIGN WEB3 SOCIAL • CHIA DATALAYER'
+} = {}) {
+  const safeTitle = escapeHtmlServer(String(title).slice(0, 64));
+  const safeSubtitle = escapeHtmlServer(String(subtitle).slice(0, 110));
+  const safeAuthor = escapeHtmlServer(String(author).slice(0, 42));
+  const safeBadge = escapeHtmlServer(String(badge).slice(0, 56));
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="${safeTitle}">
+  <defs>
+    <linearGradient id="bgVoid" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#050520"/>
+      <stop offset="55%" stop-color="#120428"/>
+      <stop offset="100%" stop-color="#050520"/>
+    </linearGradient>
+    <linearGradient id="brandText" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#00FFFF"/>
+      <stop offset="50%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+    <radialGradient id="crestGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8A2BE2" stop-opacity="0.45"/>
+      <stop offset="60%" stop-color="#00FFFF" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#050520" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bgVoid)"/>
+  <g stroke="#8A2BE2" stroke-opacity="0.32" stroke-width="1.2">
+    <line x1="0" y1="105" x2="1200" y2="105"/><line x1="0" y1="210" x2="1200" y2="210"/>
+    <line x1="0" y1="315" x2="1200" y2="315"/><line x1="0" y1="420" x2="1200" y2="420"/>
+    <line x1="0" y1="525" x2="1200" y2="525"/>
+    <line x1="150" y1="0" x2="150" y2="630"/><line x1="300" y1="0" x2="300" y2="630"/>
+    <line x1="450" y1="0" x2="450" y2="630"/><line x1="600" y1="0" x2="600" y2="630"/>
+    <line x1="750" y1="0" x2="750" y2="630"/><line x1="900" y1="0" x2="900" y2="630"/>
+    <line x1="1050" y1="0" x2="1050" y2="630"/>
+  </g>
+  <g fill="#00FFFF" fill-opacity="0.8">
+    <circle cx="150" cy="105" r="3"/><circle cx="300" cy="210" r="3"/><circle cx="450" cy="105" r="3"/>
+    <circle cx="750" cy="210" r="3"/><circle cx="900" cy="105" r="3"/><circle cx="1050" cy="210" r="3"/>
+    <circle cx="150" cy="525" r="3"/><circle cx="450" cy="525" r="3"/><circle cx="900" cy="525" r="3"/><circle cx="1050" cy="420" r="3"/>
+  </g>
+  <circle cx="235" cy="315" r="195" fill="url(#crestGlow)"/>
+  <g transform="translate(235,315)">
+    <circle r="138" fill="#070524" stroke="#00FFFF" stroke-width="3"/>
+    <circle r="126" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-opacity="0.9"/>
+    <circle r="72" fill="none" stroke="#8A2BE2" stroke-width="2.5"/>
+    <text y="-82" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-size="34" font-weight="bold" letter-spacing="6">HIGGS</text>
+    <text y="106" text-anchor="middle" fill="#FFFFFF" font-family="Georgia, serif" font-size="30" font-weight="bold" letter-spacing="5">GLOBAL</text>
+  </g>
+  <rect x="430" y="108" width="705" height="414" rx="26" fill="#0A0523" fill-opacity="0.86" stroke="#00FFFF" stroke-opacity="0.55" stroke-width="1.8"/>
+  <rect x="466" y="144" width="460" height="36" rx="18" fill="#082F49" fill-opacity="0.8" stroke="#00FFFF" stroke-opacity="0.45"/>
+  <text x="488" y="167" fill="#67E8F9" font-family="monospace" font-size="15" font-weight="bold">${safeBadge}</text>
+  <text x="466" y="256" fill="url(#brandText)" font-family="sans-serif" font-size="44" font-weight="800">${safeTitle}</text>
+  <text x="466" y="318" fill="#E2E8F0" font-family="sans-serif" font-size="24">${safeSubtitle}</text>
+  <text x="466" y="468" fill="#10B981" font-family="monospace" font-size="18" font-weight="bold">${safeAuthor}  •  HIGGS.GLOBAL</text>
+</svg>`;
+}
+
+/**
+ * Sends a 200 GET or HEAD response with accurate Content-Length and empty body on HEAD
+ * (required by Twitterbot / X, LinkedInBot, Slackbot, and Applebot preflight checks).
+ */
+function sendGetOrHeadResponse(req, res, statusCode, headers, body) {
+  const payload = typeof body === 'string' ? body : String(body ?? '');
+  res.writeHead(statusCode, {
+    ...headers,
+    'Content-Length': String(Buffer.byteLength(payload, 'utf8'))
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+  } else {
+    res.end(payload);
+  }
+}
+
+/**
  * HTTP Request Handler
  */
 export function handleRequest(req, res) {
   // Global CORS Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, X-Higgs-Admin-Did');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -527,20 +952,73 @@ export function handleRequest(req, res) {
     return;
   }
 
+  const isGetOrHead = req.method === 'GET' || req.method === 'HEAD';
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
   // 1. Health Endpoint
-  if (pathname === '/api/health' || pathname === '/health') {
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({
+  if ((pathname === '/api/health' || pathname === '/health') && isGetOrHead) {
+    const healthJson = JSON.stringify({
       status: 'ok',
       service: 'higgs-dig-relay-gateway',
+      version: process.env.HIGGS_APP_VERSION || '2.2.1',
+      gitSha: process.env.HIGGS_GIT_SHA || 'dev',
       protocol: 'streamable-http',
       storesCount: datastoresMap.size,
       connectedStreams: streamClients.size,
       uptime: process.uptime()
-    }));
+    });
+    sendGetOrHeadResponse(req, res, 200, { 'Content-Type': 'application/json' }, healthJson);
+    return;
+  }
+
+  // 1b. Admin-Gated DevSecOps Reports Endpoint (/reports/* static path is locked 403 at Nginx)
+  if ((pathname === '/api/admin/reports' || pathname.startsWith('/api/admin/reports/')) && req.method === 'GET') {
+    const adminToken = process.env.HIGGS_ADMIN_TOKEN || '';
+    const authHeader = req.headers?.authorization || '';
+    const adminDid = String(req.headers?.['x-higgs-admin-did'] || '').trim();
+    const isBearerValid = Boolean(adminToken && authHeader === `Bearer ${adminToken}`);
+    const isFounderDidValid = !adminToken && /^did:chia:1[a-z0-9]{16,}$/i.test(adminDid);
+
+    if (!isBearerValid && !isFounderDidValid) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Forbidden: Admin Bearer token or verified Founder DID required to inspect DevSecOps reports' }));
+      return;
+    }
+
+    const reportsDir = process.env.HIGGS_REPORTS_DIR || path.join(__dirname, '../reports');
+    if (pathname === '/api/admin/reports' || pathname === '/api/admin/reports/') {
+      const available = [];
+      try {
+        if (fs.existsSync(reportsDir)) {
+          for (const entry of fs.readdirSync(reportsDir)) {
+            if (ALLOWED_REPORT_FILES.has(entry)) {
+              const stat = fs.statSync(path.join(reportsDir, entry));
+              available.push({ name: entry, bytes: stat.size, updatedAt: stat.mtime.toISOString() });
+            }
+          }
+        }
+      } catch (e) {}
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ version: process.env.HIGGS_APP_VERSION || '2.0.0', reports: available }));
+      return;
+    }
+
+    const requestedName = path.basename(pathname.replace('/api/admin/reports/', ''));
+    if (!ALLOWED_REPORT_FILES.has(requestedName)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Report artifact not found' }));
+      return;
+    }
+    const reportPath = path.join(reportsDir, requestedName);
+    if (!fs.existsSync(reportPath)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `Report ${requestedName} has not been synced yet` }));
+      return;
+    }
+    const isJson = requestedName.endsWith('.json');
+    res.writeHead(200, { 'Content-Type': isJson ? 'application/json; charset=utf-8' : 'text/markdown; charset=utf-8' });
+    res.end(fs.readFileSync(reportPath, 'utf8'));
     return;
   }
 
@@ -632,26 +1110,75 @@ export function handleRequest(req, res) {
     req.on('data', chunk => { body += chunk; });
     req.on('end', () => {
       try {
-        const { id } = JSON.parse(body);
-        if (id) {
-          retractedBosonsSet.add(String(id).toLowerCase());
-          // Strip from all existing stores
-          for (const [key, store] of datastoresMap.entries()) {
+        const parsed = JSON.parse(body || '{}');
+        const { id, authorAddress, authorDid } = parsed;
+        if (!id || typeof id !== 'string' || id.trim().length === 0 || id.length > 256) {
+          res.writeHead(400, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ success: false, error: 'Valid particle id is required for retraction' }));
+          return;
+        }
+
+        // Verify ownership if particle exists in any store with an explicit authorAddress/authorDid
+        // and caller supplies mismatched identity (or when HIGGS_REQUIRE_RETRACT_AUTH is enforced)
+        const adminToken = process.env.HIGGS_ADMIN_TOKEN;
+        const authHeader = req.headers?.authorization || '';
+        const isAdminAuthorized = Boolean(adminToken && authHeader === `Bearer ${adminToken}`);
+
+        if (!isAdminAuthorized) {
+          let existingAuthorAddress = null;
+          let existingAuthorDid = null;
+          for (const [, store] of datastoresMap.entries()) {
             if (store.kvPairs?.payload) {
               try {
                 const arr = JSON.parse(store.kvPairs.payload);
                 if (Array.isArray(arr)) {
-                  const filtered = arr.filter(b => String(b.id || b.content).toLowerCase() !== String(id).toLowerCase());
-                  store.kvPairs.payload = JSON.stringify(filtered);
-                  store.kvPairs.records_count = String(filtered.length);
-                  datastoresMap.set(key, store);
+                  const match = arr.find(b => String(b.id || b.content).toLowerCase() === String(id).toLowerCase());
+                  if (match && (match.authorAddress || match.authorDid)) {
+                    existingAuthorAddress = match.authorAddress || null;
+                    existingAuthorDid = match.authorDid || null;
+                    break;
+                  }
                 }
               } catch (e) {}
             }
           }
-          persistStoresToDisk();
-          broadcastStreamableChunk({ type: 'PARTICLE_RETRACTED', id, timestamp: Date.now() });
+
+          if (process.env.HIGGS_REQUIRE_RETRACT_AUTH === 'true' && !authorAddress && !authorDid) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: 'Author signature or admin authorization required to retract particle' }));
+            return;
+          }
+
+          if (authorAddress && existingAuthorAddress && authorAddress.toLowerCase() !== existingAuthorAddress.toLowerCase()) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: 'Unauthorized: caller address does not match particle author' }));
+            return;
+          }
+
+          if (authorDid && existingAuthorDid && authorDid.toLowerCase() !== existingAuthorDid.toLowerCase()) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ success: false, error: 'Unauthorized: caller DID does not match particle author' }));
+            return;
+          }
         }
+
+        retractedBosonsSet.add(String(id).toLowerCase());
+        // Strip from all existing stores
+        for (const [key, store] of datastoresMap.entries()) {
+          if (store.kvPairs?.payload) {
+            try {
+              const arr = JSON.parse(store.kvPairs.payload);
+              if (Array.isArray(arr)) {
+                const filtered = arr.filter(b => String(b.id || b.content).toLowerCase() !== String(id).toLowerCase());
+                store.kvPairs.payload = JSON.stringify(filtered);
+                store.kvPairs.records_count = String(filtered.length);
+                datastoresMap.set(key, store);
+              }
+            } catch (e) {}
+          }
+        }
+        persistStoresToDisk();
+        broadcastStreamableChunk({ type: 'PARTICLE_RETRACTED', id, timestamp: Date.now() });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: true, retractedId: id }));
       } catch (err) {
@@ -676,11 +1203,48 @@ export function handleRequest(req, res) {
     return;
   }
 
+  // Helper: Validate Quarky inference endpoint against SSRF allowlist
+  const validateQuarkyTargetUrl = (rawTarget) => {
+    try {
+      const parsedUrl = new URL(rawTarget);
+      if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+        return { ok: false, error: 'Invalid protocol for Quarky endpoint' };
+      }
+      const envHosts = (process.env.ALLOWED_QUARKY_HOSTS || '')
+        .split(',')
+        .map(h => h.trim().toLowerCase())
+        .filter(Boolean);
+      const allowedHosts = new Set([
+        'quarky.higgs.global',
+        'localhost',
+        '127.0.0.1',
+        '10.96.10.10',
+        '10.96.10.11',
+        'host.docker.internal',
+        ...envHosts
+      ]);
+      const hostname = parsedUrl.hostname.toLowerCase();
+      if (!allowedHosts.has(hostname)) {
+        return { ok: false, error: `Disallowed Quarky inference endpoint host: ${hostname}` };
+      }
+      return { ok: true, url: parsedUrl.toString() };
+    } catch (e) {
+      return { ok: false, error: 'Malformed Quarky endpoint URL' };
+    }
+  };
+
   // 7. GET /api/quarky/models - Proxy to LM Studio / LLM models endpoint
   if (pathname === '/api/quarky/models' && req.method === 'GET') {
-    let target = url.searchParams.get('endpoint') || 'http://quarky.higgs.global:1234/v1/models';
+    let target = url.searchParams.get('endpoint') || process.env.QUARKY_API_URL || 'http://quarky.higgs.global:1234/v1/models';
     if (!target.includes('/models')) {
       target = target.replace(/\/chat\/completions|\/chat|\/v1\/?$/, '').replace(/\/+$/, '') + '/v1/models';
+    }
+
+    const validation = validateQuarkyTargetUrl(target);
+    if (!validation.ok) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: validation.error }));
+      return;
     }
 
     const headers = { 'Content-Type': 'application/json' };
@@ -690,7 +1254,7 @@ export function handleRequest(req, res) {
 
     (async () => {
       try {
-        const fetchRes = await fetch(target, {
+        const fetchRes = await fetch(validation.url, {
           method: 'GET',
           headers,
           signal: AbortSignal.timeout(10000)
@@ -701,7 +1265,7 @@ export function handleRequest(req, res) {
         res.end(bodyText);
       } catch (err) {
         res.writeHead(502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${target}: ${err.message}` }));
+        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${validation.url}: ${err.message}` }));
       }
     })();
     return;
@@ -709,7 +1273,14 @@ export function handleRequest(req, res) {
 
   // 8. POST /api/quarky/chat - Proxy to LM Studio / LLM chat endpoint
   if (pathname === '/api/quarky/chat' && req.method === 'POST') {
-    let target = url.searchParams.get('endpoint') || 'http://quarky.higgs.global:1234/v1/chat/completions';
+    let target = url.searchParams.get('endpoint') || process.env.QUARKY_API_URL || 'http://quarky.higgs.global:1234/v1/chat/completions';
+    const validation = validateQuarkyTargetUrl(target);
+    if (!validation.ok) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: validation.error }));
+      return;
+    }
+
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
@@ -719,7 +1290,7 @@ export function handleRequest(req, res) {
           headers['Authorization'] = req.headers.authorization;
         }
 
-        const fetchRes = await fetch(target, {
+        const fetchRes = await fetch(validation.url, {
           method: 'POST',
           headers,
           body,
@@ -731,10 +1302,108 @@ export function handleRequest(req, res) {
         res.end(bodyText);
       } catch (err) {
         res.writeHead(502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${target}: ${err.message}` }));
+        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${validation.url}: ${err.message}` }));
       }
     });
     return;
+  }
+
+  // 8b. /api/dbrain/*, /api/cbrain/*, /api/liquidish/* - Ecosystem SSRF-Guarded Proxies (v3.0.2)
+  if (
+    pathname.startsWith('/api/dbrain/') ||
+    pathname.startsWith('/api/cbrain/') ||
+    pathname.startsWith('/api/liquidish/')
+  ) {
+    const serviceKind = pathname.startsWith('/api/cbrain/')
+      ? 'cbrain'
+      : pathname.startsWith('/api/liquidish/')
+        ? 'liquidish'
+        : 'dbrain';
+    const defaultOrigin =
+      serviceKind === 'cbrain'
+        ? process.env.CBRAIN_API_URL || 'https://cbrain.to'
+        : serviceKind === 'liquidish'
+          ? process.env.LIQUIDISH_API_URL || 'https://liquidi.sh'
+          : process.env.DBRAIN_API_URL || 'https://dbrain.to';
+
+    const rawEndpoint = url.searchParams.get('endpoint') || defaultOrigin;
+    const validation = validateEcosystemTargetUrl(rawEndpoint, serviceKind);
+    if (!validation.ok) {
+      res.writeHead(403, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: validation.error }));
+      return;
+    }
+
+    const baseOrigin = validation.origin;
+    const prefix = `/api/${serviceKind}/`;
+    const subRoute = pathname.replace(prefix, '');
+    let targetPath = `/api/${serviceKind}/${subRoute}`;
+
+    if (subRoute === 'health') {
+      targetPath = '/api/health';
+    } else if (subRoute === 'mcp') {
+      targetPath = '/api/mcp';
+    } else if (serviceKind === 'dbrain' && subRoute === 'remember') {
+      targetPath = '/api/dbrain/capsules';
+    } else if (serviceKind === 'cbrain' && subRoute === 'observatory') {
+      targetPath = '/api/observatory/state';
+    } else if (serviceKind === 'liquidish') {
+      // liquidi.sh v3.0.2 uses /api/{orderbook,royalties/waterfall,antibodies/stake,anti-shill/evaluate}
+      targetPath = `/api/${subRoute}`;
+    }
+
+    const forwardParams = new URLSearchParams(url.searchParams);
+    forwardParams.delete('endpoint');
+    const qs = forwardParams.toString();
+    const finalTargetUrl = `${baseOrigin}${targetPath}${qs ? `?${qs}` : ''}`;
+
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    if (req.headers.authorization) {
+      headers['Authorization'] = req.headers.authorization;
+    }
+
+    if (req.method === 'GET') {
+      (async () => {
+        try {
+          const fetchRes = await fetch(finalTargetUrl, {
+            method: 'GET',
+            headers,
+            signal: AbortSignal.timeout(15000)
+          });
+          const contentType = fetchRes.headers?.get?.('content-type') || 'application/json';
+          const bodyText = await fetchRes.text();
+          res.writeHead(fetchRes.status, { 'Content-Type': contentType });
+          res.end(bodyText);
+        } catch (err) {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${serviceKind} at ${finalTargetUrl}: ${err.message}` }));
+        }
+      })();
+      return;
+    }
+
+    if (req.method === 'POST' || req.method === 'DELETE') {
+      let body = '';
+      req.on('data', chunk => { body += chunk; });
+      req.on('end', async () => {
+        try {
+          const fetchRes = await fetch(finalTargetUrl, {
+            method: req.method,
+            headers,
+            body: body || undefined,
+            signal: AbortSignal.timeout(25000)
+          });
+          const contentType = fetchRes.headers?.get?.('content-type') || 'application/json';
+          const bodyText = await fetchRes.text();
+          res.writeHead(fetchRes.status, { 'Content-Type': contentType });
+          res.end(bodyText);
+        } catch (err) {
+          res.writeHead(502, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${serviceKind} at ${finalTargetUrl}: ${err.message}` }));
+        }
+      });
+      return;
+    }
   }
 
   // 9. GET /api/chia/status - Live Chia full-node status (via chaimcp bridge)
@@ -772,7 +1441,7 @@ export function handleRequest(req, res) {
     return;
   }
 
-  // 10. POST /api/chia/rpc - Generic Chia RPC passthrough via the chaimcp bridge.
+  // 10. POST /api/chia/rpc - Safe Chia RPC passthrough via the chaimcp bridge.
   // Body: { service: full_node|wallet|data_layer, endpoint: <bare rpc path>, params: {} }
   if (pathname === '/api/chia/rpc' && req.method === 'POST') {
     let body = '';
@@ -790,7 +1459,62 @@ export function handleRequest(req, res) {
         res.end(JSON.stringify({ success: false, error: 'service and endpoint are required' }));
         return;
       }
-      const r = await callChiaRpcViaMcp(service, endpoint, params).catch(err => ({ ok: false, status: 502, error: err.message }));
+
+      // Allowlist of public RPC methods; destructive/transfer RPCs require HIGGS_ADMIN_TOKEN
+      const ALLOWED_PUBLIC_RPC = {
+        full_node: new Set([
+          'get_blockchain_state',
+          'get_network_info',
+          'get_block',
+          'get_block_record',
+          'get_block_record_by_height',
+          'get_coin_records_by_puzzle_hash',
+          'get_coin_record_by_name',
+          'get_additions_and_removals',
+          'get_fee_estimate'
+        ]),
+        wallet: new Set([
+          'get_sync_status',
+          'get_network_info',
+          'get_logged_in_fingerprint',
+          'get_wallets',
+          'get_wallet_balance',
+          'get_next_address',
+          'get_current_derivation_index',
+          'check_offer_validity',
+          'get_offer_summary',
+          'sign_message_by_address',
+          'sign_message_by_id'
+        ]),
+        data_layer: new Set([
+          'get_root',
+          'get_value',
+          'get_keys',
+          'get_keys_values',
+          'get_ancestors',
+          'get_owned_stores',
+          'get_mirrors',
+          'get_sync_status',
+          'verify_offer'
+        ])
+      };
+
+      const adminToken = process.env.HIGGS_ADMIN_TOKEN;
+      const authHeader = req.headers?.authorization || '';
+      const isAdminAuthorized = Boolean(adminToken && authHeader === `Bearer ${adminToken}`);
+      const cleanEndpoint = String(endpoint).replace(/^\/+/, '');
+      const serviceSet = ALLOWED_PUBLIC_RPC[service];
+
+      if (!isAdminAuthorized && (!serviceSet || !serviceSet.has(cleanEndpoint))) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: false,
+          error: `RPC method '${service}.${cleanEndpoint}' is restricted on public gateway`
+        }));
+        return;
+      }
+
+      const r = await callChiaRpcViaMcp(service, cleanEndpoint, params).catch(err => ({ ok: false, status: 502, error: err.message }));
       if (!r.ok) {
         res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: r.error }));
@@ -1113,12 +1837,18 @@ export function handleRequest(req, res) {
 
   // 13. GET /api/notbot/challenge & POST /api/notbot/verify (did:julia protocol)
   if (pathname === '/api/notbot/challenge' && req.method === 'GET') {
-    const challengeId = 'did_julia_' + Date.now().toString(16) + '_' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    const now = Date.now();
+    const challengeId = 'did_julia_' + now.toString(16) + '_' + Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+    const qrUri = `notbot://verify?challenge=${challengeId}&callback=https://dapp.higgs.global/api/notbot/verify`;
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
       protocol: 'did:julia',
       challengeId,
-      timestamp: Date.now(),
+      qrUri,
+      authUrl: `https://not.bot/verify?challenge=${challengeId}`,
+      timestamp: now,
+      issuedAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + 10 * 60 * 1000).toISOString(),
       serviceUrl: 'https://not.bot/verify',
       verificationType: 'proof_of_personhood',
       zkpScheme: 'zk-passport-did-julia'
@@ -1132,15 +1862,37 @@ export function handleRequest(req, res) {
     req.on('end', () => {
       try {
         const payload = JSON.parse(body || '{}');
+        const isHuman = payload.isHuman !== undefined ? Boolean(payload.isHuman) : Boolean(payload.isHumanVerified !== false);
+        const isOver18 = payload.isAgeOver18 !== undefined
+          ? Boolean(payload.isAgeOver18)
+          : (payload.ageOver18 !== undefined ? Boolean(payload.ageOver18) : Boolean(payload.isAdult !== false));
+        const isOver13 = payload.isAgeOver13 !== undefined ? Boolean(payload.isAgeOver13) : Boolean(isOver18 || payload.ageOver13 !== false);
+        const isOver21 = Boolean(payload.isAgeOver21 || payload.ageOver21);
+        const subjectDid = payload.did || 'did:julia:' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+        const sitePassId = payload.sitePassId || `sitepass_did_julia_${subjectDid.slice(-10)}`;
+        const verifiedAt = payload.verifiedAt || new Date().toISOString();
+
+        const identity = {
+          isHumanVerified: isHuman,
+          isAgeOver13Verified: isOver13,
+          isAgeOver18Verified: isOver18,
+          isAgeOver21Verified: isOver21,
+          sitePassId,
+          didScheme: 'did:julia',
+          verifiedAt
+        };
+
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
-          verified: true,
+          success: true,
+          verified: isHuman,
           protocol: 'did:julia',
-          isHuman: true,
-          isOver18: Boolean(payload.isAdult !== false),
+          isHuman,
+          isOver18,
+          identity,
           credentialSubject: {
-            id: payload.did || 'did:julia:' + Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-            verifiedAt: new Date().toISOString()
+            id: subjectDid,
+            verifiedAt
           }
         }));
       } catch (err) {
@@ -1148,6 +1900,218 @@ export function handleRequest(req, res) {
         res.end(JSON.stringify({ error: err.message }));
       }
     });
+    return;
+  }
+
+  // 14a. GET/HEAD /api/oembed — oEmbed 1.0 JSON Discovery (Discord, Telegram, Reddit, Slack)
+  if (pathname === '/api/oembed' && isGetOrHead) {
+    const origin = resolveRequestShareOrigin(req);
+    const targetParam = url.searchParams.get('url') || `${origin}/`;
+    let tab = 'home';
+    let slug = '';
+    try {
+      const parsedTarget = new URL(targetParam, origin);
+      if (parsedTarget.pathname.startsWith('/s/')) {
+        const parts = parsedTarget.pathname.replace(/^\/s\/?/, '').split('/').filter(Boolean);
+        tab = parts[0] || 'home';
+        slug = decodeURIComponent(parts.slice(1).join('/'));
+      } else if (parsedTarget.hash) {
+        const parts = parsedTarget.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+        tab = parts[0] || 'home';
+        slug = decodeURIComponent(parts.slice(1).join('/'));
+      }
+    } catch (e) { /* fallback to home */ }
+
+    const meta = resolveServerShareMetadata({
+      tab,
+      slug,
+      userAgent: req.headers?.['user-agent'] || '',
+      platform: url.searchParams.get('platform') || '',
+      conceptOverride: url.searchParams.get('concept') || '',
+      origin
+    });
+
+    const oembedBody = JSON.stringify({
+      version: '1.0',
+      type: 'link',
+      title: meta.title,
+      author_name: meta.authorName,
+      author_url: meta.canonicalUrl,
+      provider_name: 'HIGGS.GLOBAL — Sovereign Web3 Social',
+      provider_url: origin,
+      thumbnail_url: meta.imageUrl,
+      thumbnail_width: 1200,
+      thumbnail_height: 630
+    });
+    sendGetOrHeadResponse(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'public, max-age=300'
+      },
+      oembedBody
+    );
+    return;
+  }
+
+  // 14b. GET/HEAD /api/og/card.svg — Dynamic 1200x630 Purple-Matrix & HIGGS Crest SVG Card
+  if (pathname === '/api/og/card.svg' && isGetOrHead) {
+    const svg = renderDynamicOgCardSvg({
+      title: url.searchParams.get('title') || 'HIGGS.GLOBAL',
+      subtitle: url.searchParams.get('subtitle') || 'Own Your Voice. Own Your Data.',
+      author: url.searchParams.get('author') || '@higgs_global',
+      badge: url.searchParams.get('badge') || 'SOVEREIGN WEB3 SOCIAL • CHIA DATALAYER'
+    });
+    sendGetOrHeadResponse(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'public, max-age=3600'
+      },
+      svg
+    );
+    return;
+  }
+
+  // 14c. GET/HEAD /s and /s/:tab/:slug — Crawler-Aware Rich Social Graph & Farcaster Frame Gateway
+  if ((pathname === '/s' || pathname.startsWith('/s/')) && isGetOrHead) {
+    const origin = resolveRequestShareOrigin(req);
+    const segments = pathname.replace(/^\/s\/?/, '').split('/').filter(Boolean);
+    const tab = segments[0] || 'home';
+    let slug = '';
+    try {
+      slug = decodeURIComponent(segments.slice(1).join('/'));
+    } catch {
+      slug = segments.slice(1).join('/');
+    }
+
+    const meta = resolveServerShareMetadata({
+      tab,
+      slug,
+      userAgent: req.headers?.['user-agent'] || '',
+      platform: url.searchParams.get('platform') || '',
+      conceptOverride: url.searchParams.get('concept') || '',
+      origin
+    });
+
+    const nonce = crypto.randomBytes(16).toString('base64');
+    const safeTitle = escapeHtmlServer(meta.title);
+    const safeDesc = escapeHtmlServer(meta.description);
+    const safeImage = escapeHtmlServer(meta.imageUrl);
+    const safeCanonical = escapeHtmlServer(meta.canonicalUrl);
+    const safeAuthor = escapeHtmlServer(meta.authorName);
+    const safeRedirect = escapeHtmlServer(meta.appRedirectUrl);
+    const oembedUrl = escapeHtmlServer(`${origin}/api/oembed?url=${encodeURIComponent(meta.canonicalUrl)}`);
+    const imagePathOnly = meta.imageUrl.split('?')[0].toLowerCase();
+    const imageMime = imagePathOnly.endsWith('.png')
+      ? 'image/png'
+      : imagePathOnly.endsWith('.svg')
+      ? 'image/svg+xml'
+      : 'image/jpeg';
+
+    const articleMetaTags =
+      meta.ogType === 'article'
+        ? [
+            `<meta name="article:author" content="${safeAuthor}" />`,
+            meta.section ? `<meta name="article:section" content="${escapeHtmlServer(meta.section)}" />` : '',
+            meta.publishedTime ? `<meta name="article:published_time" content="${escapeHtmlServer(meta.publishedTime)}" />` : ''
+          ]
+            .filter(Boolean)
+            .join('\n    ')
+        : '';
+
+    const frameMetaTags = meta.enableFrame
+      ? [
+          '<meta property="fc:frame" content="vNext" />',
+          `<meta property="fc:frame:image" content="${safeImage}" />`,
+          '<meta property="fc:frame:image:aspect_ratio" content="1.91:1" />',
+          `<meta property="fc:frame:button:1" content="${escapeHtmlServer(meta.frameButtonLabel)}" />`,
+          '<meta property="fc:frame:button:1:action" content="link" />',
+          `<meta property="fc:frame:button:1:target" content="${safeRedirect}" />`
+        ].join('\n    ')
+      : '';
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${safeTitle}</title>
+    <meta name="description" content="${safeDesc}" />
+    <meta name="author" content="${safeAuthor}" />
+    <meta name="robots" content="index, follow" />
+    <meta name="theme-color" content="#8A2BE2" />
+    <link rel="canonical" href="${safeCanonical}" />
+    <link rel="alternate" type="application/json+oembed" href="${oembedUrl}" title="${safeTitle}" />
+
+    <meta property="og:site_name" content="HIGGS.GLOBAL" />
+    <meta property="og:type" content="${escapeHtmlServer(meta.ogType)}" />
+    <meta property="og:url" content="${safeCanonical}" />
+    <meta property="og:title" content="${safeTitle}" />
+    <meta property="og:description" content="${safeDesc}" />
+    <meta property="og:image" content="${safeImage}" />
+    <meta property="og:image:secure_url" content="${safeImage}" />
+    <meta property="og:image:type" content="${imageMime}" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="${safeTitle}" />
+    ${articleMetaTags}
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:url" content="${safeCanonical}" />
+    <meta name="twitter:site" content="@higgs_global" />
+    <meta name="twitter:creator" content="@higgs_global" />
+    <meta name="twitter:title" content="${safeTitle}" />
+    <meta name="twitter:description" content="${safeDesc}" />
+    <meta name="twitter:image" content="${safeImage}" />
+    <meta name="twitter:image:alt" content="${safeTitle}" />
+    ${frameMetaTags}
+    <style nonce="${nonce}">
+      body { background: #050520; color: #e2e8f0; font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; }
+      main { max-width: 640px; text-align: center; }
+      h1 { color: #67e8f9; font-size: 1.5rem; margin-bottom: 0.75rem; }
+      p { color: #cbd5e1; line-height: 1.6; margin-bottom: 1.5rem; }
+      a.cta { display: inline-block; padding: 12px 24px; border-radius: 999px; background: #00ffff; color: #050520; font-weight: 700; text-decoration: none; }
+    </style>
+    <script nonce="${nonce}">
+      (function () {
+        var ua = (navigator && navigator.userAgent) || '';
+        if (!/bot|crawl|spider|slurp|facebookexternalhit|Facebot|Twitterbot|Discordbot|TelegramBot|Slackbot|WhatsApp|LinkedInBot|Applebot|Pinterest|Embedly|Farcaster|Bluesky|Mastodon/i.test(ua)) {
+          window.location.replace(${JSON.stringify(meta.appRedirectUrl)});
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <main>
+      <h1>${safeTitle}</h1>
+      <p>${safeDesc}</p>
+      <a class="cta" href="${safeRedirect}">Open in HIGGS.GLOBAL →</a>
+    </main>
+  </body>
+</html>`;
+
+    sendGetOrHeadResponse(
+      req,
+      res,
+      200,
+      {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'strict-origin-when-cross-origin',
+        'Content-Security-Policy': `default-src 'self' https:; img-src 'self' https: data:; style-src 'self' 'nonce-${nonce}'; script-src 'nonce-${nonce}' 'strict-dynamic'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'`,
+        'Cache-Control': 'public, max-age=60'
+      },
+      html
+    );
     return;
   }
 

@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { slugify, parseHashRoute, buildHashRoute, formatMerkleRoot } from './urlUtils';
+import {
+  slugify,
+  parseHashRoute,
+  buildHashRoute,
+  buildSharePath,
+  buildShareUrl,
+  resolveShareOrigin,
+  formatMerkleRoot
+} from './urlUtils';
 
 describe('urlUtils Module', () => {
   it('correctly slugifies titles and names into clean URL safe strings', () => {
@@ -39,5 +47,16 @@ describe('urlUtils Module', () => {
     expect(formatMerkleRoot(null)).toBe('—');
     expect(formatMerkleRoot(undefined)).toBe('—');
     expect(formatMerkleRoot('0x123')).toBe('0x123');
+  });
+
+  it('builds crawler-friendly /s/:tab/:slug share paths and multi-host URLs', () => {
+    expect(buildSharePath('home')).toBe('/');
+    expect(buildSharePath('feed', 'boson_102')).toBe('/s/feed/boson-102');
+    expect(buildSharePath('fermions', 'Sovereign Social Graph')).toBe('/s/fermions/sovereign-social-graph');
+    expect(buildSharePath('arena', 'cal_poker')).toBe('/s/arena/cal-poker');
+    expect(buildShareUrl('feed', 'boson_102', 'https://higgs.global')).toBe('https://higgs.global/s/feed/boson-102');
+    expect(buildShareUrl('arena', 'cal_poker', 'https://dapp.higgs.global')).toBe('https://dapp.higgs.global/s/arena/cal-poker');
+    expect(resolveShareOrigin('https://higgs.global/')).toBe('https://higgs.global');
+    expect(resolveShareOrigin('invalid-origin')).toBe('https://dapp.higgs.global');
   });
 });

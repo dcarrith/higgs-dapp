@@ -2,12 +2,23 @@ import React, { useState, useEffect, useRef } from 'react';
 import { FileText, Plus, Clock, ShieldCheck, Heart, Repeat2, Sparkles, ArrowLeft, MessageSquare, Coins, CheckCircle2, Search, Edit3, RefreshCw, Copy, Database } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
-import { updateSocialGraph, buildArticleSocialMetadata, extractLocalArticleImage } from '../../utils/socialGraph';
+import { updateSocialGraph, buildArticleSocialMetadata, extractLocalArticleImage, SOCIAL_CARD_ASSETS } from '../../utils/socialGraph';
 import { estimateReadTime, plainTextFromContent, renderArticleContent } from '../../utils/articleContent';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
 import ParticleRichTextEditor from './ParticleRichTextEditor';
 import ParticleCoverPicker from './ParticleCoverPicker';
 import SocialCardPreview from './SocialCardPreview';
+import ShareLinkButton from '../Common/ShareLinkButton';
+import {
+  toggleGiveMass,
+  getItemMassCount,
+  hasUserMassedItem,
+  getCustomFields
+} from '../../services/web2ParityService';
+import {
+  publishToLiquidishOrderbook,
+  computeLiquidishRoyaltyWaterfall
+} from '../../services/cognitiveEcosystemService';
 
 export default function FermionsPublication({ initialSlug = '' }) {
   const { isConnected, address, dataStores, userStoreId, addFermionToDataStore, signMessage, profile, quarkyEndpoint, quarkyToken, quarkyModel, comfyUiEndpoint } = useWallet();
@@ -81,8 +92,15 @@ export default function FermionsPublication({ initialSlug = '' }) {
   const [content, setContent] = useState('');
 
   const fieldsList = [
-    'Quantum Physics', 'DeFi Protocols', 'DataLayer', 'Simulation', 'Astrophysics', 'Mathematics', 'Engineering'
+    'Quantum Physics', 'DeFi Protocols', 'DataLayer', 'Simulation', 'Astrophysics', 'Mathematics', 'Engineering',
+    ...getCustomFields().map(cf => cf.name)
   ];
+  const [massTick, setMassTick] = useState(0);
+  const [showLiquidishModal, setShowLiquidishModal] = useState(false);
+  const [liqPriceDig, setLiqPriceDig] = useState('150');
+  const [liqUpstreamDid, setLiqUpstreamDid] = useState('did:chia:1higgsglobal');
+  const [liqResult, setLiqResult] = useState(null);
+  const [liqError, setLiqError] = useState('');
 
   const initialFermionsFromDig = fermionsStore?.kvPairs?.payload ? JSON.parse(fermionsStore.kvPairs.payload) : [];
 
@@ -747,6 +765,36 @@ export default function FermionsPublication({ initialSlug = '' }) {
                                   <Repeat2 className="w-3.5 h-3.5 text-cyan-400" />
                                   <span>{fermion.entangles}</span>
                                 </button>
+                                {(() => {
+                                  void massTick;
+                                  const mUser = profile?.username ? `@${profile.username.replace(/^@/, '')}` : '@citizen';
+                                  const isMassed = hasUserMassedItem(fermion.id, mUser);
+                                  const totalMass = getItemMassCount(fermion.id, fermion.mass || 0);
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={async (e) => {
+                                        e.stopPropagation();
+                                        await toggleGiveMass({
+                                          itemId: fermion.id,
+                                          itemType: 'fermion',
+                                          userHandle: mUser,
+                                          baseMass: fermion.mass || 0,
+                                          textForCitationScan: `${fermion.title || ''} ${fermion.content || ''}`
+                                        });
+                                        setMassTick(t => t + 1);
+                                      }}
+                                      className={`px-3 py-1 rounded-xl transition-all text-xs font-mono flex items-center gap-1 cursor-pointer ${
+                                        isMassed
+                                          ? 'bg-amber-950/90 border border-amber-400/80 text-amber-300'
+                                          : 'bg-violet-950/60 border border-violet-500/30 text-violet-200 hover:text-amber-300'
+                                      }`}
+                                    >
+                                      <span>⚛️</span>
+                                      <span>Mass {totalMass}</span>
+                                    </button>
+                                  );
+                                })()}
                               </>
                             );
                           })()}
@@ -874,6 +922,24 @@ export default function FermionsPublication({ initialSlug = '' }) {
                         <Repeat2 className="w-4 h-4 text-cyan-400" />
                         <span>{selectedArticle.entangles}</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiqResult(null);
+                          setLiqError('');
+                          setShowLiquidishModal(true);
+                        }}
+                        className="px-4 py-2 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Coins className="w-4 h-4 text-emerald-400" />
+                        <span>Publish to liquidi.sh</span>
+                      </button>
+                      <ShareLinkButton
+                        tab="fermions"
+                        slug={selectedArticle.slug || selectedArticle.title || selectedArticle.id}
+                        label="Share Article"
+                        className="px-4 py-2 rounded-full bg-violet-950/80 border border-violet-500/40 text-violet-200 hover:bg-violet-900 text-xs font-bold"
+                      />
                     </div>
                   );
                 })()}
@@ -1187,7 +1253,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
               <SocialCardPreview
                 title={title.trim() || 'Particle Article'}
                 description={excerpt.trim() || plainTextFromContent(content).slice(0, 200)}
-                image={extractLocalArticleImage({ coverImage, content }, '/assets/higgs-logo-white.png')}
+                image={extractLocalArticleImage({ coverImage, content }, SOCIAL_CARD_ASSETS.particle)}
               />
             </div>
             <button
@@ -1278,7 +1344,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
               <SocialCardPreview
                 title={title.trim() || 'Particle Article'}
                 description={excerpt.trim() || plainTextFromContent(content).slice(0, 200)}
-                image={extractLocalArticleImage({ coverImage, content }, '/assets/higgs-logo-white.png')}
+                image={extractLocalArticleImage({ coverImage, content }, SOCIAL_CARD_ASSETS.particle)}
               />
             </div>
             <button
@@ -1289,6 +1355,116 @@ export default function FermionsPublication({ initialSlug = '' }) {
               Save & Update Particle Article
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Publish Fermion as .dig Liquid Intelligence Capsule on liquidi.sh — AGENTS.md Rule 3.1 */}
+      {showLiquidishModal && selectedArticle && (
+        <div
+          aria-labelledby="liquidish-publish-modal-title"
+          className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-contain"
+        >
+          <div className="holographic-panel w-full max-w-lg rounded-3xl p-6 border border-emerald-500/40 space-y-4 font-mono text-xs">
+            <div className="flex items-center justify-between">
+              <h3 id="liquidish-publish-modal-title" className="text-base font-extrabold text-white font-sans">
+                Mint .dig Intelligence Capsule on liquidi.sh
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowLiquidishModal(false)}
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p className="text-slate-300 font-sans text-xs">
+              Screened by the 5-Layer <strong>SHI-ANTI-SHILL</strong> guard and settled via 4-Tier{' '}
+              <code>u128</code> Royalty Waterfall (60% Creator / 25% Cited Authors / 10% Root / 5% Canary Verifier).
+            </p>
+
+            {(() => {
+              const preview = computeLiquidishRoyaltyWaterfall({
+                grossAmountUnits: BigInt(Math.max(1, Number(liqPriceDig) || 150) * 1000),
+                creatorDid: selectedArticle.author ? `did:chia:${selectedArticle.author.slice(0, 16)}` : 'did:chia:1creator',
+                upstreamCitedDids: liqUpstreamDid ? [liqUpstreamDid] : []
+              });
+              return (
+                <div className="p-3 rounded-2xl bg-black/60 border border-emerald-500/20 space-y-1 text-[11px]">
+                  <div className="text-emerald-300 font-bold">4-Tier Royalty Waterfall Preview ({liqPriceDig || 150} $DIG):</div>
+                  <div>• Direct Creator (6000 bps): {(Number(preview.allocations.directCreator.amount) / 1000).toFixed(2)} $DIG</div>
+                  <div>• Upstream Cited (2500 bps): {(Number(preview.allocations.upstreamCited.totalAmount) / 1000).toFixed(2)} $DIG</div>
+                  <div>• Foundational Root (1000 bps): {(Number(preview.allocations.foundationalRoot.amount) / 1000).toFixed(2)} $DIG</div>
+                  <div>• Canary Verifier (500 bps): {(Number(preview.allocations.canaryVerifier.amount) / 1000).toFixed(2)} $DIG</div>
+                </div>
+              );
+            })()}
+
+            {liqResult ? (
+              <div className="p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 space-y-1">
+                <div className="font-bold">Listed on liquidi.sh Orderbook ({liqResult.order.id})</div>
+                <div>SHI Score: {liqResult.guard.shiScore} • Capsule: {liqResult.order.capsuleId}</div>
+              </div>
+            ) : (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  try {
+                    setLiqError('');
+                    const out = publishToLiquidishOrderbook({
+                      title: selectedArticle.title,
+                      summary: selectedArticle.excerpt || plainTextFromContent(selectedArticle.content).slice(0, 220),
+                      creatorHandle: selectedArticle.authorUsername || '@DrQuantum',
+                      creatorDid: selectedArticle.author ? `did:chia:${selectedArticle.author.slice(0, 16)}` : 'did:chia:1creator',
+                      upstreamCitedDids: liqUpstreamDid ? [liqUpstreamDid] : [],
+                      priceDig: Number(liqPriceDig) || 150,
+                      sourceFermionId: selectedArticle.id
+                    });
+                    setLiqResult(out);
+                  } catch (err) {
+                    setLiqError(err.message);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">Capsule Price ($DIG CAT2)</label>
+                  <input
+                    type="number"
+                    min="10"
+                    value={liqPriceDig}
+                    onChange={(e) => setLiqPriceDig(e.target.value)}
+                    className="w-full bg-slate-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-300 mb-1">Upstream Cited Author DID (25% Royalty Stream)</label>
+                  <input
+                    type="text"
+                    value={liqUpstreamDid}
+                    onChange={(e) => setLiqUpstreamDid(e.target.value)}
+                    className="w-full bg-slate-950 border border-emerald-500/30 rounded-xl px-3 py-2 text-emerald-300"
+                  />
+                </div>
+                {liqError && <div className="text-rose-400">{liqError}</div>}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowLiquidishModal(false)}
+                    className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 font-bold cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+                  >
+                    Mint &amp; List on liquidi.sh
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -13,6 +13,14 @@ import { mergeBosonLists, isBosonRetracted, recordRetractedBosonId, getBosonActi
 import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHandleService';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
+import ShareLinkButton from '../Common/ShareLinkButton';
+import {
+  toggleGiveMass,
+  getItemMassCount,
+  hasUserMassedItem,
+  getCustomFields,
+  createCustomField
+} from '../../services/web2ParityService';
 
 function renderMarkdownText(text = '', onImageClick = null, omitImageUrl = null) {
   if (!text) return null;
@@ -101,6 +109,11 @@ export default function BosonFeed({ initialSlug = '' }) {
   }, [initialSlug]);
 
   const [selectedField, setSelectedField] = useState('all');
+  const [customFields, setCustomFields] = useState(() => getCustomFields());
+  const [showNewFieldModal, setShowNewFieldModal] = useState(false);
+  const [newFieldName, setNewFieldName] = useState('');
+  const [newFieldError, setNewFieldError] = useState('');
+  const [massTick, setMassTick] = useState(0);
   const [activeFilter, setActiveFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [newBosonText, setNewBosonText] = useState('');
@@ -828,7 +841,10 @@ export default function BosonFeed({ initialSlug = '' }) {
           >
             All Fields
           </button>
-          {['Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer'].map((field) => (
+          {[
+            'Physics', 'Simulation', 'Mathematics', 'Engineering', 'Astrophysics', 'DeFi Protocols', 'DataLayer',
+            ...customFields.map(cf => cf.name)
+          ].map((field) => (
             <button
               key={field}
               onClick={() => setSelectedField(field)}
@@ -841,6 +857,13 @@ export default function BosonFeed({ initialSlug = '' }) {
               #{field}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setShowNewFieldModal(true)}
+            className="px-3.5 py-1.5 rounded-full font-bold text-xs shrink-0 bg-cyan-950/80 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-900 cursor-pointer"
+          >
+            + New Field
+          </button>
         </div>
 
         <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1">
@@ -1299,6 +1322,39 @@ export default function BosonFeed({ initialSlug = '' }) {
                     <span>{boson.entangles || 0}</span>
                   </button>
 
+                  {(() => {
+                    void massTick;
+                    const mUser = formatDisplayHandle(address, profile?.username) || '@citizen';
+                    const isMassed = hasUserMassedItem(boson.id, mUser);
+                    const totalMass = getItemMassCount(boson.id, boson.mass || 0);
+                    return (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const replyBodies = (boson.replies || []).map(r => r.text || '').join(' ');
+                          const res = await toggleGiveMass({
+                            itemId: boson.id,
+                            itemType: 'boson',
+                            userHandle: mUser,
+                            baseMass: boson.mass || 0,
+                            textForCitationScan: `${boson.content || ''} ${replyBodies}`
+                          });
+                          if (typeof addBosonToDataStore === 'function') {
+                            addBosonToDataStore({ ...boson, mass: res.totalMass });
+                          }
+                          setMassTick(t => t + 1);
+                        }}
+                        title="Give Mass (Reinforces dbrain Hebbian LTP when @quarky capsules are cited)"
+                        className={`flex items-center gap-1 transition-colors cursor-pointer ${
+                          isMassed ? 'text-amber-300 font-bold' : 'hover:text-amber-300'
+                        }`}
+                      >
+                        <span>⚛️</span>
+                        <span>Mass {totalMass}</span>
+                      </button>
+                    );
+                  })()}
+
                   <button
                     onClick={() => {
                       if (boson.isSandboxed) {
@@ -1319,6 +1375,8 @@ export default function BosonFeed({ initialSlug = '' }) {
                       <Lock className="w-3 h-3 text-pink-400" />
                     )}
                   </button>
+
+                  <ShareLinkButton tab="feed" slug={boson.id} label="Share" />
                 </div>
 
                 <button
@@ -1706,6 +1764,74 @@ export default function BosonFeed({ initialSlug = '' }) {
         isOpen={showVerifyModal}
         onClose={() => setShowVerifyModal(false)}
       />
+
+      {/* Create Custom Field Modal — Strictly anchored per AGENTS.md Rule 3.1 */}
+      {showNewFieldModal && (
+        <div
+          aria-labelledby="boson-new-field-title"
+          className="fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md overscroll-contain"
+        >
+          <div className="holographic-panel w-full max-w-md rounded-3xl p-6 border border-cyan-500/40 space-y-4 font-mono">
+            <div className="flex items-center justify-between">
+              <h3 id="boson-new-field-title" className="text-base font-bold text-white">
+                Register New Sovereign Field
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowNewFieldModal(false)}
+                aria-label="Close new field modal"
+                className="text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                try {
+                  setNewFieldError('');
+                  const created = createCustomField({
+                    name: newFieldName,
+                    creator: formatDisplayHandle(address, profile?.username) || '@citizen'
+                  });
+                  setCustomFields(getCustomFields());
+                  setSelectedField(created.name);
+                  setNewFieldName('');
+                  setShowNewFieldModal(false);
+                } catch (err) {
+                  setNewFieldError(err.message);
+                }
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="text"
+                autoFocus
+                placeholder="Field name (e.g. Neuro-Ontological AI)"
+                value={newFieldName}
+                onChange={(e) => setNewFieldName(e.target.value)}
+                className="w-full bg-black/60 border border-cyan-500/30 rounded-xl p-3 text-xs text-white"
+              />
+              {newFieldError && <div className="text-rose-400 text-xs">{newFieldError}</div>}
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowNewFieldModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-cyan-400 text-black text-xs font-extrabold cursor-pointer"
+                >
+                  Create Field
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -9,6 +9,8 @@ import {
   loadPersistedStores,
   mergeBosonPayloads,
   upsertDataStore,
+  validateDbrainTargetUrl,
+  validateEcosystemTargetUrl,
   handleRequest
 } from './server.js';
 
@@ -373,5 +375,304 @@ describe('Chia gateway endpoints (MCP-bridged)', () => {
     if (savedChiaNetwork === undefined) delete process.env.CHIA_NETWORK;
     else process.env.CHIA_NETWORK = savedChiaNetwork;
   });
+
+  it('blocks SSRF attempts to unauthorized internal/metadata hosts on /api/quarky/models and /api/quarky/chat', async () => {
+    let status = 0;
+    let output = '';
+    const req = {
+      method: 'GET',
+      url: '/api/quarky/models?endpoint=http://169.254.169.254/latest/meta-data',
+      headers: { host: 'localhost:3001' }
+    };
+    const res = {
+      setHeader: () => {},
+      writeHead: (s) => { status = s; },
+      end: (data) => { output = data; }
+    };
+    handleRequest(req, res);
+    expect(status).toBe(400);
+    expect(JSON.parse(output).error).toContain('Disallowed Quarky inference endpoint host');
+
+    const chatRes = await postJson('/api/quarky/chat?endpoint=http://chaimcp.default.svc.cluster.local:3000/v1/chat/completions', {
+      messages: []
+    });
+    expect(chatRes.status).toBe(400);
+    expect(chatRes.output.error).toContain('Disallowed Quarky inference endpoint host');
+  });
+
+  it('blocks restricted wallet-draining RPC methods on POST /api/chia/rpc while allowing safe read RPCs', async () => {
+    const blocked = await postJson('/api/chia/rpc', {
+      service: 'wallet',
+      endpoint: 'send_transaction',
+      params: { amount: 1000000 }
+    });
+    expect(blocked.status).toBe(403);
+    expect(blocked.output.success).toBe(false);
+    expect(blocked.output.error).toContain('restricted on public gateway');
+
+    const mock = mcpFetchMock({
+      get_blockchain_state: () => ({ blockchain_state: { peak: { height: 4720099 } } })
+    });
+    vi.stubGlobal('fetch', mock.fn);
+
+    const allowed = await postJson('/api/chia/rpc', {
+      service: 'full_node',
+      endpoint: 'get_blockchain_state',
+      params: {}
+    });
+    expect(allowed.status).toBe(200);
+    expect(allowed.output.success).toBe(true);
+  });
+
+  it('rejects particle retraction when caller authorAddress mismatches particle author', async () => {
+    upsertDataStore({
+      storeId: '0xauth_test_store',
+      storeName: 'Bosons Feed Store',
+      kvPairs: {
+        payload: JSON.stringify([
+          { id: 'boson_protected_1', content: 'Protected post', authorAddress: 'xch1aliceowner111', createdAtTimestamp: 5000 }
+        ])
+      }
+    });
+
+    const unauthorized = await postJson('/api/datastores/retract', {
+      id: 'boson_protected_1',
+      authorAddress: 'xch1malloryattacker999'
+    });
+    expect(unauthorized.status).toBe(403);
+    expect(unauthorized.output.error).toContain('Unauthorized');
+
+    const authorized = await postJson('/api/datastores/retract', {
+      id: 'boson_protected_1',
+      authorAddress: 'xch1aliceowner111'
+    });
+    expect(authorized.status).toBe(200);
+    expect(authorized.output.success).toBe(true);
+  });
+
+  it('returns aligned did:julia challenge and verified identity on /api/notbot/challenge and /api/notbot/verify', async () => {
+    let chalStatus = 0;
+    let chalOutput = '';
+    handleRequest(
+      { method: 'GET', url: '/api/notbot/challenge', headers: { host: 'localhost:3001' } },
+      { setHeader: () => {}, writeHead: (s) => { chalStatus = s; }, end: (d) => { chalOutput = d; } }
+    );
+    expect(chalStatus).toBe(200);
+    const chal = JSON.parse(chalOutput);
+    expect(chal.qrUri).toContain('notbot://verify?challenge=');
+    expect(chal.issuedAt).toBeDefined();
+
+    const verifyRes = await postJson('/api/notbot/verify', {
+      isHuman: true,
+      isAgeOver18: true,
+      did: 'did:julia:testuser1234567890'
+    });
+    expect(verifyRes.status).toBe(200);
+    expect(verifyRes.output.success).toBe(true);
+    expect(verifyRes.output.identity.isHumanVerified).toBe(true);
+    expect(verifyRes.output.identity.isAgeOver18Verified).toBe(true);
+  });
+
+  it('validates dbrain target URLs with SSRF allowlist and proxies /api/dbrain/* requests', async () => {
+    expect(validateDbrainTargetUrl('https://dbrain.to/api/mcp').ok).toBe(true);
+    expect(validateDbrainTargetUrl('http://localhost:3000/api/dbrain/stores').ok).toBe(true);
+    expect(validateDbrainTargetUrl('http://169.254.169.254/latest/meta-data').ok).toBe(false);
+    expect(validateDbrainTargetUrl('https://evil.example.com/api/mcp').ok).toBe(false);
+
+    // Block SSRF host via /api/dbrain/health
+    let ssrfStatus = 0;
+    let ssrfBody = '';
+    handleRequest(
+      { method: 'GET', url: '/api/dbrain/health?endpoint=http://169.254.169.254', headers: { host: 'localhost:3001' } },
+      { setHeader: () => {}, writeHead: (s) => { ssrfStatus = s; }, end: (d) => { ssrfBody = d; } }
+    );
+    expect(ssrfStatus).toBe(403);
+    expect(JSON.parse(ssrfBody).error).toContain('SSRF Protection');
+
+    // Proxy valid /api/dbrain/mcp JSON-RPC 2.0 call
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      status: 200,
+      text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: { stores: [] } })
+    }));
+
+    const mcpProxyRes = await postJson('/api/dbrain/mcp?endpoint=https://dbrain.to', {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'dbrain_list_stores', arguments: {} }
+    });
+    expect(mcpProxyRes.status).toBe(200);
+    expect(mcpProxyRes.output.jsonrpc).toBe('2.0');
+  });
+
+  it('validates cbrain.to and liquidi.sh ecosystem URLs with SSRF allowlists and preserves mass on boson merge', async () => {
+    expect(validateEcosystemTargetUrl('https://cbrain.to/api/health', 'cbrain').ok).toBe(true);
+    expect(validateEcosystemTargetUrl('https://liquidi.sh/api/orderbook', 'liquidish').ok).toBe(true);
+    expect(validateEcosystemTargetUrl('http://169.254.169.254/latest', 'cbrain').ok).toBe(false);
+    expect(validateEcosystemTargetUrl('https://attacker.evil.org/api', 'liquidish').ok).toBe(false);
+
+    let blockedStatus = 0;
+    handleRequest(
+      { method: 'GET', url: '/api/cbrain/health?endpoint=http://169.254.169.254', headers: { host: 'localhost:3001' } },
+      { setHeader: () => {}, writeHead: (s) => { blockedStatus = s; }, end: () => {} }
+    );
+    expect(blockedStatus).toBe(403);
+
+    const merged = mergeBosonPayloads(
+      [{ id: 'b_mass_1', content: 'Particle', mass: 7, createdAtTimestamp: 100, updatedAtTimestamp: 100 }],
+      [{ id: 'b_mass_1', content: 'Particle', mass: 3, createdAtTimestamp: 100, updatedAtTimestamp: 120 }]
+    );
+    expect(merged[0].mass).toBe(7);
+  });
+
+  it('serves platform-tailored OpenGraph Concepts 1–5, Farcaster Frames, and multi-host URLs on GET /s/*', () => {
+    const getRaw = (urlPath, headers = {}) => {
+      let status = 0;
+      const outHeaders = {};
+      let body = '';
+      handleRequest(
+        { method: 'GET', url: urlPath, headers: { host: 'dapp.higgs.global', ...headers } },
+        {
+          setHeader: (k, v) => { outHeaders[k] = v; },
+          writeHead: (s, h) => { status = s; Object.assign(outHeaders, h); },
+          end: (d) => { body = d || ''; }
+        }
+      );
+      return { status, headers: outHeaders, body };
+    };
+
+    // Concept 1 on X/Twitter root with higgs.global host auto-detection
+    const xRoot = getRaw('/s/home', { host: 'higgs.global', 'user-agent': 'Twitterbot/1.0' });
+    expect(xRoot.status).toBe(200);
+    expect(xRoot.body).toContain('https://higgs.global/assets/og/concept-1-sovereign-hero.jpg');
+    expect(xRoot.body).toContain('content="#8A2BE2"');
+    expect(xRoot.headers['Content-Security-Policy']).toContain("script-src 'nonce-");
+
+    // Concept 4 on WhatsApp / iMessage compact mobile messenger crawlers
+    const waRoot = getRaw('/s/home', { host: 'dapp.higgs.global', 'user-agent': 'WhatsApp/2.24.12 i' });
+    expect(waRoot.status).toBe(200);
+    expect(waRoot.body).toContain('https://dapp.higgs.global/assets/og/concept-4-messenger-compact.jpg');
+
+    // Seed a known sovereign Boson in datastoresMap and verify Concept 2 resolution
+    upsertDataStore({
+      storeId: '0xshare_test_store',
+      storeName: 'Share Test Store',
+      kvPairs: {
+        payload: JSON.stringify([
+          {
+            id: 'boson_102',
+            authorName: '@satoshi.xch',
+            content: 'Merkle state reconciliation rule verified on sovereign Chia DataLayer.'
+          }
+        ])
+      }
+    });
+
+    const bosonShare = getRaw('/s/feed/boson-102', { host: 'higgs.global', 'user-agent': 'Discordbot/2.0' });
+    expect(bosonShare.status).toBe(200);
+    expect(bosonShare.body).toContain('https://higgs.global/assets/og/concept-2-boson-quote.jpg');
+    expect(bosonShare.body).toContain('Merkle state reconciliation rule');
+
+    // Concept 3 on Particle Article share
+    const articleShare = getRaw('/s/fermions/sovereign-social-graph', { host: 'dapp.higgs.global', 'user-agent': 'LinkedInBot/1.0' });
+    expect(articleShare.status).toBe(200);
+    expect(articleShare.body).toContain('https://dapp.higgs.global/assets/og/concept-3-particle-editorial.jpg');
+    expect(articleShare.body).toContain('property="og:type" content="article"');
+
+    // Concept 5 + Farcaster Frame on Arena share
+    const arenaShare = getRaw('/s/arena/cal-poker', { host: 'dapp.higgs.global' });
+    expect(arenaShare.status).toBe(200);
+    expect(arenaShare.body).toContain('https://dapp.higgs.global/assets/og/concept-5-arena-action.jpg');
+    expect(arenaShare.body).toContain('property="fc:frame" content="vNext"');
+    expect(arenaShare.body).toContain('California Poker (CalPoker)');
+
+    // Host-header spoofing falls back safely to https://dapp.higgs.global
+    const spoofed = getRaw('/s/home', { host: 'evil.attacker.org' });
+    expect(spoofed.body).toContain('https://dapp.higgs.global/assets/og/concept-1-sovereign-hero.jpg');
+    expect(spoofed.body).not.toContain('evil.attacker.org');
+  });
+
+  it('serves oEmbed 1.0 JSON on GET /api/oembed and sanitized SVG cards on GET /api/og/card.svg', () => {
+    let oembedStatus = 0;
+    let oembedBody = '';
+    const oembedHeaders = {};
+    handleRequest(
+      {
+        method: 'GET',
+        url: '/api/oembed?url=https%3A%2F%2Fhiggs.global%2Fs%2Ffeed%2Fboson-102',
+        headers: { host: 'higgs.global' }
+      },
+      {
+        setHeader: (k, v) => { oembedHeaders[k] = v; },
+        writeHead: (s, h) => { oembedStatus = s; Object.assign(oembedHeaders, h); },
+        end: (d) => { oembedBody = d || ''; }
+      }
+    );
+    expect(oembedStatus).toBe(200);
+    expect(oembedHeaders['Cross-Origin-Resource-Policy']).toBe('cross-origin');
+    const parsedOembed = JSON.parse(oembedBody);
+    expect(parsedOembed.version).toBe('1.0');
+    expect(parsedOembed.thumbnail_url).toContain('https://higgs.global/assets/og/concept-2-boson-quote.jpg?v=');
+
+    let svgStatus = 0;
+    let svgBody = '';
+    handleRequest(
+      {
+        method: 'GET',
+        url: '/api/og/card.svg?title=%3Cscript%3Ealert(1)%3C%2Fscript%3E&author=%40satoshi.xch',
+        headers: { host: 'dapp.higgs.global' }
+      },
+      {
+        setHeader: () => {},
+        writeHead: (s) => { svgStatus = s; },
+        end: (d) => { svgBody = d || ''; }
+      }
+    );
+    expect(svgStatus).toBe(200);
+    expect(svgBody).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(svgBody).not.toContain('<script>');
+    expect(svgBody).toContain('@satoshi.xch');
+  });
+
+  it('responds 200 with accurate Content-Length and empty body to Twitterbot HEAD preflight requests on /s/*, /api/oembed, and /api/og/card.svg', () => {
+    const runHead = (url, headers = { host: 'dapp.higgs.global', 'user-agent': 'Twitterbot/1.0' }) => {
+      let status = 0;
+      let body = '';
+      const outHeaders = {};
+      handleRequest(
+        { method: 'HEAD', url, headers },
+        {
+          setHeader: (k, v) => { outHeaders[k] = v; },
+          writeHead: (s, h) => { status = s; Object.assign(outHeaders, h); },
+          end: (d) => { body = d ?? ''; }
+        }
+      );
+      return { status, headers: outHeaders, body };
+    };
+
+    const headHome = runHead('/s/home');
+    expect(headHome.status).toBe(200);
+    expect(headHome.headers['Content-Type']).toBe('text/html; charset=utf-8');
+    expect(Number(headHome.headers['Content-Length'])).toBeGreaterThan(1000);
+    expect(headHome.body).toBe('');
+
+    const headArena = runHead('/s/arena/cal-poker');
+    expect(headArena.status).toBe(200);
+    expect(Number(headArena.headers['Content-Length'])).toBeGreaterThan(1000);
+    expect(headArena.body).toBe('');
+
+    const headOembed = runHead('/api/oembed?url=https%3A%2F%2Fdapp.higgs.global%2F');
+    expect(headOembed.status).toBe(200);
+    expect(headOembed.headers['Content-Type']).toBe('application/json; charset=utf-8');
+    expect(Number(headOembed.headers['Content-Length'])).toBeGreaterThan(50);
+    expect(headOembed.body).toBe('');
+
+    const headSvg = runHead('/api/og/card.svg');
+    expect(headSvg.status).toBe(200);
+    expect(headSvg.headers['Content-Type']).toBe('image/svg+xml; charset=utf-8');
+    expect(Number(headSvg.headers['Content-Length'])).toBeGreaterThan(200);
+    expect(headSvg.body).toBe('');
+  });
 });
+
 

@@ -16,13 +16,13 @@ describe('SocialCardPreview', () => {
     expect(screen.getByText('HIGGS.GLOBAL')).toBeInTheDocument();
   });
 
-  it('falls back to defaults and the HIGGS logo when no metadata is provided', () => {
+  it('falls back to defaults and the Concept 3 Editorial Particle card when no metadata is provided', () => {
     render(<SocialCardPreview />);
     expect(screen.getByTestId('social-card-title')).toHaveTextContent('Particle Article');
     expect(screen.getByTestId('social-card-description')).toHaveTextContent(
-      'Peer-reviewed research particle article published on HIGGS.GLOBAL.'
+      'Sovereign long-form Particle article published on HIGGS.GLOBAL via Chia DataLayer.'
     );
-    expect(screen.getByTestId('social-card-image')).toHaveAttribute('src', '/assets/higgs-logo-white.png');
+    expect(screen.getByTestId('social-card-image')).toHaveAttribute('src', '/assets/og/concept-3-particle-editorial.jpg');
   });
 
   it('renders the article image when one is available', () => {
