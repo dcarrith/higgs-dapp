@@ -18,12 +18,15 @@ import {
   toggleGiveMass,
   getItemMassCount,
   hasUserMassedItem,
+  getMassClawbackInfo,
   getCustomFields,
   createCustomField
 } from '../../services/web2ParityService';
+import { stripBidiAndControlChars } from '../../utils/onChainSanitizer';
 
-function renderMarkdownText(text = '', onImageClick = null, omitImageUrl = null) {
-  if (!text) return null;
+function renderMarkdownText(rawText = '', onImageClick = null, omitImageUrl = null) {
+  if (!rawText) return null;
+  const { sanitized: text } = stripBidiAndControlChars(rawText);
   const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
   const parts = [];
   let lastIndex = 0;
@@ -434,7 +437,7 @@ export default function BosonFeed({ initialSlug = '' }) {
         id: `boson_${nowTs}`,
         author: address,
         authorName: authorDisplayName,
-        content: textToSubmit,
+        content: safetyEval.sanitizedText || textToSubmit,
         image: attachedImage || null,
         nft: attachedNftPayload,
         timestamp: 'Just now',
@@ -450,6 +453,7 @@ export default function BosonFeed({ initialSlug = '' }) {
         safetyCategory: safetyEval.safetyCategory,
         requiresAgeVerification: safetyEval.requiresAgeVerification,
         supportCard: safetyEval.supportCard,
+        onChainThreatFlags: safetyEval.onChainThreatFlags || [],
         autoTaggedBy: safetyEval.autoTaggedBy,
         security_policies: {
           verification_provider: 'not.bot',
@@ -1327,31 +1331,42 @@ export default function BosonFeed({ initialSlug = '' }) {
                     const mUser = formatDisplayHandle(address, profile?.username) || '@citizen';
                     const isMassed = hasUserMassedItem(boson.id, mUser);
                     const totalMass = getItemMassCount(boson.id, boson.mass || 0);
+                    const clawbackMeta = isMassed ? getMassClawbackInfo(boson.id) : null;
                     return (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const replyBodies = (boson.replies || []).map(r => r.text || '').join(' ');
-                          const res = await toggleGiveMass({
-                            itemId: boson.id,
-                            itemType: 'boson',
-                            userHandle: mUser,
-                            baseMass: boson.mass || 0,
-                            textForCitationScan: `${boson.content || ''} ${replyBodies}`
-                          });
-                          if (typeof addBosonToDataStore === 'function') {
-                            addBosonToDataStore({ ...boson, mass: res.totalMass });
-                          }
-                          setMassTick(t => t + 1);
-                        }}
-                        title="Give Mass (Reinforces dbrain Hebbian LTP when @quarky capsules are cited)"
-                        className={`flex items-center gap-1 transition-colors cursor-pointer ${
-                          isMassed ? 'text-amber-300 font-bold' : 'hover:text-amber-300'
-                        }`}
-                      >
-                        <span>⚛️</span>
-                        <span>Mass {totalMass}</span>
-                      </button>
+                      <span className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const replyBodies = (boson.replies || []).map(r => r.text || '').join(' ');
+                            const res = await toggleGiveMass({
+                              itemId: boson.id,
+                              itemType: 'boson',
+                              userHandle: mUser,
+                              baseMass: boson.mass || 0,
+                              textForCitationScan: `${boson.content || ''} ${replyBodies}`
+                            });
+                            if (typeof addBosonToDataStore === 'function') {
+                              addBosonToDataStore({ ...boson, mass: res.totalMass });
+                            }
+                            setMassTick(t => t + 1);
+                          }}
+                          title="Give Mass (CHIP-0044 Clawback Timelock Ready • Reinforces dbrain Hebbian LTP)"
+                          className={`flex items-center gap-1 transition-colors cursor-pointer ${
+                            isMassed ? 'text-amber-300 font-bold' : 'hover:text-amber-300'
+                          }`}
+                        >
+                          <span aria-hidden="true">⚛️</span>
+                          <span>Mass {totalMass}</span>
+                        </button>
+                        {clawbackMeta && (
+                          <span
+                            title={`CHIP-0044 Clawback Window (${Math.round(clawbackMeta.clawbackSeconds / 60)}m) • ${clawbackMeta.finalityBadge}`}
+                            className="text-[9px] px-1.5 py-0.5 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-200"
+                          >
+                            CHIP-0044
+                          </span>
+                        )}
+                      </span>
                     );
                   })()}
 

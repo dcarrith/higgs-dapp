@@ -133,6 +133,175 @@ async function callChiaRpcViaMcp(service, endpoint, body = {}) {
   return r;
 }
 
+// ---------------------------------------------------------------------------
+// Chia-for-Agents Gateway Hardening (BigInt uint64 Mojo Math, Read-Only
+// Coinset Fallback, Bech32m Verification & CAT2 TAIL Asset-ID Registry)
+// Note: Self-contained inside `server/` so the runtime Alpine Docker stage
+// (`COPY server ./server`) remains 100% zero-dependency ESM.
+// ---------------------------------------------------------------------------
+const SERVER_MAX_UINT64 = (1n << 64n) - 1n;
+const SERVER_MAX_SAFE_INT = BigInt(Number.MAX_SAFE_INTEGER);
+
+/**
+ * Exact XCH -> mojo conversion using `BigInt` string math (`Chia-Network/chia-for-agents`
+ * `coin-model.md`). Prevents IEEE-754 float precision corruption above ~9.0072 XCH.
+ */
+export function parseXchToMojosServer(xchValue) {
+  try {
+    if (typeof xchValue === 'bigint') {
+      if (xchValue < 0n || xchValue > SERVER_MAX_UINT64) {
+        return { ok: false, error: 'Mojo amount out of uint64 bounds [0, 2^64 - 1]' };
+      }
+      return {
+        ok: true,
+        mojosBigInt: xchValue,
+        jsonSafe: xchValue <= SERVER_MAX_SAFE_INT ? Number(xchValue) : xchValue.toString(10)
+      };
+    }
+    let rawStr;
+    if (typeof xchValue === 'number') {
+      if (!Number.isFinite(xchValue) || xchValue < 0) {
+        return { ok: false, error: 'Fee / XCH amount must be a non-negative finite number' };
+      }
+      rawStr = xchValue.toFixed(12).replace(/\.?0+$/, '') || '0';
+    } else if (typeof xchValue === 'string') {
+      rawStr = xchValue.trim();
+    } else {
+      return { ok: false, error: 'Unsupported XCH amount type' };
+    }
+
+    if (!/^\d+(?:\.\d+)?$/.test(rawStr)) {
+      return { ok: false, error: `Invalid decimal XCH amount: "${rawStr}"` };
+    }
+    const [whole, frac = ''] = rawStr.split('.');
+    if (frac.length > 12) {
+      return { ok: false, error: 'XCH supports at most 12 decimal places (1 XCH = 10^12 mojos)' };
+    }
+    const total = BigInt(whole) * 1_000_000_000_000n + BigInt(frac.padEnd(12, '0') || '0');
+    if (total < 0n || total > SERVER_MAX_UINT64) {
+      return { ok: false, error: 'XCH mojo amount exceeds uint64 ceiling (2^64 - 1)' };
+    }
+    return {
+      ok: true,
+      mojosBigInt: total,
+      jsonSafe: total <= SERVER_MAX_SAFE_INT ? Number(total) : total.toString(10)
+    };
+  } catch (err) {
+    return { ok: false, error: err.message || 'Failed to parse XCH amount' };
+  }
+}
+
+// Strict read-only Coinset fallback allowlist per `Chia-Network/chia-for-agents` SECURITY.md.
+// Explicitly EXCLUDES `get_address_balance` (misreports ~1 in 8 farming addresses) and ALL write RPCs.
+export const COINSET_SAFE_READ_ENDPOINTS = new Set([
+  'get_blockchain_state',
+  'get_block_record',
+  'get_block_record_by_height',
+  'get_coin_record_by_name',
+  'get_coin_records_by_puzzle_hash',
+  'get_additions_and_removals',
+  'get_fee_estimate'
+]);
+
+async function callCoinsetReadOnlyFallback(endpoint, params = {}, network = 'testnet11') {
+  if (!COINSET_SAFE_READ_ENDPOINTS.has(endpoint)) {
+    return { ok: false, status: 403, error: `Endpoint '${endpoint}' is not permitted on Coinset read-only fallback` };
+  }
+  const baseUrl = network === 'mainnet' ? 'https://api.coinset.org' : 'https://testnet11.api.coinset.org';
+  try {
+    const res = await fetch(`${baseUrl}/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(params || {}),
+      signal: AbortSignal.timeout(8000)
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.success === false) {
+      return {
+        ok: false,
+        status: res.status || 502,
+        error: data?.error || `Coinset fallback HTTP ${res.status}`
+      };
+    }
+    return { ok: true, status: 200, data, source: 'coinset_readonly_fallback' };
+  } catch (err) {
+    return { ok: false, status: 502, error: `Coinset read-only fallback unreachable: ${err.message}` };
+  }
+}
+
+const BECH32_CHARSET_SERVER = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function verifyOfferBech32mServer(str) {
+  if (!str || typeof str !== 'string') return false;
+  const s = str.trim();
+  if (s.toLowerCase() !== s && s.toUpperCase() !== s) return false;
+  const lower = s.toLowerCase();
+  const pos = lower.lastIndexOf('1');
+  if (pos < 1 || pos + 7 > lower.length) return false;
+  const hrp = lower.slice(0, pos);
+  if (hrp !== 'offer') return false;
+  const data = [];
+  for (let i = pos + 1; i < lower.length; i++) {
+    const idx = BECH32_CHARSET_SERVER.indexOf(lower[i]);
+    if (idx === -1) return false;
+    data.push(idx);
+  }
+  const gen = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  const values = [];
+  for (let i = 0; i < hrp.length; i++) values.push(hrp.charCodeAt(i) >> 5);
+  values.push(0);
+  for (let i = 0; i < hrp.length; i++) values.push(hrp.charCodeAt(i) & 31);
+  for (const d of data) values.push(d);
+  let chk = 1;
+  for (const v of values) {
+    const top = chk >> 25;
+    chk = ((chk & 0x1ffffff) << 5) ^ v;
+    for (let i = 0; i < 5; i++) {
+      if ((top >> i) & 1) chk ^= gen[i];
+    }
+  }
+  return chk === 0x2bc830a3;
+}
+
+const SERVER_TRUSTED_CAT_ASSETS = Object.freeze({
+  '00b19c5bc9dc40e62da459bbf69252622ac8b64a30c9a497c80fe8554eacad5f': { ticker: 'DIG', name: 'DIG Network Mirror Utility Token' },
+  'e6a560b0c37b1ead821ad59961e2c86046228a6e5c2c58ba9ec15ed44581a1d9': { ticker: 'HGOV', name: 'Higgs Chia DAO v1 Governance Token' },
+  'fa4a180ac326e67ea289b869e3448256f6af05721f7cf934cb9901baa6b7a99d': { ticker: 'wUSDC.b', name: 'Wrapped USDC (warp.green Base)' },
+  'a628c1c2c6fcb74d53746157e438e108eab5c0bb3e5c80ff9b1910b3e4832913': { ticker: 'SBX', name: 'Spacebucks CAT2' },
+  '6d95dae356e32a71db5ddcb42224754a02524c615c5fc35f568c2af04774e589': { ticker: 'DBX', name: 'Dexie Bucks CAT2' }
+});
+
+export function verifyCatAssetIdServer(assetId, claimedTicker = '') {
+  const norm = String(assetId || '').trim().toLowerCase().replace(/^0x/, '');
+  const ticker = String(claimedTicker || '').trim();
+  if (!/^[0-9a-f]{64}$/.test(norm)) {
+    return { verified: false, impersonationWarning: Boolean(ticker), status: 'MISSING_OR_INVALID_ASSET_ID' };
+  }
+  const known = SERVER_TRUSTED_CAT_ASSETS[norm];
+  if (known) {
+    const mismatch = Boolean(ticker) && ticker.toLowerCase() !== known.ticker.toLowerCase();
+    return {
+      verified: !mismatch,
+      impersonationWarning: mismatch,
+      status: mismatch ? 'TICKER_MISMATCH_FOR_ASSET_ID' : 'VERIFIED_CAT2',
+      canonicalTicker: known.ticker,
+      canonicalName: known.name,
+      assetId: `0x${norm}`
+    };
+  }
+  const spoofed = ticker
+    ? Object.values(SERVER_TRUSTED_CAT_ASSETS).find(m => m.ticker.toLowerCase() === ticker.toLowerCase())
+    : null;
+  if (spoofed) {
+    return {
+      verified: false,
+      impersonationWarning: true,
+      status: 'COUNTERFEIT_TICKER_SPOOF',
+      assetId: `0x${norm}`
+    };
+  }
+  return { verified: false, impersonationWarning: false, status: 'UNVERIFIED_CUSTOM_CAT', assetId: `0x${norm}` };
+}
+
 const PORT = process.env.PORT || 3001;
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '../data');
 const DATA_FILE = path.join(DATA_DIR, 'datastores.json');
@@ -835,7 +1004,7 @@ export function resolveServerShareMetadata({
     customImageUrl = '';
   }
 
-  const cardVersion = encodeURIComponent(process.env.HIGGS_APP_VERSION || '2.2.1');
+  const cardVersion = encodeURIComponent(process.env.HIGGS_APP_VERSION || '2.3.0');
   const imageUrl =
     customImageUrl || `${origin}${SERVER_SOCIAL_CARDS[conceptNum] || SERVER_SOCIAL_CARDS[1]}?v=${cardVersion}`;
   const canonicalUrl = `${origin}${sharePath}`;
@@ -961,7 +1130,7 @@ export function handleRequest(req, res) {
     const healthJson = JSON.stringify({
       status: 'ok',
       service: 'higgs-dig-relay-gateway',
-      version: process.env.HIGGS_APP_VERSION || '2.2.1',
+      version: process.env.HIGGS_APP_VERSION || '2.3.0',
       gitSha: process.env.HIGGS_GIT_SHA || 'dev',
       protocol: 'streamable-http',
       storesCount: datastoresMap.size,
@@ -1514,14 +1683,191 @@ export function handleRequest(req, res) {
         return;
       }
 
-      const r = await callChiaRpcViaMcp(service, cleanEndpoint, params).catch(err => ({ ok: false, status: 502, error: err.message }));
+      let r = await callChiaRpcViaMcp(service, cleanEndpoint, params).catch(err => ({ ok: false, status: 502, error: err.message }));
+      let rpcSource = 'chia_rpc';
+      const wantCoinsetFallback =
+        service === 'full_node' &&
+        COINSET_SAFE_READ_ENDPOINTS.has(cleanEndpoint) &&
+        process.env.CHIA_COINSET_FALLBACK !== 'false' &&
+        (parsedBody.allowCoinsetFallback === true || process.env.CHIA_COINSET_FALLBACK === 'true');
+
+      if (!r.ok && wantCoinsetFallback) {
+        const targetNet = parsedBody.network === 'mainnet' ? 'mainnet' : 'testnet11';
+        const fallbackRes = await callCoinsetReadOnlyFallback(cleanEndpoint, params, targetNet);
+        if (fallbackRes.ok) {
+          r = fallbackRes;
+          rpcSource = 'coinset_readonly_fallback';
+        }
+      }
+
       if (!r.ok) {
         res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: r.error }));
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, ...(r.data || {}), source: 'chia_rpc' }));
+      res.end(JSON.stringify({ success: true, ...(r.data || {}), source: rpcSource }));
+    });
+    return;
+  }
+
+  // 10b. POST /api/chia/offer-inspect - Read-Only On-Chain .Offer Liveness, Expiry & CAT TAIL Verifier
+  // Implements `Chia-Network/chia-for-agents` AGENTS.md Recipe #10 + SECURITY.md taker disclosures.
+  if (pathname === '/api/chia/offer-inspect' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch (e) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: 'Invalid JSON body' }));
+        return;
+      }
+
+      const rawOffer = String(parsedBody.offer || '').trim();
+      const targetNet = parsedBody.network === 'mainnet' ? 'mainnet' : 'testnet11';
+      const allowFallback = parsedBody.allowCoinsetFallback !== false && process.env.CHIA_COINSET_FALLBACK !== 'false';
+
+      if (!rawOffer || !rawOffer.toLowerCase().startsWith('offer1')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, status: 'INVALID', error: 'Offer string must start with "offer1..."' }));
+        return;
+      }
+
+      const bech32mValid = verifyOfferBech32mServer(rawOffer);
+
+      // Query full_node helper with optional Coinset read-only fallback
+      const queryFullNodeRead = async (ep, payload) => {
+        const primary = await callChiaRpcViaMcp('full_node', ep, payload).catch(err => ({ ok: false, error: err.message }));
+        if (primary.ok && primary.data && primary.data.success !== false && !primary.data.error) {
+          return { ok: true, data: primary.data, source: 'chia_rpc' };
+        }
+        if (allowFallback && COINSET_SAFE_READ_ENDPOINTS.has(ep)) {
+          return callCoinsetReadOnlyFallback(ep, payload, targetNet);
+        }
+        return { ok: false, error: primary.data?.error || primary.error || 'Full node unreachable' };
+      };
+
+      // 1. Optional Wallet RPC decode (`get_offer_summary` + `check_offer_validity`) when chaimcp wallet is available
+      const [summaryRes, validityRes, stateRes] = await Promise.all([
+        callChiaRpcViaMcp('wallet', 'get_offer_summary', { offer: rawOffer }).catch(() => ({ ok: false })),
+        callChiaRpcViaMcp('wallet', 'check_offer_validity', { offer: rawOffer }).catch(() => ({ ok: false })),
+        queryFullNodeRead('get_blockchain_state', {})
+      ]);
+
+      const summary = summaryRes.ok && !summaryRes.data?.error ? (summaryRes.data?.summary || null) : null;
+      const walletValidFlag =
+        validityRes.ok && typeof validityRes.data?.valid === 'boolean' ? validityRes.data.valid : null;
+
+      const peak = stateRes.ok ? (stateRes.data?.blockchain_state?.peak || null) : null;
+      const peakHeight = peak?.height ?? null;
+      const peakTimestamp = peak?.timestamp ?? Math.floor(Date.now() / 1000);
+      const chainSource = stateRes.ok ? stateRes.source : (summary ? 'chia_wallet_rpc' : 'offline');
+
+      // 2. Collect candidate maker coin IDs from wallet summary and caller hints
+      const candidateCoinIds = new Set();
+      if (Array.isArray(parsedBody.coinIds)) {
+        for (const id of parsedBody.coinIds) {
+          const hex = String(id || '').trim().toLowerCase().replace(/^0x/, '');
+          if (/^[0-9a-f]{64}$/.test(hex)) candidateCoinIds.add(`0x${hex}`);
+        }
+      }
+      if (summary?.additions && typeof summary.additions === 'object') {
+        // Note: `offered_coins` or `removals` hold maker input coins when exposed by wallet RPC
+      }
+      for (const listCandidate of [summary?.offered_coins, summary?.removals]) {
+        if (Array.isArray(listCandidate)) {
+          for (const item of listCandidate) {
+            const rawId = typeof item === 'string' ? item : (item?.coin_id || item?.name || '');
+            const hex = String(rawId || '').trim().toLowerCase().replace(/^0x/, '');
+            if (/^[0-9a-f]{64}$/.test(hex)) candidateCoinIds.add(`0x${hex}`);
+          }
+        }
+      }
+
+      // 3. Check on-chain liveness (`spent_block_index`) for each known maker coin (cap at 10 coins)
+      const coinChecks = [];
+      for (const coinName of [...candidateCoinIds].slice(0, 10)) {
+        const coinRes = await queryFullNodeRead('get_coin_record_by_name', { name: coinName });
+        if (coinRes.ok && coinRes.data?.coin_record) {
+          const rec = coinRes.data.coin_record;
+          const spentHeight = Number(rec.spent_block_index || 0);
+          coinChecks.push({
+            coinId: coinName,
+            exists: true,
+            spent: Boolean(rec.spent || spentHeight > 0),
+            spentBlockIndex: spentHeight,
+            confirmedBlockIndex: Number(rec.confirmed_block_index || 0),
+            amountMojos: String(rec.coin?.amount ?? 0)
+          });
+        } else {
+          coinChecks.push({
+            coinId: coinName,
+            exists: false,
+            spent: false,
+            error: coinRes.error || 'Coin not found'
+          });
+        }
+      }
+
+      // 4. Evaluate time-bounded offer conditions (`ASSERT_BEFORE_HEIGHT_ABSOLUTE` 0x57 / `ASSERT_BEFORE_SECONDS_ABSOLUTE` 0x55)
+      const validTimes = summary?.valid_times || parsedBody.validTimes || null;
+      const maxHeight = validTimes?.max_height ? Number(validTimes.max_height) : null;
+      const maxTime = validTimes?.max_time ? Number(validTimes.max_time) : null;
+      const expiredByHeight = Boolean(maxHeight && peakHeight && peakHeight >= maxHeight);
+      const expiredByTime = Boolean(maxTime && peakTimestamp && peakTimestamp >= maxTime);
+
+      // 5. Verify CAT2 `asset_id`s against trusted registry (`SECURITY.md` counterfeit ticker defense)
+      const catAssetChecks = [];
+      const claimedAssets = Array.isArray(parsedBody.claimedAssets) ? parsedBody.claimedAssets : [];
+      for (const item of claimedAssets) {
+        if (item && (item.assetId || item.ticker)) {
+          catAssetChecks.push(verifyCatAssetIdServer(item.assetId, item.ticker));
+        }
+      }
+      if (summary?.infos && typeof summary.infos === 'object') {
+        for (const [assetKey, info] of Object.entries(summary.infos)) {
+          if (info?.type === 'CAT' || /^[0-9a-f]{64}$/i.test(assetKey.replace(/^0x/, ''))) {
+            catAssetChecks.push(verifyCatAssetIdServer(info?.tail || assetKey, info?.ticker || ''));
+          }
+        }
+      }
+
+      const alreadySpentCoins = coinChecks.filter(c => c.spent);
+      const hasCounterfeitCat = catAssetChecks.some(c => c.impersonationWarning);
+
+      let livenessStatus = 'UNVERIFIED_ONCHAIN';
+      if (expiredByHeight || expiredByTime) {
+        livenessStatus = 'EXPIRED';
+      } else if (walletValidFlag === false || alreadySpentCoins.length > 0) {
+        livenessStatus = 'STALE_OR_TAKEN';
+      } else if (walletValidFlag === true || (coinChecks.length > 0 && coinChecks.every(c => c.exists && !c.spent))) {
+        livenessStatus = 'LIVE';
+      }
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        success: true,
+        bech32mValid,
+        status: livenessStatus,
+        walletValid: walletValidFlag,
+        network: targetNet,
+        peakHeight,
+        expiredByHeight,
+        expiredByTime,
+        validTimes: validTimes ? { maxHeight, maxTime } : null,
+        summary,
+        coinChecks,
+        alreadySpentCoins: alreadySpentCoins.map(c => c.coinId),
+        catAssetChecks,
+        hasCounterfeitCat,
+        estimatedTakeOfferClvmCost: 721_393_265,
+        securityNotes: [
+          'Maker-Only Preview: Pre-acceptance .offer inspection only sees maker spends; always verify your wallet signature prompt so no unexpected coins are aggregated.',
+          'TOCTOU Notice: LIVE means offered coins are unspent at the inspected block height; another taker can still confirm first (DOUBLE_SPEND).'
+        ],
+        source: chainSource
+      }));
     });
     return;
   }
@@ -1544,7 +1890,13 @@ export function handleRequest(req, res) {
         res.end(JSON.stringify({ success: false, error: 'Missing offer parameter' }));
         return;
       }
-      const r = await callChiaRpcViaMcp('wallet', 'take_offer', { offer, fee: Math.round(fee * 1e12) })
+      const parsedFee = parseXchToMojosServer(fee);
+      if (!parsedFee.ok) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: parsedFee.error }));
+        return;
+      }
+      const r = await callChiaRpcViaMcp('wallet', 'take_offer', { offer, fee: parsedFee.jsonSafe })
         .catch(err => ({ ok: false, status: 502, error: err.message }));
       if (!r.ok) {
         res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });

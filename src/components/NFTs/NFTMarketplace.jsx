@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Shield, ArrowUpRight, CheckCircle2, Copy, Sparkles, RefreshCw, Search, Tag, Star, ArrowLeft, BarChart, ShieldCheck, History, Layers, Check, X, Download } from 'lucide-react';
 import { useWallet } from '../../context/WalletContext';
-import { parseChiaOffer } from '../../services/chiaOfferService';
+import { parseChiaOffer, inspectChiaOfferOnChain } from '../../services/chiaOfferService';
 import { mergeNftLists } from '../../services/digStorageService';
-import { getExplorerUrl } from '../../services/chiaRpcService';
+import { getExplorerUrl, estimateDynamicChiaFee } from '../../services/chiaRpcService';
 import { QRCodeSVG } from 'qrcode.react';
 import QRCode from 'qrcode';
 import { slugify, buildHashRoute, formatMerkleRoot } from '../../utils/urlUtils';
@@ -39,6 +39,9 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   // Import / Accept Offer State
   const [inputOfferStr, setInputOfferStr] = useState('');
   const [parsedOfferInfo, setParsedOfferInfo] = useState(null);
+  const [offerInspection, setOfferInspection] = useState(null);
+  const [isInspectingOffer, setIsInspectingOffer] = useState(false);
+  const [dynamicTakeOfferFee, setDynamicTakeOfferFee] = useState(null);
   const [acceptStatus, setAcceptStatus] = useState(null);
   const [offerParseError, setOfferParseError] = useState(null);
   const [copiedLauncherId, setCopiedLauncherId] = useState(false);
@@ -592,14 +595,52 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     }
   };
 
+  const runLiveOfferInspection = async (rawOffer, coinIds = [], claimedAssets = []) => {
+    if (!rawOffer || !String(rawOffer).trim().startsWith('offer1')) {
+      setOfferInspection(null);
+      setDynamicTakeOfferFee(null);
+      return;
+    }
+    setIsInspectingOffer(true);
+    setOfferInspection(null);
+    try {
+      const [insp, feeQuote] = await Promise.all([
+        inspectChiaOfferOnChain(rawOffer, {
+          coinIds,
+          claimedAssets,
+          network: activeNetwork || 'testnet11'
+        }),
+        estimateDynamicChiaFee({
+          opType: 'take_offer',
+          network: activeNetwork || 'testnet11'
+        })
+      ]);
+      setOfferInspection(insp);
+      setDynamicTakeOfferFee(feeQuote);
+    } catch {
+      setOfferInspection(null);
+    } finally {
+      setIsInspectingOffer(false);
+    }
+  };
+
   const handleParseInputOffer = () => {
     try {
       const parsed = parseChiaOffer(inputOfferStr);
       setParsedOfferInfo(parsed);
       setOfferParseError(null);
+      const claimed = [];
+      if (parsed.offered?.type === 'CAT' || parsed.offered?.assetId) {
+        claimed.push({ assetId: parsed.offered.assetId, ticker: parsed.offered.name });
+      }
+      if (parsed.requested?.type === 'CAT' || parsed.requested?.assetId) {
+        claimed.push({ assetId: parsed.requested.assetId, ticker: parsed.requested.name });
+      }
+      void runLiveOfferInspection(parsed.raw, [], claimed);
     } catch (err) {
       setOfferParseError(err.message || 'Failed to parse offer payload');
       setParsedOfferInfo(null);
+      setOfferInspection(null);
     }
   };
 
@@ -660,6 +701,13 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
     const target = nft || selectedNft;
     if (target && target.isSold) return;
     setPendingAcceptNft(target);
+    if (target?.rawOffer && String(target.rawOffer).startsWith('offer1')) {
+      const coinHints = target.chiaCoinId ? [target.chiaCoinId] : [];
+      void runLiveOfferInspection(target.rawOffer, coinHints, []);
+    } else {
+      setOfferInspection(null);
+      setDynamicTakeOfferFee(null);
+    }
   };
 
   // Closes the confirmation modal and executes the atomic swap for the pending offer.
@@ -1579,15 +1627,103 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
           {parsedOfferInfo && (
             <div className="p-4 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-3">
               <div className="font-bold text-white text-sm font-sans">Parsed Atomic Offer Summary</div>
-              <div className="text-slate-300">Offered Asset: <span className="text-cyan-300">{parsedOfferInfo.offered.name} ({parsedOfferInfo.offered.type})</span></div>
-              <div className="text-slate-300">Requested Asset: <span className="text-cyan-300">{parsedOfferInfo.requested.amount} {parsedOfferInfo.requested.name}</span></div>
+              {parsedOfferInfo.displayOnly ? (
+                <div className="text-slate-300 text-xs leading-relaxed">
+                  Valid Bech32m CLVM SpendBundle (<span className="text-cyan-300 font-mono">{parsedOfferInfo.encoding}</span>). Maker coin spends and CAT TAIL asset IDs are verified below via the Chia gateway without client-side payload fabrication.
+                </div>
+              ) : (
+                <>
+                  <div className="text-slate-300">
+                    Offered Asset:{' '}
+                    <span className="text-cyan-300">
+                      {parsedOfferInfo.offered?.name || 'Unknown'} ({parsedOfferInfo.offered?.type || 'Asset'})
+                    </span>
+                  </div>
+                  <div className="text-slate-300">
+                    Requested Asset:{' '}
+                    <span className="text-cyan-300">
+                      {parsedOfferInfo.requested?.amount ?? '—'} {parsedOfferInfo.requested?.name || 'XCH'}
+                    </span>
+                  </div>
+                </>
+              )}
+
+              {isInspectingOffer && (
+                <div className="p-2.5 rounded-xl bg-cyan-950/40 border border-cyan-500/30 text-[11px] text-cyan-200 flex items-center gap-2">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                  <span>Verifying maker coin liveness, expiry &amp; CAT2 asset_id on-chain…</span>
+                  <progress className="sr-only">Inspecting on-chain offer</progress>
+                </div>
+              )}
+
+              {!isInspectingOffer && offerInspection && (() => {
+                const isCriticalHazard =
+                  offerInspection.status === 'STALE_OR_TAKEN' ||
+                  offerInspection.status === 'EXPIRED' ||
+                  offerInspection.hasCounterfeitCat ||
+                  offerInspection.bidiSpoofDetected ||
+                  offerInspection.homoglyphSpoofDetected;
+
+                return (
+                  <div
+                    role={isCriticalHazard ? 'alert' : 'status'}
+                    aria-live={isCriticalHazard ? undefined : 'polite'}
+                    className={`p-3 rounded-xl border text-[11px] space-y-1.5 ${
+                      isCriticalHazard
+                        ? 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                        : offerInspection.status === 'LIVE'
+                          ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                          : 'bg-slate-900/80 border-violet-500/30 text-slate-300'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center justify-between gap-2">
+                      <span>
+                        On-Chain Offer Status: <span className="uppercase">{offerInspection.status}</span>
+                      </span>
+                      <span className="text-[10px] opacity-80">Source: {offerInspection.source}</span>
+                    </div>
+                    {offerInspection.alreadySpentCoins?.length > 0 && (
+                      <div>
+                        Spent Maker Coins: {offerInspection.alreadySpentCoins.map(c => formatMerkleRoot(c)).join(', ')}
+                      </div>
+                    )}
+                    {(offerInspection.expiredByHeight || offerInspection.expiredByTime) && (
+                      <div>Offer ASSERT_BEFORE_* expiration deadline has passed on-chain.</div>
+                    )}
+                    {offerInspection.hasCounterfeitCat && (
+                      <div>Counterfeit CAT2 Warning: Claimed token ticker does not match the pinned TAIL asset_id!</div>
+                    )}
+                    {(offerInspection.bidiSpoofDetected || offerInspection.homoglyphSpoofDetected) && (
+                      <div>Unicode Bidi or mixed-script homoglyph spoofing detected in offer metadata!</div>
+                    )}
+                    {dynamicTakeOfferFee?.ok && (
+                      <div className="text-cyan-200">
+                        Dynamic Fee Quote (721.4M CLVM cost): {dynamicTakeOfferFee.recommendedXch} XCH ({dynamicTakeOfferFee.recommendedMojos} mojos)
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-400 pt-1">
+                      Maker-only preview &amp; TOCTOU notice: confirm exact coin amounts in your wallet prompt before signing.
+                    </div>
+                  </div>
+                );
+              })()}
 
               <button
-                onClick={() => handleAcceptOffer(inputOfferStr)}
-                disabled={isAccepting}
+                onClick={() =>
+                  handleAcceptOffer(
+                    inputOfferStr,
+                    dynamicTakeOfferFee?.ok ? Number(dynamicTakeOfferFee.recommendedXch) || 0 : 0
+                  )
+                }
+                disabled={
+                  isAccepting ||
+                  offerInspection?.status === 'STALE_OR_TAKEN' ||
+                  offerInspection?.status === 'EXPIRED' ||
+                  offerInspection?.hasCounterfeitCat
+                }
                 className="w-full btn-quantum-primary py-3 rounded-xl text-xs uppercase font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-[0_0_15px_rgba(0,255,255,0.4)] disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                <ArrowUpRight className="w-4 h-4 text-black" />
+                <ArrowUpRight className="w-4 h-4 text-black" aria-hidden="true" />
                 {isAccepting ? 'Executing Swap...' : 'Execute Atomic Swap On-Chain'}
               </button>
             </div>
@@ -1675,7 +1811,41 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                   {pendingOfferSummary.nonce != null && <> · Nonce: <span className="text-slate-300">{pendingOfferSummary.nonce}</span></>}
                 </div>
               )}
+              {dynamicTakeOfferFee?.ok && (
+                <div className="text-cyan-300 text-[11px]">
+                  Dynamic Est. (721.4M CLVM): {dynamicTakeOfferFee.recommendedXch} XCH
+                </div>
+              )}
             </div>
+
+            {pendingOfferSummary.hasRawOffer && !isInspectingOffer && offerInspection && (
+              <div
+                role={
+                  offerInspection.status === 'STALE_OR_TAKEN' ||
+                  offerInspection.status === 'EXPIRED' ||
+                  offerInspection.hasCounterfeitCat
+                    ? 'alert'
+                    : 'status'
+                }
+                className={`p-3 rounded-2xl border font-mono text-[11px] space-y-1 ${
+                  offerInspection.status === 'STALE_OR_TAKEN' ||
+                  offerInspection.status === 'EXPIRED' ||
+                  offerInspection.hasCounterfeitCat
+                    ? 'bg-rose-950/70 border-rose-500/50 text-rose-200'
+                    : offerInspection.status === 'LIVE'
+                      ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-200'
+                      : 'bg-black/60 border-cyan-500/30 text-slate-300'
+                }`}
+              >
+                <div className="font-bold flex items-center justify-between">
+                  <span>Chia-for-Agents Liveness: {offerInspection.status}</span>
+                  <span className="text-[10px] opacity-80">{offerInspection.source}</span>
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  Maker-only preview • Verify taker inputs in wallet prompt (TOCTOU DOUBLE_SPEND guarded).
+                </div>
+              </div>
+            )}
 
             {/* Transparency notice if raw payload encounters a parse error */}
             {pendingOfferSummary.parseError && (

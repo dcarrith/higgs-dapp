@@ -11,6 +11,9 @@ import {
   upsertDataStore,
   validateDbrainTargetUrl,
   validateEcosystemTargetUrl,
+  parseXchToMojosServer,
+  verifyCatAssetIdServer,
+  COINSET_SAFE_READ_ENDPOINTS,
   handleRequest
 } from './server.js';
 
@@ -672,6 +675,66 @@ describe('Chia gateway endpoints (MCP-bridged)', () => {
     expect(headSvg.headers['Content-Type']).toBe('image/svg+xml; charset=utf-8');
     expect(Number(headSvg.headers['Content-Length'])).toBeGreaterThan(200);
     expect(headSvg.body).toBe('');
+  });
+
+  it('enforces BigInt uint64 mojo precision, excludes broken get_address_balance on Coinset fallback, and verifies offers on POST /api/chia/offer-inspect', async () => {
+    // 1. Exact BigInt XCH -> mojo conversion above Number.MAX_SAFE_INTEGER (~9,007.2 XCH)
+    const bigFee = parseXchToMojosServer('12000.000000000001');
+    expect(bigFee.ok).toBe(true);
+    expect(bigFee.jsonSafe).toBe('12000000000000001');
+    expect(parseXchToMojosServer('-0.1').ok).toBe(false);
+
+    // 2. Coinset fallback strictly excludes get_address_balance and write endpoints
+    expect(COINSET_SAFE_READ_ENDPOINTS.has('get_address_balance')).toBe(false);
+    expect(COINSET_SAFE_READ_ENDPOINTS.has('push_tx')).toBe(false);
+    expect(COINSET_SAFE_READ_ENDPOINTS.has('get_coin_record_by_name')).toBe(true);
+
+    // 3. Server-side CAT2 TAIL verification flags counterfeit ticker impersonation
+    expect(
+      verifyCatAssetIdServer('0x1111111111111111111111111111111111111111111111111111111111111111', 'DIG')
+        .impersonationWarning
+    ).toBe(true);
+
+    // 4. POST /api/chia/offer-inspect detects already-spent maker coins (STALE_OR_TAKEN)
+    const spentCoinId = '0x' + 'c'.repeat(64);
+    const mock = mcpFetchMock({
+      get_offer_summary: () => ({
+        summary: {
+          offered_coins: [spentCoinId],
+          valid_times: { max_height: 5000000 }
+        }
+      }),
+      check_offer_validity: () => ({ valid: false }),
+      get_blockchain_state: () => ({
+        blockchain_state: { peak: { height: 4720500, timestamp: 1785680000 }, sync: { synced: true } }
+      }),
+      get_coin_record_by_name: () => ({
+        coin_record: {
+          coin: { amount: 1500000000000 },
+          confirmed_block_index: 4720100,
+          spent_block_index: 4720450,
+          spent: true
+        }
+      })
+    });
+    vi.stubGlobal('fetch', mock.fn);
+
+    const inspectRes = await postJson('/api/chia/offer-inspect', {
+      offer: 'offer1qpzry9x8gf2tvdw0s3jn54khce6mua7l',
+      claimedAssets: [
+        {
+          assetId: '0x2222222222222222222222222222222222222222222222222222222222222222',
+          ticker: 'wUSDC.b'
+        }
+      ]
+    });
+
+    expect(inspectRes.status).toBe(200);
+    expect(inspectRes.output.success).toBe(true);
+    expect(inspectRes.output.status).toBe('STALE_OR_TAKEN');
+    expect(inspectRes.output.alreadySpentCoins).toContain(spentCoinId);
+    expect(inspectRes.output.hasCounterfeitCat).toBe(true);
+    expect(inspectRes.output.securityNotes.length).toBeGreaterThanOrEqual(2);
   });
 });
 

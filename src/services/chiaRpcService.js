@@ -4,6 +4,12 @@
  * backend Chia node/wallet RPC proxies, and public blockchain explorers (Spacescan, Mintgarden).
  */
 
+import {
+  CHIA_PROTOCOL_CONSTANTS,
+  formatMojosToXchString
+} from '../constants/chiaConstants.js';
+import { translateChiaRpcResult } from '../utils/chiaErrorTranslator.js';
+
 export const CHIA_NETWORKS = {
   TESTNET11: {
     id: 'testnet11',
@@ -147,7 +153,15 @@ export async function takeOfferViaNode(offerString, fee = 0.00005) {
   // non-2xx or success:false (e.g. wallet not synced) is a real failure —
   // never fabricate a tx id.
   if (!response.ok || data.success === false || !data.txId) {
-    throw new Error(data.error || 'Chia node could not execute the offer.');
+    const diag = translateChiaRpcResult(data);
+    const baseErr = data.error || 'Chia node could not execute the offer.';
+    const enriched =
+      diag.consensusErr && !baseErr.includes(diag.remedy || '')
+        ? `${baseErr} — ${diag.remedy}`
+        : baseErr;
+    const err = new Error(enriched);
+    err.chiaDiagnostic = diag;
+    throw err;
   }
 
   return {
@@ -157,6 +171,94 @@ export async function takeOfferViaNode(offerString, fee = 0.00005) {
     network: data.network || null,
     source: 'chia-node-rpc'
   };
+}
+
+/**
+ * Estimates a dynamic CLVM cost-aware transaction fee (`Chia-Network/chia-for-agents`
+ * `constants.json` + `SECURITY.md` anti-manipulation fee ceiling).
+ *
+ * Chia mempools order bundles by fee-per-CLVM-cost (`get_fee_estimate`), NOT flat fee.
+ * Default anti-manipulation ceiling: `10_000_000_000n` mojos (`0.01 XCH`).
+ */
+export async function estimateDynamicChiaFee({
+  opType = 'take_offer',
+  targetSeconds = 60,
+  network = 'testnet11',
+  allowCoinsetFallback = true,
+  maxCeilingMojos = 10_000_000_000n
+} = {}) {
+  const costTable = CHIA_PROTOCOL_CONSTANTS.node_cost_estimates;
+  const clvmCost = Number(costTable[opType] || costTable.send_xch_standalone || 17_000_000);
+  const ceiling = BigInt(maxCeilingMojos);
+
+  try {
+    const res = await fetch(gatewayEndpoint('/api/chia/rpc'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        service: 'full_node',
+        endpoint: 'get_fee_estimate',
+        params: { target_times: [targetSeconds], cost: clvmCost },
+        network,
+        allowCoinsetFallback
+      }),
+      signal: AbortSignal.timeout(8000)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false || !Array.isArray(data.estimates)) {
+      return {
+        ok: false,
+        opType,
+        clvmCost,
+        feePerCostMojos: 0,
+        recommendedMojos: '0',
+        recommendedXch: '0',
+        fallbackXch: '0.00005',
+        error: data.error || 'Fee estimator unavailable',
+        source: 'static_fallback'
+      };
+    }
+
+    // Note: Chia `get_fee_estimate` returns either total mojos (when `cost` is passed)
+    // or fee_rate_last_block (mojos per CLVM cost). Handle both shapes cleanly.
+    const rawEstimate = Number(data.estimates[0] || 0);
+    let rawMojosBig = 0n;
+    if (rawEstimate > 0) {
+      // If `cost` was honored by the node, `estimates[0]` is already scaled mojos (>= clvmCost when rate >= 1);
+      // if small (< 10_000), treat as mojos-per-cost rate and multiply by clvmCost.
+      rawMojosBig =
+        rawEstimate < 10_000
+          ? BigInt(Math.ceil(rawEstimate * clvmCost))
+          : BigInt(Math.round(rawEstimate));
+    }
+
+    const capped = rawMojosBig > ceiling;
+    const clampedMojos = capped ? ceiling : rawMojosBig;
+
+    return {
+      ok: true,
+      opType,
+      clvmCost,
+      targetSeconds,
+      cappedBySafetyCeiling: capped,
+      recommendedMojos: clampedMojos.toString(10),
+      recommendedXch: formatMojosToXchString(clampedMojos, 8),
+      mempoolEmptyZeroFee: clampedMojos === 0n,
+      source: data.source || 'chia_rpc'
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      opType,
+      clvmCost,
+      recommendedMojos: '0',
+      recommendedXch: '0',
+      fallbackXch: '0.00005',
+      error: err.message,
+      source: 'static_fallback'
+    };
+  }
 }
 
 /**
