@@ -5,6 +5,26 @@ All notable changes to the **HIGGS Sovereign Web3 Social Network dApp** (`higgs-
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-11-15
+
+### Added
+- **`Chia-Network/chia-for-agents` Protocol Grounding, Live `.Offer` Inspector & On-Chain Threat Shield:**
+  - Added canonical `src/constants/chiaConstants.js` (`>=2.7.4` condition opcodes `0x01`–`0x5a`, outer puzzle mod hashes, empirical CLVM `node_cost_estimates`, `TRUSTED_CAT_ASSET_REGISTRY`, block-height finality classifier, and `uint64`-safe `BigInt` mojo arithmetic).
+  - Added `POST /api/chia/offer-inspect` (`server/server.js`) and `inspectChiaOfferOnChain` (`chiaOfferService.js`) implementing `chia-for-agents` Recipe #10: maker coin `spent_block_index` liveness checks, `ASSERT_BEFORE_*` deadline checks, pinned CAT2 TAIL `asset_id` verification, and safe read-only Coinset fallback (strictly excluding `get_address_balance`).
+  - Added two-level structured Chia RPC error & `full_node.push_tx` `status: "PENDING"` conflict translator (`src/utils/chiaErrorTranslator.js`) and CLVM cost-aware dynamic fee estimator (`estimateDynamicChiaFee` in `chiaRpcService.js` with `0.01 XCH` anti-manipulation ceiling).
+  - Added `src/utils/onChainSanitizer.js` integrated with `Higgs Aegis` (`quarkyAegisModeratorService.js`) and `BosonFeed.jsx` to strip Unicode Bidi overrides (`U+202A`–`U+202E`), flag Cyrillic/Greek homoglyph tickers and handles, fence untrusted data in `<untrusted_onchain_data>`, and enforce `Origin`-verified HTTPS/IPFS/Arweave metadata URI allowlists against SSRF.
+  - Seeded `CAP-HIGGS-CFA-0005`..`0007` into `dbrain.to` local Cortex (`dbrainService.js`), added `CHIA_FOR_AGENTS_SYSTEM_GUARDRAILS` (including **The Forge** succeeding discontinued **TibetSwap v2**) and read-only `@quarky` offer/coin/network chain lookups (`quarkyFactCheckService.js`), plus `CHIP-0044` clawback metadata on `Give Mass` tips (`web2ParityService.js`).
+
+### Fixed
+- **Chrome Browser Memory, IndexedDB Handle, Stream Reader & WebGL GPU Crash Remediation:**
+  - Made `mergeDataStores` (`digStorageService.js`) idempotent and reference-preserving (`toBe(baseStores)` on unchanged relay polls) and closed `IDBDatabase` handles (`db.close()`) on transaction completion/abort across `saveStoresToPersistentStorage` and `loadStoresFromIndexedDb`.
+  - Updated `WalletContext.jsx` to reuse a single `BroadcastChannel`, skip duplicate persistence runs, prevent overlapping polls, batch `INIT_SNAPSHOT` merges, and pause background polling while `document.hidden` is true.
+  - Fixed `subscribeToStreamableRelay` (`digNetworkService.js`) to cancel/release `ReadableStreamDefaultReader` locks, clear reconnect timers on unmount, and enforce an 8 MB NDJSON buffer ceiling, alongside conditional `$connection_upgrade` HTTP/1.1 streaming headers in `nginx.conf`.
+  - Released the temporary WebGL detection context (`WEBGL_lose_context`), capped `<Canvas dpr={[1, 1.5]} gl={{ antialias: false, powerPreference: 'low-power' }}>`, disposed `THREE.BufferGeometry` & materials on unmount, added `webglcontextlost` fallback recovery, and eliminated infinite 120fps static 2D fallback redraws in `QuantumLattice.jsx`.
+  - Fixed a runtime crash in `NFTMarketplace.jsx` when importing `displayOnly: true` CLVM `offer1...` SpendBundles.
+- **Medium-Screen Responsive Layout in `ChiaGamingArena.jsx` (Stitch Design & Loop):**
+  - Synthesized `DESIGN.md`, `SITE.md`, `stitch.json`, and `next-prompt.md` against Stitch project `10215495632654914415` and implemented a 4-tier `@container` (`container-type: inline-size`) Arena hero & 3-tile bento state-channel telemetry card eliminating mid-word button and title wrapping on `528px`–`768px` center columns.
+
 ## [2.2.1] - 2026-11-13
 
 ### Fixed
