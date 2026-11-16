@@ -21,6 +21,7 @@ import {
 import { useWallet } from '../../context/WalletContext';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 import { formatMerkleRoot } from '../../utils/urlUtils';
+import { CHIA_PROTOCOL_CONSTANTS } from '../../constants/chiaConstants';
 import ShareLinkButton from '../Common/ShareLinkButton';
 import {
   getActivePokerHand,
@@ -438,68 +439,102 @@ export default function ChiaGamingArena({ initialTargetOpponent = '', initialGam
 
   return (
     <div className="space-y-6">
-      {/* Arena Header & Live Chia State Channel Bar */}
-      <div className="holographic-panel rounded-2xl p-6 border border-cyan-500/30 space-y-5">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Swords className="w-6 h-6 text-cyan-400" />
-              <h1 className="text-2xl font-extrabold text-white tracking-tight">
+      {/* Arena Header & Live Chia State Channel Bar (Stitch Medium-Screen Container-Responsive Layout) */}
+      <div className="@container holographic-panel rounded-2xl p-4 sm:p-6 border border-cyan-500/30 space-y-4 relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-400 to-violet-500 opacity-80"
+        />
+
+        {/* 1. Dedicated Top Eyebrow & Protocol Badge Strip — never squeezes H1 on medium screens */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3.5 border-b border-cyan-500/15 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 whitespace-nowrap">
+              <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>2-of-2 State Channels</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono rounded-full bg-violet-950/80 border border-violet-500/40 text-violet-200 whitespace-nowrap">
+              <Zap className="w-3 h-3 text-violet-400 shrink-0" aria-hidden="true" />
+              <span>Potato Protocol • 0-Gas Turns</span>
+            </span>
+            <span
+              title="Chia-for-Agents Finality Rule: Only ~36% of Chia blocks are transaction blocks (~52s interval; non-tx blocks lack timestamps). Referee dispute windows anchor strictly on confirmed_block_index (<6 blocks reorg-reversible)."
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-mono rounded-full bg-cyan-950/80 border border-cyan-500/40 text-cyan-200 whitespace-nowrap"
+            >
+              <Shield className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
+              <span>
+                {CHIA_PROTOCOL_CONSTANTS.slot_blocks_target}-Block Referee • ~{CHIA_PROTOCOL_CONSTANTS.mean_tx_block_interval_seconds}s/tx-blk
+              </span>
+            </span>
+          </div>
+
+          <a
+            href="https://github.com/Chia-Network/chia-gaming"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 underline whitespace-nowrap ml-auto"
+          >
+            <span>Chia-Network/chia-gaming</span>
+            <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
+
+        {/* 2. Balanced Arena Title & Pretty-Wrapped Subtitle */}
+        <div className="flex items-start gap-3.5">
+          <div
+            aria-hidden="true"
+            className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500/20 to-violet-600/30 border border-cyan-400/40 flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(0,255,255,0.2)]"
+          >
+            <Swords className="w-5 h-5 text-cyan-300" />
+          </div>
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight [text-wrap:balance]">
                 Chia P2P Gaming Arena
               </h1>
-              <span className="px-2.5 py-0.5 text-[10px] font-mono rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300">
-                2-of-2 State Channels
+              <span className="px-2 py-0.5 rounded bg-cyan-950/90 border border-cyan-500/30 text-cyan-300 font-mono text-[10px] font-bold uppercase whitespace-nowrap">
+                Testnet11
               </span>
-              <span className="px-2.5 py-0.5 text-[10px] font-mono rounded-full bg-violet-950/80 border border-violet-500/40 text-violet-300">
-                Potato Protocol • 0-Gas Turns
-              </span>
-              <a
-                href="https://github.com/Chia-Network/chia-gaming"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-300 hover:text-cyan-200 underline"
-              >
-                <span>Chia-Network/chia-gaming</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
             </div>
-            <p className="text-sm text-slate-300">
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl [text-wrap:pretty]">
               Trustless peer-to-peer gaming powered by Chia payment/state channels, simultaneous commit-reveal entropy, and on-chain Chialisp Referee dispute enforcement — zero house edge or custodial server.
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <ShareLinkButton
-              tab="arena"
-              slug={activeMode}
-              label="Share Arena"
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold hover:bg-violet-950/60"
-            />
-            <button
-              type="button"
-              onClick={() => setIsChannelModalOpen(true)}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-900 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold flex items-center gap-1.5 hover:bg-cyan-950/60 cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5 text-cyan-400" />
-              New State Channel
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 text-white font-bold text-xs flex items-center gap-1.5 hover:opacity-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Issue Arena Challenge
-            </button>
-          </div>
         </div>
 
-        {/* Live Payment / State Channel Telemetry Strip */}
-        <div className="rounded-xl bg-black/50 border border-cyan-500/20 p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
-            <div className="flex flex-wrap items-center gap-3">
+        {/* 3. Container-Responsive 3-Column Action Toolbar — zero mid-label text wrapping */}
+        <div className="pt-2 border-t border-cyan-500/15 grid grid-cols-1 @[520px]:grid-cols-3 gap-2.5 w-full">
+          <ShareLinkButton
+            tab="arena"
+            slug={activeMode}
+            label="Share Arena"
+            className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-violet-500/40 text-violet-200 font-mono text-xs font-bold hover:bg-violet-950/60 whitespace-nowrap"
+          />
+          <button
+            type="button"
+            onClick={() => setIsChannelModalOpen(true)}
+            className="w-full justify-center px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold flex items-center gap-1.5 hover:bg-cyan-950/60 cursor-pointer whitespace-nowrap"
+          >
+            <Zap className="w-3.5 h-3.5 text-cyan-400 shrink-0" aria-hidden="true" />
+            <span>New State Channel</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCreateModalOpen(true)}
+            className="w-full justify-center px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-violet-600 text-white font-bold text-xs flex items-center gap-1.5 hover:opacity-95 cursor-pointer whitespace-nowrap shadow-[0_0_15px_rgba(0,255,255,0.2)]"
+          >
+            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>Issue Arena Challenge</span>
+          </button>
+        </div>
+
+        {/* 4. Structured 2-of-2 State-Channel Telemetry Sub-Card */}
+        <div className="rounded-xl bg-black/55 border border-cyan-500/20 p-3.5 sm:p-4 space-y-3">
+          {/* Status Pill + Potato Holder + Settle/Unroll Controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pb-2.5 border-b border-white/5 text-xs font-mono">
+            <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`px-2 py-0.5 rounded font-bold ${
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold whitespace-nowrap ${
                   channel.status === 'ACTIVE_OFFCHAIN'
                     ? 'bg-emerald-950/80 border border-emerald-500/40 text-emerald-300'
                     : channel.status === 'CLOSED_COOPERATIVE'
@@ -507,35 +542,28 @@ export default function ChiaGamingArena({ initialTargetOpponent = '', initialGam
                       : 'bg-amber-950/80 border border-amber-500/40 text-amber-300'
                 }`}
               >
-                {channel.status}
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current" />
+                <span>{channel.status}</span>
               </span>
-              <span className="text-slate-300" title={channel.channelCoinId}>
-                Channel Coin: <strong className="text-cyan-300">{formatMerkleRoot(channel.channelCoinId)}</strong>
-              </span>
-              <span className="text-slate-300" title={channel.refereePuzzleHash}>
-                Referee: <strong className="text-violet-300">{formatMerkleRoot(channel.refereePuzzleHash)}</strong>
-              </span>
-              <span className="text-slate-300">
-                State Seq: <strong className="text-white">#{channel.stateSeq}</strong> ({channel.offChainZeroGasMoves} off-chain / {channel.onChainTxCount} on-chain tx)
-              </span>
-              <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-500/30 text-amber-200">
-                🥔 Potato: {channel.potatoHolder === 'PLAYER' ? playerHandle : channel.opponentHandle}
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-950/60 border border-amber-500/30 text-amber-200 text-[10px] whitespace-nowrap">
+                <span aria-hidden="true">🥔</span>
+                <span>Potato: {channel.potatoHolder === 'PLAYER' ? playerHandle : channel.opponentHandle}</span>
               </span>
             </div>
 
             {channel.status === 'ACTIVE_OFFCHAIN' && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={handleCooperativeClose}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/70 text-[11px] font-bold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-900/70 text-[11px] font-bold cursor-pointer whitespace-nowrap"
                 >
                   2-of-2 Settle Close
                 </button>
                 <button
                   type="button"
                   onClick={handleRefereeUnroll}
-                  className="px-2.5 py-1 rounded-lg bg-amber-950/80 border border-amber-500/40 text-amber-300 hover:bg-amber-900/70 text-[11px] font-bold cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-amber-950/80 border border-amber-500/40 text-amber-300 hover:bg-amber-900/70 text-[11px] font-bold cursor-pointer whitespace-nowrap"
                 >
                   Referee Unroll
                 </button>
@@ -543,18 +571,60 @@ export default function ChiaGamingArena({ initialTargetOpponent = '', initialGam
             )}
           </div>
 
-          {/* Live Channel Balance Bar */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="text-cyan-300 font-bold">
+          {/* 3-Column Bento Telemetry Tiles (`@container` responsive) */}
+          <div className="grid grid-cols-1 @[520px]:grid-cols-3 gap-2.5 font-mono">
+            <div className="rounded-lg bg-slate-950/70 border border-white/5 p-2.5 space-y-0.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span>Channel Coin</span>
+                <Coins className="w-3 h-3 text-cyan-400 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="text-xs font-bold text-cyan-300 truncate" title={channel.channelCoinId}>
+                {formatMerkleRoot(channel.channelCoinId)}
+              </div>
+              <div className="text-[10px] text-slate-500 whitespace-nowrap">2-of-2 Multisig Locked</div>
+            </div>
+
+            <div className="rounded-lg bg-slate-950/70 border border-white/5 p-2.5 space-y-0.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span>Referee Hash</span>
+                <Shield className="w-3 h-3 text-violet-400 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="text-xs font-bold text-violet-300 truncate" title={channel.refereePuzzleHash}>
+                {formatMerkleRoot(channel.refereePuzzleHash)}
+              </div>
+              <div className="text-[10px] text-slate-500 whitespace-nowrap">
+                Dispute Window: {CHIA_PROTOCOL_CONSTANTS.slot_blocks_target} blks
+              </div>
+            </div>
+
+            <div className="rounded-lg bg-slate-950/70 border border-white/5 p-2.5 space-y-0.5 min-w-0">
+              <div className="text-[10px] uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                <span>State Sequence</span>
+                <Layers className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+              </div>
+              <div className="text-xs font-bold text-white whitespace-nowrap">
+                State Seq #{channel.stateSeq}
+              </div>
+              <div className="text-[10px] text-emerald-400 whitespace-nowrap">
+                {channel.offChainZeroGasMoves} off-chain / {channel.onChainTxCount} on-chain tx
+              </div>
+            </div>
+          </div>
+
+          {/* Live Dual-Player XCH Balance Bar */}
+          <div className="space-y-1.5 pt-1 border-t border-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
+              <span className="text-cyan-300 font-bold whitespace-nowrap">
                 {playerHandle}: {channel.playerBalanceXch} XCH
               </span>
-              <span className="text-slate-400">Locked Channel Total: {channel.lockedTotalXch} XCH</span>
-              <span className="text-violet-300 font-bold">
+              <span className="px-2 py-0.5 rounded bg-black/60 border border-slate-700/60 text-slate-300 text-[10px] whitespace-nowrap">
+                Locked Total: <strong className="text-white">{channel.lockedTotalXch} XCH</strong>
+              </span>
+              <span className="text-violet-300 font-bold whitespace-nowrap">
                 {channel.opponentHandle}: {channel.opponentBalanceXch} XCH
               </span>
             </div>
-            <div className="h-2 rounded-full bg-violet-950/80 overflow-hidden flex border border-white/10">
+            <div className="h-2 rounded-full bg-violet-950/90 overflow-hidden flex border border-white/10">
               <div
                 style={{ width: `${playerSharePct}%` }}
                 className="bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
