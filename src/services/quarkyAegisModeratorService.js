@@ -9,6 +9,12 @@ import {
   screenContentWithDbrainAntibodies,
   synthesizeDbrainAntibodyFromOverride
 } from './dbrainService';
+import {
+  stripBidiAndControlChars,
+  detectHomoglyphTickerOrHandleSpoof,
+  detectOnChainPromptInjection,
+  validateAllowedMetadataUri
+} from '../utils/onChainSanitizer';
 
 const STORAGE_KEY = 'higgs_aegis_moderator_logs';
 
@@ -124,9 +130,26 @@ const PATTERNS = {
  * @returns {Object} evaluation
  */
 export function evaluateContentSafety({ text = '', image = null, author = 'Anonymous', contentId = null }) {
-  const contentText = String(text || '');
-  const imageStr = String(image || '');
+  const rawContentText = String(text || '');
+  const rawImageStr = String(image || '');
+  const bidiTextCheck = stripBidiAndControlChars(rawContentText);
+  const contentText = bidiTextCheck.sanitized;
+  const imageStr = stripBidiAndControlChars(rawImageStr).sanitized;
   const combinedStr = `${contentText} ${imageStr}`;
+
+  // On-Chain Threat Model Screening (`Chia-Network/chia-for-agents` SECURITY.md)
+  const homoglyphCheck = detectHomoglyphTickerOrHandleSpoof(`${contentText} ${author || ''}`);
+  const promptInjectionCheck = detectOnChainPromptInjection(combinedStr);
+  const metadataUriCheck =
+    imageStr && !imageStr.startsWith('data:image/') && !imageStr.startsWith('/')
+      ? validateAllowedMetadataUri(imageStr)
+      : null;
+
+  const onChainThreatFlags = [];
+  if (bidiTextCheck.hadBidiSpoof) onChainThreatFlags.push('bidi_spoofing');
+  if (homoglyphCheck.isSpoofed) onChainThreatFlags.push('homoglyph_spoofing');
+  if (promptInjectionCheck.detected) onChainThreatFlags.push('onchain_prompt_injection');
+  if (metadataUriCheck && !metadataUriCheck.allowed) onChainThreatFlags.push('ssrf_or_untrusted_uri');
 
   let contentRating = 'general';
   let safetyCategory = 'general';
@@ -186,6 +209,7 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     submittingUser: author,
     prompt: contentText,
     fullText: contentText,
+    sanitizedText: contentText,
     image: imageStr || null,
     textSnippet: contentText.length > 90 ? contentText.substring(0, 90) + '...' : contentText,
     contentRating,
@@ -193,9 +217,12 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     requiresAgeVerification,
     supportCard,
     dbrainAntibodyMatched,
+    onChainThreatFlags,
+    homoglyphTokens: homoglyphCheck.suspiciousTokens,
+    metadataUriAllowed: metadataUriCheck ? metadataUriCheck.allowed : true,
     wordCount,
     charCount,
-    scanModel: 'Quarky Aegis Neural Safety v2.4',
+    scanModel: 'Quarky Aegis Neural Safety v2.5 (Chia-for-Agents Shield)',
     autoTaggedBy: 'did:chia:quarky_aegis_moderator',
     timestamp: new Date().toISOString()
   };

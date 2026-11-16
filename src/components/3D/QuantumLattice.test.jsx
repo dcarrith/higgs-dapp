@@ -88,4 +88,24 @@ describe('QuantumLattice Component', () => {
     expect(removeEventListenerSpy).toHaveBeenCalledWith('resize', expect.any(Function));
     expect(window.cancelAnimationFrame).toHaveBeenCalledWith(123);
   });
+
+  it('releases the temporary WebGL probe context via WEBGL_lose_context to avoid leaking Chrome GPU contexts', () => {
+    const loseContextSpy = vi.fn();
+    HTMLCanvasElement.prototype.getContext.mockImplementation((type) => {
+      if (type === 'webgl') {
+        return {
+          getExtension: (ext) => (ext === 'WEBGL_lose_context' ? { loseContext: loseContextSpy } : null)
+        };
+      }
+      return mockContext;
+    });
+
+    // Note: Canvas is mocked by @react-three/fiber in jsdom or may fail gracefully; probe runs in useEffect
+    try {
+      render(<QuantumLattice />);
+    } catch {
+      // Ignore R3F WebGLRenderer init inside jsdom
+    }
+    expect(loseContextSpy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -84,8 +84,23 @@ export function MatrixLattice() {
     return { lineGeometry: lGeom, pointsGeometry: pGeom };
   }, []);
 
+  // Explicitly release Three.js GPU vertex buffers and materials on unmount
+  const lineMaterialRef = useRef(null);
+  const pointsMaterialRef = useRef(null);
+  useEffect(() => {
+    const lineMat = lineMaterialRef.current;
+    const pointsMat = pointsMaterialRef.current;
+    return () => {
+      lineGeometry.dispose();
+      pointsGeometry.dispose();
+      lineMat?.dispose?.();
+      pointsMat?.dispose?.();
+    };
+  }, [lineGeometry, pointsGeometry]);
+
   useFrame((state) => {
     if (!groupRef.current) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
 
     const scroll = scrollRef.current;
     // Smooth lerp scroll movements
@@ -113,22 +128,24 @@ export function MatrixLattice() {
     <group ref={groupRef}>
       {/* Subtle wireframe matrix lattice lines */}
       <lineSegments geometry={lineGeometry}>
-        <lineBasicMaterial 
-          color="#8A2BE2" 
-          transparent 
-          opacity={0.22} 
-          blending={THREE.AdditiveBlending} 
+        <lineBasicMaterial
+          ref={lineMaterialRef}
+          color="#8A2BE2"
+          transparent
+          opacity={0.22}
+          blending={THREE.AdditiveBlending}
         />
       </lineSegments>
 
       {/* Glowing matrix node points */}
       <points geometry={pointsGeometry}>
-        <pointsMaterial 
-          color="#00FFFF" 
-          size={0.10} 
-          transparent 
-          opacity={0.35} 
-          blending={THREE.AdditiveBlending} 
+        <pointsMaterial
+          ref={pointsMaterialRef}
+          color="#00FFFF"
+          size={0.10}
+          transparent
+          opacity={0.35}
+          blending={THREE.AdditiveBlending}
         />
       </points>
     </group>
@@ -172,15 +189,22 @@ function FallbackCanvas() {
         ctx.fillStyle = bgGradient;
       }
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      animationFrameId = requestAnimationFrame(render);
     };
 
+    const onResize = () => {
+      resize();
+      render();
+    };
+    window.removeEventListener('resize', resize);
+    window.addEventListener('resize', onResize);
+
+    // Paint initial gradient + schedule single animation frame (avoiding infinite 120fps redraw of static pixels)
     render();
+    animationFrameId = requestAnimationFrame(render);
 
     return () => {
       window.removeEventListener('scroll', handleScroll);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', onResize);
       cancelAnimationFrame(animationFrameId);
     };
   }, []);
@@ -197,6 +221,9 @@ export default function QuantumLattice() {
       const gl = testCanvas.getContext('webgl') || testCanvas.getContext('experimental-webgl');
       if (!gl) {
         setHasWebGL(false);
+      } else {
+        // Immediately release the probe WebGL context so Chrome never holds two contexts per tab!
+        gl.getExtension?.('WEBGL_lose_context')?.loseContext?.();
       }
     } catch (e) {
       setHasWebGL(false);
@@ -208,11 +235,25 @@ export default function QuantumLattice() {
       {/* Deep space background base */}
       <div className="absolute inset-0 bg-[#050520]" />
       
-      {/* 3D WebGL Canvas when WebGL is available, fallback canvas when unavailable */}
+      {/* 3D WebGL Canvas capped at 1.5x DPR without 4x MSAA framebuffer bloat + graceful context-loss recovery */}
       {hasWebGL ? (
         <Canvas 
+          dpr={[1, 1.5]}
           camera={{ position: [0, 0, 16], fov: 55 }} 
-          gl={{ antialias: true, powerPreference: 'high-performance' }}
+          gl={{ antialias: false, powerPreference: 'low-power' }}
+          onCreated={({ gl }) => {
+            const el = gl?.domElement;
+            if (el && typeof el.addEventListener === 'function') {
+              el.addEventListener(
+                'webglcontextlost',
+                (evt) => {
+                  evt.preventDefault();
+                  setHasWebGL(false);
+                },
+                { once: true }
+              );
+            }
+          }}
           className="w-full h-full"
         >
           <ambientLight intensity={0.5} />

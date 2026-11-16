@@ -4,7 +4,7 @@
 # ==============================================================================
 FROM node:20-alpine AS builder
 
-ARG HIGGS_VERSION="2.2.1"
+ARG HIGGS_VERSION="2.3.0"
 
 WORKDIR /app
 
@@ -23,7 +23,7 @@ RUN npm run build \
 # ==============================================================================
 FROM node:20-alpine AS runtime
 
-ARG HIGGS_VERSION="2.2.1"
+ARG HIGGS_VERSION="2.3.0"
 ARG HIGGS_GIT_SHA="dev"
 ARG HIGGS_BUILD_DATE="unknown"
 

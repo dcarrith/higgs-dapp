@@ -14,6 +14,11 @@
  */
 
 import { decodeBech32m, isValidBech32m } from './bech32m.js';
+import { verifyCatAssetId } from '../constants/chiaConstants.js';
+import {
+  stripBidiAndControlChars,
+  detectHomoglyphTickerOrHandleSpoof
+} from '../utils/onChainSanitizer.js';
 
 /**
  * Deterministic slug for a store label — used to build the local relay identity.
@@ -136,5 +141,127 @@ export function parseChiaOffer(offerString) {
     };
   } catch (err) {
     throw new Error(`Failed to parse offer payload: ${err.message}`);
+  }
+}
+
+/**
+ * Inspects a real `offer1...` payload on-chain via `/api/chia/offer-inspect`
+ * (`Chia-Network/chia-for-agents` Recipe #10 + `SECURITY.md` taker protections):
+ *   - Checks maker coin liveness (`spent_block_index > 0` => `STALE_OR_TAKEN`)
+ *   - Checks `ASSERT_BEFORE_HEIGHT_ABSOLUTE` / `ASSERT_BEFORE_SECONDS_ABSOLUTE` expiry
+ *   - Verifies CAT2 `asset_id` (TAIL hash) against `TRUSTED_CAT_ASSET_REGISTRY`
+ *   - Screens maker/ticker strings for Unicode Bidi & homoglyph spoofing
+ */
+export async function inspectChiaOfferOnChain(
+  offerString,
+  { coinIds = [], claimedAssets = [], network = 'testnet11', allowCoinsetFallback = true } = {}
+) {
+  const parsedLocal = parseChiaOffer(offerString);
+
+  // Screen any human-readable ticker/maker strings for Bidi & homoglyph spoofing
+  const textSample = JSON.stringify({
+    maker: parsedLocal.maker || '',
+    offered: parsedLocal.offered || '',
+    requested: parsedLocal.requested || '',
+    claimedAssets
+  });
+  const bidiCheck = stripBidiAndControlChars(textSample);
+  const homoglyphCheck = detectHomoglyphTickerOrHandleSpoof(bidiCheck.sanitized);
+
+  // Local CAT2 TAIL verification for any provided asset descriptors
+  const localCatChecks = Array.isArray(claimedAssets)
+    ? claimedAssets
+        .filter((a) => a && (a.assetId || a.ticker))
+        .map((a) => verifyCatAssetId({ assetId: a.assetId, claimedTicker: a.ticker }))
+    : [];
+
+  const endpoint =
+    typeof window !== 'undefined' && window.location?.origin
+      ? `${window.location.origin}/api/chia/offer-inspect`
+      : '/api/chia/offer-inspect';
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        offer: parsedLocal.raw,
+        coinIds,
+        claimedAssets,
+        network: parsedLocal.network || network || 'testnet11',
+        allowCoinsetFallback
+      }),
+      signal: AbortSignal.timeout(10000)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) {
+      return {
+        ok: false,
+        status: 'UNVERIFIED_ONCHAIN',
+        parsedLocal,
+        bech32mValid: isValidBech32m(parsedLocal.raw, 'offer'),
+        catAssetChecks: localCatChecks,
+        hasCounterfeitCat: localCatChecks.some((c) => c.impersonationWarning),
+        bidiSpoofDetected: bidiCheck.hadBidiSpoof,
+        homoglyphSpoofDetected: homoglyphCheck.isSpoofed,
+        homoglyphTokens: homoglyphCheck.suspiciousTokens,
+        error: data.error || `Offer inspection endpoint returned HTTP ${res.status}`,
+        securityNotes: [
+          'Maker-Only Preview: Verify exact coin inflows/outflows in your Chia wallet prompt before signing.',
+          'TOCTOU Notice: Concurrent takers can still spend offered coins before confirmation.'
+        ],
+        source: 'local_fallback'
+      };
+    }
+
+    const mergedCatChecks =
+      Array.isArray(data.catAssetChecks) && data.catAssetChecks.length > 0
+        ? data.catAssetChecks
+        : localCatChecks;
+
+    return {
+      ok: true,
+      status: data.status || 'UNVERIFIED_ONCHAIN',
+      parsedLocal,
+      bech32mValid: Boolean(data.bech32mValid ?? isValidBech32m(parsedLocal.raw, 'offer')),
+      walletValid: data.walletValid ?? null,
+      network: data.network || parsedLocal.network || network,
+      peakHeight: data.peakHeight ?? null,
+      expiredByHeight: Boolean(data.expiredByHeight),
+      expiredByTime: Boolean(data.expiredByTime),
+      validTimes: data.validTimes || null,
+      summary: data.summary || null,
+      coinChecks: Array.isArray(data.coinChecks) ? data.coinChecks : [],
+      alreadySpentCoins: Array.isArray(data.alreadySpentCoins) ? data.alreadySpentCoins : [],
+      catAssetChecks: mergedCatChecks,
+      hasCounterfeitCat: Boolean(
+        data.hasCounterfeitCat || mergedCatChecks.some((c) => c.impersonationWarning)
+      ),
+      bidiSpoofDetected: bidiCheck.hadBidiSpoof,
+      homoglyphSpoofDetected: homoglyphCheck.isSpoofed,
+      homoglyphTokens: homoglyphCheck.suspiciousTokens,
+      estimatedTakeOfferClvmCost: data.estimatedTakeOfferClvmCost || 721_393_265,
+      securityNotes: Array.isArray(data.securityNotes) ? data.securityNotes : [],
+      source: data.source || 'chia_rpc'
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'UNVERIFIED_ONCHAIN',
+      parsedLocal,
+      bech32mValid: isValidBech32m(parsedLocal.raw, 'offer'),
+      catAssetChecks: localCatChecks,
+      hasCounterfeitCat: localCatChecks.some((c) => c.impersonationWarning),
+      bidiSpoofDetected: bidiCheck.hadBidiSpoof,
+      homoglyphSpoofDetected: homoglyphCheck.isSpoofed,
+      homoglyphTokens: homoglyphCheck.suspiciousTokens,
+      error: err.message || 'Could not reach gateway offer inspector',
+      securityNotes: [
+        'Maker-Only Preview: Verify exact coin inflows/outflows in your Chia wallet prompt before signing.',
+        'TOCTOU Notice: Concurrent takers can still spend offered coins before confirmation.'
+      ],
+      source: 'local_fallback'
+    };
   }
 }

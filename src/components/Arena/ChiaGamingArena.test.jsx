@@ -68,4 +68,20 @@ describe('ChiaGamingArena & Renamed Arena Navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: /2-of-2 Settle Close/i }));
     expect(screen.getByText('CLOSED_COOPERATIVE')).toBeInTheDocument();
   });
+
+  it('renders Stitch-evaluated container-responsive Arena header, non-wrapping action toolbar, and 3-tile bento telemetry', () => {
+    const { container } = render(
+      <WalletProvider>
+        <ChiaGamingArena />
+      </WalletProvider>
+    );
+
+    const containerRoot = container.querySelector('.\\@container');
+    expect(containerRoot).not.toBeNull();
+    expect(screen.getByText('Channel Coin')).toBeInTheDocument();
+    expect(screen.getByText('Referee Hash')).toBeInTheDocument();
+    expect(screen.getByText('State Sequence')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /New State Channel/i })).toHaveClass('whitespace-nowrap');
+    expect(screen.getByRole('button', { name: /Issue Arena Challenge/i })).toHaveClass('whitespace-nowrap');
+  });
 });

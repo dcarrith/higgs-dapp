@@ -7,6 +7,8 @@
  *  - 'soulbound_1p1v' -> dao_member_lockup + dao_registry (Depth-32 IMT + not.bot did:julia nullifier)
  */
 
+import { isOddSingletonMojoAmount } from '../constants/chiaConstants';
+
 export const RUE_DAO_STORAGE_KEY = 'higgs_rue_group_daos_v1';
 
 export const CHIA_DAO_V1_SPEC = {
@@ -101,10 +103,23 @@ export function sha256HexSync(input = '') {
  */
 export function validateDaoParams(params = {}) {
   const errors = [];
-  const bond = Number(params.proposal_bond);
-  if (!Number.isInteger(bond) || bond <= 0) {
+  const rawBond = params.proposal_bond;
+  let parsedBondBigInt = null;
+  try {
+    if (typeof rawBond === 'bigint') {
+      parsedBondBigInt = rawBond;
+    } else if (typeof rawBond === 'string' && /^\d+$/.test(rawBond.trim())) {
+      parsedBondBigInt = BigInt(rawBond.trim());
+    } else if (typeof rawBond === 'number' && Number.isSafeInteger(rawBond)) {
+      parsedBondBigInt = BigInt(rawBond);
+    }
+  } catch {
+    parsedBondBigInt = null;
+  }
+
+  if (parsedBondBigInt === null || parsedBondBigInt <= 0n) {
     errors.push('proposal_bond must be a positive integer mojo amount.');
-  } else if ((bond & 1) === 0) {
+  } else if (!isOddSingletonMojoAmount(parsedBondBigInt)) {
     errors.push('proposal_bond must be an ODD integer mojo amount ((bond & 1) === 1) per Chia singleton v1.1 rules.');
   }
 

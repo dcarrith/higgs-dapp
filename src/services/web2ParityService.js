@@ -13,6 +13,10 @@
  */
 
 import { recordDbrainPlasticity } from './dbrainService';
+import {
+  parseXchToMojosBigInt,
+  classifyBlockFinality
+} from '../constants/chiaConstants';
 import { sha256HexSync } from './rueDaoService';
 
 export const STORAGE_KEYS = {
@@ -84,12 +88,21 @@ export function getUserMassedIds(userHandle = '@citizen') {
   return Object.keys(ledger).filter(id => ledger[id]?.users?.includes(userHandle));
 }
 
+export function getMassClawbackInfo(itemId) {
+  const ledger = getMassLedger();
+  return ledger[itemId]?.clawback || null;
+}
+
 export async function toggleGiveMass({
   itemId,
   itemType = 'boson', // 'boson' | 'fermion'
   userHandle = '@citizen',
   baseMass = 0,
-  textForCitationScan = ''
+  textForCitationScan = '',
+  tipXch = '0.001',
+  clawbackSeconds = 900,
+  confirmedBlockIndex = 0,
+  peakHeight = 0
 } = {}) {
   if (!itemId) throw new Error('itemId is required to Give Mass.');
   const ledger = getMassLedger();
@@ -99,9 +112,24 @@ export async function toggleGiveMass({
     ? prev.users.filter(u => u !== userHandle)
     : [...prev.users, userHandle];
 
+  const tipMojos = parseXchToMojosBigInt(tipXch).toString(10);
+  const finality = classifyBlockFinality({ confirmedBlockIndex, peakHeight });
+  const clawbackWindowSec = Math.max(0, Number(clawbackSeconds) || 0);
+  const clawback = !alreadyMassed && clawbackWindowSec > 0
+    ? {
+        standard: 'CHIP-0044',
+        clawbackSeconds: clawbackWindowSec,
+        tipMojos,
+        expiresAt: new Date(Date.now() + clawbackWindowSec * 1000).toISOString(),
+        finalityTier: finality.tier,
+        finalityBadge: finality.badgeLabel
+      }
+    : null;
+
   ledger[itemId] = {
     itemType,
     users: nextUsers,
+    clawback,
     updatedAt: new Date().toISOString()
   };
   writeJson(STORAGE_KEYS.MASS_LEDGER, ledger);
@@ -124,6 +152,8 @@ export async function toggleGiveMass({
     itemId,
     massed: !alreadyMassed,
     totalMass: Math.max(0, (Number(baseMass) || 0) + nextUsers.length),
+    clawback,
+    finality,
     plasticityReceipt
   };
 }

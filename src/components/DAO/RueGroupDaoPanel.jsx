@@ -3,6 +3,7 @@ import { ShieldCheck, Users, Coins, Layers, FileCode, Plus, CheckCircle2, AlertT
 import { useWallet } from '../../context/WalletContext';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 import { formatMerkleRoot } from '../../utils/urlUtils';
+import { isOddSingletonMojoAmount } from '../../constants/chiaConstants';
 import {
   CHIA_DAO_V1_SPEC,
   CHIA_DAO_V1_PUZZLE_CATALOG,
@@ -202,6 +203,12 @@ export default function RueGroupDaoPanel({ group }) {
             </h3>
             <span className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 text-[10px]">
               {CHIA_DAO_V1_SPEC.chipId}
+            </span>
+            <span
+              title="Chia-for-Agents Governance Guardrail: Singleton v1.1 odd-mojo bond verified via BigInt; wait >=6 blocks (~2m) for ordinary actions and >=192 blocks (~1h) for high-value treasury execution."
+              className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px]"
+            >
+              {isOddSingletonMojoAmount(dao.daoParams.proposal_bond) ? 'Odd-Mojo Bond ✓' : 'Check Bond Parity'} • 192-Blk Treasury Finality
             </span>
           </div>
           <p className="text-[11px] text-slate-400 mt-1 font-sans">
