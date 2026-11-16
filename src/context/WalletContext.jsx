@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { createDataLayerStore } from '../services/chiaOfferService';
 import {
   getActiveNetwork,
@@ -1576,6 +1576,10 @@ export function WalletProvider({ children }) {
   useEffect(() => {
     const handleRemoteUpdate = (incomingStore) => {
       if (!incomingStore) return;
+      if (incomingStore.type === 'INIT_SNAPSHOT_BATCH' && Array.isArray(incomingStore.stores)) {
+        setDataStores(prev => mergeDataStores(prev, incomingStore.stores));
+        return;
+      }
       if (incomingStore.type === 'PARTICLE_RETRACTED' && incomingStore.id) {
         recordRetractedBosonId(incomingStore.id);
         setDataStores(prev => prev.map(ds => {
@@ -1584,6 +1588,7 @@ export function WalletProvider({ children }) {
               const arr = typeof ds.kvPairs.payload === 'string' ? JSON.parse(ds.kvPairs.payload) : ds.kvPairs.payload;
               if (Array.isArray(arr)) {
                 const filtered = arr.filter(b => b.id !== incomingStore.id);
+                if (filtered.length === arr.length) return ds;
                 return {
                   ...ds,
                   kvPairs: { ...ds.kvPairs, payload: JSON.stringify(filtered), records_count: String(filtered.length) }
@@ -1598,6 +1603,7 @@ export function WalletProvider({ children }) {
       if (!incomingStore.storeId) return;
       setDataStores(prev => mergeDataStores(prev, [incomingStore]));
     };
+    handleRemoteUpdate.acceptsBatch = true;
 
     const unsubscribeLocal = subscribeToDigRelay(handleRemoteUpdate);
     const unsubscribeStream = subscribeToStreamableRelay(handleRemoteUpdate);
@@ -1632,28 +1638,44 @@ export function WalletProvider({ children }) {
       }
     };
 
-    if (typeof window !== 'undefined') {
-      window.addEventListener('storage', handleStorageChange);
-    }
-
-    // Periodic remote P2P relay polling every 3 seconds for cross-device/cross-browser syncing fallback
+    // Non-overlapping, visibility-aware P2P relay fallback polling
+    let isPolling = false;
     const pollRemoteRelay = async () => {
+      if (isPolling) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      isPolling = true;
       try {
         const remoteStores = await fetchRemoteDataStores();
         if (Array.isArray(remoteStores) && remoteStores.length > 0) {
           setDataStores(prev => mergeDataStores(prev, remoteStores));
         }
-      } catch (e) {}
+      } catch (e) {
+        // Ignore transient network errors
+      } finally {
+        isPolling = false;
+      }
     };
 
-    pollRemoteRelay();
-    const intervalId = setInterval(pollRemoteRelay, 3000);
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void pollRemoteRelay();
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', handleStorageChange);
+      document.addEventListener?.('visibilitychange', handleVisibilityChange);
+    }
+
+    void pollRemoteRelay();
+    const intervalId = setInterval(pollRemoteRelay, 5000);
 
     return () => {
       unsubscribeLocal();
       unsubscribeStream();
       if (typeof window !== 'undefined') {
         window.removeEventListener('storage', handleStorageChange);
+        document.removeEventListener?.('visibilitychange', handleVisibilityChange);
       }
       clearInterval(intervalId);
     };
@@ -1766,15 +1788,36 @@ export function WalletProvider({ children }) {
     }).catch(() => {});
   }, []);
 
-  // Save DIG DataStores to LocalStorage & IndexedDB whenever dataStores state updates & broadcast cross-tab sync
+  // Reuse a single BroadcastChannel instance across the provider lifecycle instead of
+  // allocating/closing a new channel on every state update, and track lastPersistedRef
+  // to avoid redundant double-writes to LocalStorage & IndexedDB.
+  const syncChannelRef = useRef(null);
+  const lastPersistedStoresRef = useRef(dataStores);
+
   useEffect(() => {
-    if (dataStores && dataStores.length > 0) {
+    if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
+      try {
+        syncChannelRef.current = new BroadcastChannel('higgs_dig_sync');
+      } catch (e) {
+        syncChannelRef.current = null;
+      }
+    }
+    return () => {
+      try {
+        syncChannelRef.current?.close?.();
+      } catch (e) {}
+      syncChannelRef.current = null;
+    };
+  }, []);
+
+  // Save DIG DataStores to LocalStorage & IndexedDB only when `dataStores` reference actually mutates
+  useEffect(() => {
+    if (dataStores && dataStores.length > 0 && dataStores !== lastPersistedStoresRef.current) {
+      lastPersistedStoresRef.current = dataStores;
       saveStoresToPersistentStorage(dataStores);
-      if (typeof window !== 'undefined' && typeof window.BroadcastChannel === 'function' && !navigator.userAgent?.includes('jsdom')) {
+      if (syncChannelRef.current) {
         try {
-          const bc = new BroadcastChannel('higgs_dig_sync');
-          bc.postMessage({ type: 'DIG_DATASTORES_UPDATED', stores: dataStores });
-          bc.close();
+          syncChannelRef.current.postMessage({ type: 'DIG_DATASTORES_UPDATED', stores: dataStores });
         } catch (e) {}
       }
     }

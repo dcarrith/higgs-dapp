@@ -125,6 +125,8 @@ export async function fetchRemoteDataStores() {
   return remoteStores;
 }
 
+const MAX_STREAM_BUFFER_CHARS = 8 * 1024 * 1024; // 8 MB safety ceiling against unbounded stream buffer growth
+
 /**
  * Subscribes to live Streamable HTTP chunks (NDJSON) from DIG DataLayer Gateway
  * Uses fetch() with ReadableStream for low-latency, real-time cross-browser replication.
@@ -136,9 +138,21 @@ export function subscribeToStreamableRelay(callback) {
 
   let isCancelled = false;
   let abortController = new AbortController();
+  let reconnectTimerId = null;
+
+  const scheduleReconnect = () => {
+    if (isCancelled) return;
+    if (reconnectTimerId) clearTimeout(reconnectTimerId);
+    reconnectTimerId = setTimeout(() => {
+      reconnectTimerId = null;
+      if (!isCancelled) connect();
+    }, 4000);
+  };
 
   const connect = async () => {
     if (isCancelled) return;
+    abortController = new AbortController();
+    let reader = null;
 
     try {
       const res = await fetch(DIG_STREAM_ENDPOINT, {
@@ -151,7 +165,7 @@ export function subscribeToStreamableRelay(callback) {
         throw new Error(`HTTP stream status ${res.status}`);
       }
 
-      const reader = res.body.getReader();
+      reader = res.body.getReader();
       const decoder = new TextDecoder('utf-8');
       let buffer = '';
 
@@ -160,8 +174,12 @@ export function subscribeToStreamableRelay(callback) {
         if (done) break;
 
         buffer += decoder.decode(value, { stream: true });
+        if (buffer.length > MAX_STREAM_BUFFER_CHARS) {
+          buffer = '';
+          throw new Error('NDJSON stream buffer exceeded 8MB ceiling');
+        }
         const lines = buffer.split('\n');
-        buffer = lines.pop(); // Keep incomplete trailing fragment in buffer
+        buffer = lines.pop() || ''; // Keep incomplete trailing fragment in buffer
 
         for (const line of lines) {
           const trimmed = line.trim();
@@ -169,7 +187,11 @@ export function subscribeToStreamableRelay(callback) {
           try {
             const data = JSON.parse(trimmed);
             if (data.type === 'INIT_SNAPSHOT' && Array.isArray(data.stores)) {
-              data.stores.forEach(store => callback(store));
+              if (callback.acceptsBatch) {
+                callback({ type: 'INIT_SNAPSHOT_BATCH', stores: data.stores });
+              } else {
+                data.stores.forEach(store => callback(store));
+              }
             } else if (data.type === 'DATASTORE_MUTATION' && data.store) {
               callback(data.store);
             } else if (data.type === 'PARTICLE_RETRACTED' && data.id) {
@@ -180,12 +202,17 @@ export function subscribeToStreamableRelay(callback) {
           }
         }
       }
+      if (!isCancelled) {
+        scheduleReconnect();
+      }
     } catch (err) {
-      if (isCancelled || err.name === 'AbortError') return;
-      // Reconnect after 3 seconds on disconnection
-      setTimeout(() => {
-        if (!isCancelled) connect();
-      }, 3000);
+      if (isCancelled || err?.name === 'AbortError') return;
+      scheduleReconnect();
+    } finally {
+      if (reader) {
+        try { await reader.cancel(); } catch (e) {}
+        try { reader.releaseLock(); } catch (e) {}
+      }
     }
   };
 
@@ -193,7 +220,11 @@ export function subscribeToStreamableRelay(callback) {
 
   return () => {
     isCancelled = true;
-    abortController.abort();
+    if (reconnectTimerId) {
+      clearTimeout(reconnectTimerId);
+      reconnectTimerId = null;
+    }
+    try { abortController.abort(); } catch (e) {}
   };
 }
 

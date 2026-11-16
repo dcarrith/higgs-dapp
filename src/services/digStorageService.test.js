@@ -339,5 +339,52 @@ describe('DIG DataStore Storage Service', () => {
     expect(merged[0].id).toBe('boson_1700000000000');
     expect(merged[1].id).toBe('boson_1720000000000');
   });
+
+  it('mergeDataStores preserves exact array reference on unchanged relay polls to prevent memory/IDB churn', () => {
+    const baseStores = [
+      {
+        storeId: '0xfeed',
+        storeName: 'Bosons Feed Store',
+        rootHash: null,
+        onChainStoreId: null,
+        onChainRootHash: null,
+        anchored: false,
+        anchorTxId: null,
+        mirrors: 0,
+        lastSynced: 1700000000000,
+        kvPairs: {
+          type: 'social_feed',
+          records_count: '1',
+          payload: JSON.stringify([{ id: 'b1', content: 'Stable particle', replies: [] }])
+        }
+      }
+    ];
+
+    const identicalPollSnapshot = [
+      {
+        storeId: '0xfeed',
+        storeName: 'Bosons Feed Store',
+        rootHash: null,
+        onChainStoreId: null,
+        onChainRootHash: null,
+        anchored: false,
+        anchorTxId: null,
+        mirrors: 0,
+        lastSynced: 1700000005000,
+        kvPairs: {
+          type: 'social_feed',
+          records_count: '1',
+          payload: JSON.stringify([{ id: 'b1', content: 'Stable particle', replies: [] }])
+        }
+      }
+    ];
+
+    // First reconciliation normalizes default counters; every subsequent unchanged poll must return the exact same array reference
+    const syncedOnce = mergeDataStores(baseStores, identicalPollSnapshot);
+    const secondPoll = mergeDataStores(syncedOnce, identicalPollSnapshot);
+    const thirdPoll = mergeDataStores(secondPoll, identicalPollSnapshot);
+    expect(secondPoll).toBe(syncedOnce);
+    expect(thirdPoll).toBe(syncedOnce);
+  });
 });
 

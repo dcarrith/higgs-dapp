@@ -546,14 +546,42 @@ export function mergeNftLists(baseNfts = [], incomingNfts = []) {
   return Array.from(map.values());
 }
 
+function stableKvFingerprint(store) {
+  if (!store || typeof store !== 'object') return '';
+  const kv = store.kvPairs || {};
+  const keys = Object.keys(kv).sort();
+  const normalizedKv = {};
+  for (const k of keys) {
+    normalizedKv[k] = kv[k];
+  }
+  return JSON.stringify({
+    storeId: store.storeId || null,
+    storeName: store.storeName || null,
+    rootHash: store.rootHash || null,
+    onChainStoreId: store.onChainStoreId || null,
+    onChainRootHash: store.onChainRootHash || null,
+    anchored: Boolean(store.anchored),
+    anchorTxId: store.anchorTxId || null,
+    mirrors: store.mirrors ?? 0,
+    isMirrored: Boolean(store.isMirrored),
+    isSovereign: Boolean(store.isSovereign),
+    kv: normalizedKv
+  });
+}
+
 /**
- * Deep merges two arrays of DIG DataStores, reconciling social feed payloads and metadata
+ * Deep merges two arrays of DIG DataStores, reconciling social feed payloads and metadata.
+ * Idempotent & reference-preserving: when incoming stores carry zero semantic mutations
+ * compared to `baseStores`, returns `baseStores` verbatim so React & IndexedDB do not churn
+ * on unchanged 3-second relay polls.
  */
 export function mergeDataStores(baseStores = [], incomingStores = []) {
   if (!Array.isArray(baseStores)) baseStores = [];
   if (!Array.isArray(incomingStores)) incomingStores = [];
+  if (incomingStores.length === 0) return baseStores;
 
   const storeMap = new Map();
+  let anyMutated = false;
 
   const findMatchingStoreKey = (store) => {
     if (!store) return null;
@@ -594,6 +622,7 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
 
     if (!existing) {
       storeMap.set(key, inc);
+      anyMutated = true;
     } else {
       let mergedPayload = inc.kvPairs?.payload || existing.kvPairs?.payload;
 
@@ -650,22 +679,42 @@ export function mergeDataStores(baseStores = [], incomingStores = []) {
         ? String(JSON.parse(mergedPayload).length)
         : (inc.kvPairs?.records_count || existing.kvPairs?.records_count || '0');
 
-      storeMap.set(key, {
+      const nextRetractedStr = storeRetractedIds.length > 0
+        ? JSON.stringify(Array.from(new Set(storeRetractedIds)))
+        : (inc.kvPairs?.retracted_ids || existing.kvPairs?.retracted_ids);
+
+      const mergedKvPairs = {
+        ...existing.kvPairs,
+        ...inc.kvPairs,
+        payload: mergedPayload,
+        records_count: calculatedRecordsCount
+      };
+      if (nextRetractedStr !== undefined) {
+        mergedKvPairs.retracted_ids = nextRetractedStr;
+      }
+
+      const candidateMerged = {
         ...existing,
         ...inc,
         storeId: existing.storeId || inc.storeId,
         storeName: existing.storeName || inc.storeName,
-        lastSynced: Math.max(existing.lastSynced || 0, inc.lastSynced || 0, Date.now()),
-        kvPairs: {
-          ...existing.kvPairs,
-          ...inc.kvPairs,
-          retracted_ids: storeRetractedIds.length > 0 ? JSON.stringify(Array.from(new Set(storeRetractedIds))) : (inc.kvPairs?.retracted_ids || existing.kvPairs?.retracted_ids),
-          payload: mergedPayload,
-          records_count: calculatedRecordsCount
-        }
-      });
+        lastSynced: Math.max(existing.lastSynced || 0, inc.lastSynced || 0) || Date.now(),
+        kvPairs: mergedKvPairs
+      };
+
+      if (stableKvFingerprint(existing) === stableKvFingerprint(candidateMerged)) {
+        storeMap.set(key, existing);
+      } else {
+        candidateMerged.lastSynced = Math.max(candidateMerged.lastSynced || 0, Date.now());
+        storeMap.set(key, candidateMerged);
+        anyMutated = true;
+      }
     }
   });
+
+  if (!anyMutated && storeMap.size === baseStores.length) {
+    return baseStores;
+  }
 
   return Array.from(storeMap.values());
 }
@@ -746,11 +795,17 @@ export function saveStoresToPersistentStorage(stores) {
     }
   }
 
-  // 2. IndexedDB Asynchronous Persistent Save (Unlimited Capacity)
+  // 2. IndexedDB Asynchronous Persistent Save (Always close IDBDatabase handle on tx completion!)
   openDigIndexedDb().then(db => {
     if (!db) return;
+    const safeClose = () => {
+      try { if (typeof db.close === 'function') db.close(); } catch (e) {}
+    };
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+      tx.oncomplete = safeClose;
+      tx.onerror = safeClose;
+      tx.onabort = safeClose;
       const objectStore = tx.objectStore(IDB_STORE_NAME);
       stores.forEach(store => {
         if (store && store.storeId) {
@@ -758,6 +813,7 @@ export function saveStoresToPersistentStorage(stores) {
         }
       });
     } catch (idbErr) {
+      safeClose();
       console.warn('[DIG Storage] IndexedDB write failed:', idbErr);
     }
   }).catch(() => {});
@@ -783,15 +839,21 @@ export function loadStoresFromLocalStorage() {
 }
 
 /**
- * Loads stores asynchronously from IndexedDB
+ * Loads stores asynchronously from IndexedDB (releasing the IDBDatabase handle cleanly)
  */
 export async function loadStoresFromIndexedDb() {
   const db = await openDigIndexedDb();
   if (!db) return null;
+  const safeClose = () => {
+    try { if (typeof db.close === 'function') db.close(); } catch (e) {}
+  };
 
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+      tx.oncomplete = safeClose;
+      tx.onerror = safeClose;
+      tx.onabort = safeClose;
       const objectStore = tx.objectStore(IDB_STORE_NAME);
       const req = objectStore.getAll();
       req.onsuccess = () => {
@@ -804,6 +866,7 @@ export async function loadStoresFromIndexedDb() {
       };
       req.onerror = () => resolve(null);
     } catch (e) {
+      safeClose();
       resolve(null);
     }
   });
