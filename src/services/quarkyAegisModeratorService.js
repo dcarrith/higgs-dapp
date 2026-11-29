@@ -9,6 +9,7 @@ import {
   screenContentWithDbrainAntibodies,
   synthesizeDbrainAntibodyFromOverride
 } from './dbrainService';
+import { sniffWithDolfactory } from './dolfactoryService';
 import {
   stripBidiAndControlChars,
   detectHomoglyphTickerOrHandleSpoof,
@@ -151,6 +152,15 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
   if (promptInjectionCheck.detected) onChainThreatFlags.push('onchain_prompt_injection');
   if (metadataUriCheck && !metadataUriCheck.allowed) onChainThreatFlags.push('ssrf_or_untrusted_uri');
 
+  // Pre-Thalamic Cranial Nerve I (dolfactory v1.9.0 / OR-001..OR-013) Screening
+  const dolfactoryCheck = sniffWithDolfactory({
+    text: combinedStr,
+    sessionId: `aegis:${author || 'anon'}`
+  });
+  if (dolfactoryCheck.blocked) {
+    onChainThreatFlags.push('dolfactory_pre_thalamic_alert');
+  }
+
   let contentRating = 'general';
   let safetyCategory = 'general';
   let requiresAgeVerification = false;
@@ -218,11 +228,14 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     supportCard,
     dbrainAntibodyMatched,
     onChainThreatFlags,
+    dolfactoryBlocked: dolfactoryCheck.blocked,
+    dolfactoryReceptorHits: dolfactoryCheck.hits.filter(h => h.triggered).map(h => h.receptorId),
+    specialization: dolfactoryCheck.specialization,
     homoglyphTokens: homoglyphCheck.suspiciousTokens,
     metadataUriAllowed: metadataUriCheck ? metadataUriCheck.allowed : true,
     wordCount,
     charCount,
-    scanModel: 'Quarky Aegis Neural Safety v2.5 (Chia-for-Agents Shield)',
+    scanModel: 'Quarky Aegis Neural Safety v2.6 (dolfactory CN-I + dthalamus Ring-0 + Chia-for-Agents Shield)',
     autoTaggedBy: 'did:chia:quarky_aegis_moderator',
     timestamp: new Date().toISOString()
   };

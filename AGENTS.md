@@ -80,7 +80,39 @@ When working in `oh-my-pi`:
 
 ---
 
-## 5. Summary
+## 5. 5-Organ Sovereign AI Stack & Naming Invariants
+
+- **Ecosystem Lockstep (`v3.26.3` / `v1.17.0` / `v1.9.0`)**:
+  - **Layer `-1` (`dolfactory.to v1.9.0` / `@dolfactory/core v1.8.0`)**: Pre-thalamic Cranial Nerve I (`CN-I`) receptor sieve (`OR-001`..`OR-013`), `OR-SPEC-01..08` `< 0.1 ms` domain-odor chemosensors, Thymic negative selection (`AUTOIMMUNE_BENIGN_COLLISION_VETO`), and `4 KiB` VNO Poisson chaff O(1) discard.
+  - **Layer `0` (`dthalamus.to v1.17.0` / `@dthalamus/core v1.12.0`)**: Ring-0 `SEALED_BY_DEFAULT` outbound header sealing (`X-Dbrain-Sealed-Sender: 1`), `>= 3` Chia Singleton gateway split-view quorum, Sesame revoked-device spend cutoffs, local-by-default `dream` TEE gate, Biba `modality="proposed"` clamping, 3-stage `RETRIEVED -> REFERENCED -> APPLIED` episode provenance grading, and `SEP-2640` `skill://` integrity firewall.
+  - **Layer `1` (`dbrain.to v3.26.3` / `@dbrain/core v3.26.3`)**: 5-lobe cortical memory, 6-state Epistemic Bi-Temporal SPO ledger, Dual-Mode `SEP-2640` skills + unlisted `skill://capsules/<id>/SKILL.md` procedural bridge, and `DBRAIN-SEALED-RATCHET-v1.0` `4 KiB` zero-metadata frames + blinded GDPR Art. 17 tombstones (`https://dbrain.to/moxie`).
+  - **Layer `2` (`cbrain.to v3.26.3` / `@cbrain/core v3.26.3`)**: **Cerebreal** 5-layer cognitive dissector & **Cognitive Lifeguard at the Helm** (`Sentinel-Prime #00e676` `O(log2 N)` Merkle bisect & revert).
+  - **Layer `3` (`liquidi.sh v3.26.3`)**: 4-class P2P Liquid Intelligence Orderbook (`Cortical`, `Thalamic`, `Antibody`, `Olfactory` assets), `60/25/10/5%` `BigInt` CAT2 royalty waterfall gated at `>= REFERENCED` provenance, and Ring-0 non-tokenizable boundary enforcement.
+- **Strict Lowercase Rule**: Always write **`dolfactory`** / **`dolfactory.to`**, **`dthalamus`** / **`dthalamus.to`**, **`dbrain`** / **`dbrain.to`**, **`cbrain.to`**, and **`liquidi.sh`** in `100%` lowercase across all UI copy, headings, badges, and CLI commands.
+
+---
+
+## 6. NoMoreSlop Pre-Ship Quality Gate (`.agent/skills/no-more-slop-gate/SKILL.md`)
+
+Run both layers of the NoMoreSlop Pre-Ship Quality Gate before finalizing multi-file features, new endpoints, cryptographic/auth flows, or React/JSX UI updates:
+
+1. **Layer 1 — Deterministic CLI Scanners**:
+   - `impeccable detect --json src/` (WCAG AA contrast, border-accent clashes, nested card kits, touch targets)
+   - `NO_COLOR=1 fallow` and `knip --no-progress` (dead files, unused exports, stray dependencies)
+   - `jscpd --min-lines 12 --min-tokens 90 <touched-paths>` (copy/paste structural clone detection)
+   - `git status --short && git ls-files | grep -E '\.env$|\.env\.' || true` (`.env` and secret hygiene)
+2. **Layer 2 — Logic, Protocol & Security Review**:
+   - Rate limiting defaults to ON on public HTTP/JSON-RPC endpoints (`POST /api/*`, `/api/mcp`) with XFF spoofing protection (`extractTrustedClientIp`).
+   - Authenticated encryption (`AES-256-GCM` with CSPRNG/HKDF keys, never `base64`/`AES-256-CBC` or predictable keys).
+   - SSRF scheme + hostname/CIDR allowlisting (`validateEcosystemTargetUrl`, `validateAllowedMetadataUri`).
+   - Fail-closed integrity verification (`SHA-256` `skill://` resource digests and `Ed25519` / Bech32m signatures fail closed when missing or mismatched).
+   - Uniform protocol error codes (`-32602`) on public lookup routes (`skills/get`, `resources/read`) with zero enumeration oracles.
+   - Zero silent `catch {}` swallowing without explicit best-effort telemetry documentation.
+   - Plain, actionable verb + object UI button copy (`Verify Skill Manifest`, `Grade Episode Provenance`) without decorative eyebrow clutter.
+
+---
+
+## 7. Summary
 
 - **Executor (`default`):** Drives implementation with rigor, precision, and clean code.
 - **Advisor (`advisor`):** Guards architecture, safety constraints, and edge cases.

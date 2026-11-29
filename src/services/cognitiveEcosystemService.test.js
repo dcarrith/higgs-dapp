@@ -1,16 +1,21 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  CBRAIN_VERSION,
+  LIQUIDISH_VERSION,
+  LIQUIDISH_ASSET_CLASSES,
   CEREBREAL_LAYERS,
   getCerebrealFrames,
   runLifeguardBisectAndRevert,
   evaluateShiAntiShillGuard,
   computeLiquidishRoyaltyWaterfall,
+  getLiquidishOrderbook,
   publishToLiquidishOrderbook,
-  stakeAntibodyUnderwritingBond
+  stakeAntibodyUnderwritingBond,
+  stripMarkdownAndBackticksForDisplay
 } from './cognitiveEcosystemService';
 import { screenContentWithDbrainAntibodies } from './dbrainService';
 
-describe('cognitiveEcosystemService — cbrain.to v3.0.2 & liquidi.sh v3.0.2', () => {
+describe('cognitiveEcosystemService — cbrain.to v3.26.3 & liquidi.sh v3.26.3', () => {
   beforeEach(() => {
     localStorage.clear();
   });
@@ -107,5 +112,64 @@ describe('cognitiveEcosystemService — cbrain.to v3.0.2 & liquidi.sh v3.0.2', (
     });
     expect(bond.status).toBe('ACTIVE_SANCTUARY');
     expect(bond.slashRiskPct).toBe(100);
+  });
+
+  it('enforces liquidi.sh v3.26.3 4-class Intelligence Asset taxonomy, >= REFERENCED royalty floor, Ring-0 private ratchet blocks & Sesame cutoffs', () => {
+    expect(CBRAIN_VERSION).toBe('3.26.3');
+    expect(LIQUIDISH_VERSION).toBe('3.26.3');
+    expect(LIQUIDISH_ASSET_CLASSES.map(c => c.id)).toEqual([
+      'ALL',
+      'CORTICAL_ASSET',
+      'THALAMIC_ASSET',
+      'ANTIBODY_ASSET',
+      'OLFACTORY_ASSET'
+    ]);
+    expect(getLiquidishOrderbook({ assetClass: 'OLFACTORY_ASSET' }).length).toBeGreaterThanOrEqual(1);
+    expect(getLiquidishOrderbook({ assetClass: 'THALAMIC_ASSET' }).length).toBeGreaterThanOrEqual(1);
+    expect(stripMarkdownAndBackticksForDisplay('## `dolfactory` **OR-013** guard')).toBe('dolfactory OR-013 guard');
+
+    // Passive RETRIEVED context bystanders receive 0 mojos
+    const bystanderWf = computeLiquidishRoyaltyWaterfall({
+      grossAmountUnits: 50000n,
+      creatorDid: 'did:chia:alice',
+      provenanceStage: 'RETRIEVED'
+    });
+    expect(bystanderWf.status).toBe('WITHHELD_RETRIEVED_BYSTANDER_PROVENANCE');
+    expect(bystanderWf.grossAmount).toBe('0');
+
+    // Private DBRAIN-SEALED-RATCHET-v1.0 & Sesame sub-ratchet key material cannot be listed publicly
+    const ratchetGuard = evaluateShiAntiShillGuard({
+      title: 'Exported DBRAIN-SEALED-RATCHET-v1.0 private envelope',
+      summary: 'Contains SESAME_PAIRWISE_SUBRATCHET material',
+      creatorDid: 'did:chia:citizen'
+    });
+    expect(ratchetGuard.allowed).toBe(false);
+    expect(ratchetGuard.code).toBe('NON_TOKENIZABLE_RING0_BOUNDARY_BLOCKED');
+
+    // Delegated child sub-harnesses and revoked Sesame devices cannot list or spend
+    expect(() =>
+      publishToLiquidishOrderbook({
+        title: 'Valid Empirical Chia PoS2 Dataset (.dig)',
+        summary: 'Detailed farm power measurements across k28 plots.',
+        isSubHarnessDelegated: true
+      })
+    ).toThrow(/SUBHARNESS_TIER2_SPEND_DENIED/);
+
+    expect(() =>
+      publishToLiquidishOrderbook({
+        title: 'Valid Empirical Chia PoS2 Dataset (.dig)',
+        summary: 'Detailed farm power measurements across k28 plots.',
+        deviceId: 'seized-phone',
+        revokedDeviceIds: ['seized-phone']
+      })
+    ).toThrow(/SESAME_DEVICE_LEASE_REVOKED/);
+
+    // Thymic specificity guard blocks overly generic civic terms from Antibody Sanctuary staking
+    expect(() =>
+      stakeAntibodyUnderwritingBond({
+        patternSummary: 'CHIP-0048',
+        stakedDig: 250
+      })
+    ).toThrow(/AUTOIMMUNE_BENIGN_COLLISION_VETO/);
   });
 });

@@ -14,7 +14,7 @@ import {
   setDefaultUserWallet,
   removeUserWallet
 } from '../../services/web2ParityService';
-import { getLocalDbrainCapsules, shredDbrainCapsuleDek } from '../../services/dbrainService';
+import { DBRAIN_VERSION, getLocalDbrainCapsules, shredDbrainCapsuleDek } from '../../services/dbrainService';
 import { updateSocialGraph, buildProfileSocialMetadata, SOCIAL_CARD_ASSETS } from '../../utils/socialGraph';
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 
@@ -1510,10 +1510,10 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                     type="button"
                     aria-pressed={isActive}
                     onClick={() => setEditTab(t.id)}
-                    className={`flex-none px-4 py-2 rounded-t-xl font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer border-b-2 ${
+                    className={`relative flex-none px-4 py-2 rounded-xl font-bold transition-all flex items-center gap-2 whitespace-nowrap cursor-pointer border ${
                       isActive
-                        ? 'bg-cyan-950/80 border-cyan-300 text-cyan-200 shadow-[0_0_15px_rgba(0,255,255,0.25)]'
-                        : 'bg-black/60 border-transparent text-slate-300 hover:text-white hover:border-cyan-500/40 hover:bg-violet-950/60'
+                        ? 'bg-cyan-950/80 border-cyan-300/80 text-cyan-200 shadow-[0_0_15px_rgba(0,255,255,0.25)] after:content-[""] after:absolute after:inset-x-3 after:bottom-0.5 after:h-0.5 after:bg-cyan-300'
+                        : 'bg-black/60 border-slate-800 text-slate-300 hover:text-white hover:border-cyan-500/40 hover:bg-violet-950/60'
                     }`}
                   >
                     <Icon className="w-3.5 h-3.5" />
@@ -1827,14 +1827,14 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                 <div className="flex items-center justify-between border-b border-pink-500/20 pb-2.5">
                   <h2 className="text-base font-bold text-white uppercase tracking-wider flex items-center gap-2 font-sans">
                     <ShieldCheck className="w-4 h-4 text-pink-400" />
-                    <span>GDPR Art. 17 Cryptographic Right-to-Erasure (dbrain v3.0.2)</span>
+                    <span>GDPR Art. 17 Cryptographic Right-to-Erasure (dbrain v{DBRAIN_VERSION})</span>
                   </h2>
                   <span className="text-[10px] px-2 py-0.5 rounded bg-pink-500/20 border border-pink-500/40 text-pink-200">
-                    AES-256-GCM DEK Shred
+                    AES-256-GCM DEK Shred + Blinded Tombstone
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 font-sans leading-relaxed">
-                  Destroy the per-capsule <code className="text-pink-300">AES-256-GCM</code> Data Encryption Key (DEK) so private memory ciphertext can never be decrypted again — while preserving the immutable 32-byte Chia DataLayer Merkle root intact.
+                  Destroy the per-capsule <code className="text-pink-300">AES-256-GCM</code> Data Encryption Key (DEK) and emit a <code className="text-cyan-300">DBRAIN-SEALED-RATCHET-v1.0</code> blinded tombstone nullifier (0 outer DID/tag leakage) while preserving the immutable 32-byte Chia DataLayer Merkle root intact.
                 </p>
 
                 {shredStatusMsg && (
@@ -1859,6 +1859,7 @@ export default function WalletProfile({ setActiveTab, targetUser = null }) {
                         <div className="text-xs font-bold text-white font-sans truncate">{cap.title}</div>
                         <div className="text-[10px] text-cyan-400/80 truncate">
                           Merkle Root: {cap.merkleRoot || '0x—'}
+                          {cap.blindedTombstoneNullifier ? ` • Nullifier: ${cap.blindedTombstoneNullifier.slice(0, 14)}...` : ''}
                         </div>
                       </div>
                       {!cap.dekShredded && (

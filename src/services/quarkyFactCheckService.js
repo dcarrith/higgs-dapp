@@ -1,4 +1,5 @@
 import {
+  DBRAIN_VERSION,
   getDbrainConfig,
   normalizeDbrainConfig,
   recallFromDbrain,
@@ -9,6 +10,8 @@ import {
   formatDbrainContextForPrompt,
   triggerDbrainCitationRoyalty
 } from './dbrainService';
+import { sniffWithDolfactory } from './dolfactoryService';
+import { gradeRing0EpisodeProvenance } from './dthalamusService';
 import {
   CHIA_FOR_AGENTS_SYSTEM_GUARDRAILS,
   isChiaDomainQuery,
@@ -909,12 +912,14 @@ export function removeQuarkyQueueItem(id) {
   notifySubscribers();
 }
 
-export async function fetchAvailableLlmModels(endpoint, token) {
+function resolveQuarkyEndpointAndToken(endpoint, token) {
   let targetEndpoint = endpoint;
   if (!targetEndpoint && typeof window !== 'undefined') {
     try {
       targetEndpoint = localStorage.getItem('quarky_ai_endpoint');
-    } catch (e) {}
+    } catch {
+      // Ignore storage access errors
+    }
   }
   if (!targetEndpoint || targetEndpoint.trim().length === 0) {
     targetEndpoint = 'http://quarky.higgs.global:1234/v1/chat/completions';
@@ -923,9 +928,20 @@ export async function fetchAvailableLlmModels(endpoint, token) {
   let targetToken = token;
   if ((!targetToken || targetToken.trim().length === 0) && typeof window !== 'undefined') {
     try {
-      targetToken = localStorage.getItem('quarky_ai_bearer_token');
-    } catch (e) {}
+      targetToken =
+        localStorage.getItem('quarky_ai_bearer_token') ||
+        localStorage.getItem('quarky_ai_token') ||
+        localStorage.getItem('lm_studio_token') ||
+        '';
+    } catch {
+      // Ignore storage access errors
+    }
   }
+  return { targetEndpoint, targetToken };
+}
+
+export async function fetchAvailableLlmModels(endpoint, token) {
+  const { targetEndpoint, targetToken } = resolveQuarkyEndpointAndToken(endpoint, token);
 
   // Derive standard models URL
   let directModelsUrl = targetEndpoint;
@@ -1169,25 +1185,7 @@ export async function queryQuarkyFactCheck({
   quarkyProfiles = null,
   dbrainConfig = null
 }) {
-  let targetEndpoint = endpoint;
-  if (!targetEndpoint && typeof window !== 'undefined') {
-    try {
-      targetEndpoint = localStorage.getItem('quarky_ai_endpoint');
-    } catch (e) {}
-  }
-  if (!targetEndpoint || targetEndpoint.trim().length === 0) {
-    targetEndpoint = 'http://quarky.higgs.global:1234/v1/chat/completions';
-  }
-
-  let targetToken = token;
-  if ((!targetToken || targetToken.trim().length === 0) && typeof window !== 'undefined') {
-    try {
-      targetToken = localStorage.getItem('quarky_ai_bearer_token')
-        || localStorage.getItem('quarky_ai_token')
-        || localStorage.getItem('lm_studio_token')
-        || '';
-    } catch (e) {}
-  }
+  const { targetEndpoint, targetToken } = resolveQuarkyEndpointAndToken(endpoint, token);
 
   const startTime = Date.now();
 
@@ -1262,8 +1260,11 @@ export async function queryQuarkyFactCheck({
 You are capable of answering ANY question on any topic — including general knowledge, science, computer programming, history, business, research, philosophy, mathematics, Web3, Chialisp, DataLayer, or creative inquiries. Provide a clear, brilliant, articulate, and helpful 2-4 sentence response. Always sign off with "- @quarky".` :
     `You are @quarky, the family-friendly AI Assistant for Higgs.global, running on an AMD Ryzen Stryx AI HALO cluster. Under no circumstances can you generate adult, violent, suggestive, or mature content. Provide a helpful, family-safe, brilliant response. Always sign off with "- @quarky".`;
 
-  // 2. Sovereign dbrain Cortex Pre-Inference Recall (RAG)
+  // 2. Pre-Thalamic dolfactory Sniff + Sovereign dbrain Cortex Pre-Inference Recall (RAG)
   const activeDbrainCfg = normalizeDbrainConfig(dbrainConfig || getDbrainConfig());
+  const dolfactoryIngress = activeDbrainCfg.enableOlfactoryPreScreen
+    ? sniffWithDolfactory({ text: postContent, sessionId: `quarky:${postAuthor || 'citizen'}` })
+    : { blocked: false, specializations: ['spec:universal'], specialization: 'spec:universal', hits: [] };
   const targetDbrainLobe = matchedProfile?.params?.dbrainLobe || 'all';
   const targetDbrainStoreId = matchedProfile?.params?.dbrainStoreId || activeDbrainCfg.quarkyStoreId;
   let recalledCapsules = [];
@@ -1279,7 +1280,9 @@ You are capable of answering ANY question on any topic — including general kno
       if (bootOut?.header) {
         bootstrapHeader = `\n\n${bootOut.header}`;
       }
-    } catch (e) {}
+    } catch {
+      // Non-fatal bootstrap compilation fallback
+    }
   }
 
   if (activeDbrainCfg.enabled && activeDbrainCfg.autoRecallBeforeInference) {
@@ -1290,6 +1293,7 @@ You are capable of answering ANY question on any topic — including general kno
               query: postContent,
               lobe: targetDbrainLobe,
               storeId: targetDbrainStoreId,
+              specializations: dolfactoryIngress.specializations,
               taskPhase: String(postContent || '').toLowerCase().includes('dao') ? 'GOVERNANCE' : 'PLANNING',
               topK: activeDbrainCfg.recallTopK,
               disclosureTier: 'compact'
@@ -1301,6 +1305,7 @@ You are capable of answering ANY question on any topic — including general kno
               query: postContent,
               lobe: targetDbrainLobe,
               storeId: targetDbrainStoreId,
+              specializations: dolfactoryIngress.specializations,
               limit: activeDbrainCfg.recallTopK
             },
             activeDbrainCfg
@@ -1314,17 +1319,20 @@ You are capable of answering ANY question on any topic — including general kno
             count: recalledCapsules.length,
             source: recallRes.source,
             storeId: recallRes.storeId,
+            specialization: dolfactoryIngress.specialization,
             tokenSavingsPct: recallRes.tokenSavingsPct ?? 0,
             capsuleIds: recalledCapsules.map(c => c.id || c.capsuleId)
           },
           logs: [
             ...(item.logs || []),
-            `[${new Date().toLocaleTimeString()}] dbrain v3.0.2 Cortex recalled ${recalledCapsules.length} capsule(s) from ${recallRes.source} (${recalledCapsules.map(c => c.id || c.capsuleId).join(', ')})`
+            `[${new Date().toLocaleTimeString()}] dbrain v${DBRAIN_VERSION} Cortex recalled ${recalledCapsules.length} capsule(s) from ${recallRes.source} [spec=${dolfactoryIngress.specialization}] (${recalledCapsules.map(c => c.id || c.capsuleId).join(', ')})`
           ]
         } : item);
         notifySubscribers();
       }
-    } catch (e) {}
+    } catch {
+      // Continue inference if recall fails
+    }
   }
 
   // 3. Chia-for-Agents Domain Guardrails, Read-Only Chain Telemetry & On-Chain Prompt-Injection Fence
@@ -1501,23 +1509,36 @@ You are capable of answering ANY question on any topic — including general kno
     let mintedCapsuleId = null;
     if (!isAuthError && activeDbrainCfg.enabled && activeDbrainCfg.autoRememberAfterInference) {
       try {
+        const estimatedTokens = Math.max(
+          64,
+          Math.ceil((String(systemPrompt || '').length + String(userPrompt || '').length + String(replyText || '').length) / 4)
+        );
         const memOut = await rememberInDbrain(
           {
             storeId: targetDbrainStoreId,
             lobe: matchedProfile?.params?.dbrainLobe || 'episodic',
             title: `Quarky Analysis for ${postAuthor || '@researcher'}: ${String(postContent || '').slice(0, 72)}`,
             content: replyText,
+            taintedByExternalInput: true,
+            derivationTokens: estimatedTokens,
+            turns: attempt + 1,
             tags: ['quarky', String(postType || 'boson').toLowerCase(), ...(matchedProfile?.keywords || [])]
           },
           activeDbrainCfg
         );
         mintedCapsuleId = memOut?.capsule?.id || null;
 
-        if (activeDbrainCfg.enableHebbianPlasticity && recalledCapsules.length > 0) {
+        const provenanceGrade = gradeRing0EpisodeProvenance({
+          recalledCapsules,
+          responseText: replyText
+        });
+        const eligibleIds = provenanceGrade.royaltyGate.eligibleCapsuleIds;
+
+        if (activeDbrainCfg.enableHebbianPlasticity && eligibleIds.length > 0) {
           await recordDbrainPlasticity(
             {
               storeId: targetDbrainStoreId,
-              capsuleIds: recalledCapsules.map(c => c.id || c.capsuleId).filter(Boolean),
+              capsuleIds: eligibleIds,
               outcome: 'ltp',
               executionExitCode: 0
             },
@@ -1525,16 +1546,21 @@ You are capable of answering ANY question on any topic — including general kno
           );
         }
 
-        if (activeDbrainCfg.enableCitationRoyalties && recalledCapsules.length > 0) {
+        if (activeDbrainCfg.enableCitationRoyalties && eligibleIds.length > 0) {
+          const primaryReferenced = recalledCapsules.find(c => eligibleIds.includes(c.id || c.capsuleId)) || recalledCapsules[0];
+          const primaryId = primaryReferenced.id || primaryReferenced.capsuleId;
           await triggerDbrainCitationRoyalty(
             {
-              capsuleId: recalledCapsules[0].id || recalledCapsules[0].capsuleId,
-              authorDid: recalledCapsules[0].authorDid || 'did:chia:1higgsglobal'
+              capsuleId: primaryId,
+              authorDid: primaryReferenced.authorDid || 'did:chia:1higgsglobal',
+              provenanceStage: provenanceGrade.provenanceByTargetId[primaryId]?.provenanceStage || 'REFERENCED'
             },
             activeDbrainCfg
           );
         }
-      } catch (e) {}
+      } catch {
+        // Post-inference memory & royalty hooks are non-blocking
+      }
     }
 
     activeQueue = activeQueue.map(item => item.id === queueId ? {

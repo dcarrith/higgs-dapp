@@ -28,14 +28,33 @@ import {
   getDbrainPlasticityLedger,
   queryDbrainBiTemporalSpo,
   runDbrainDreamConsolidation,
-  compileDbrainBootstrapCortex
+  compileDbrainBootstrapCortex,
+  DBRAIN_BUNDLED_MCP_SKILLS,
+  evaluateDbrainEpistemicCoverage,
+  runMoxieAntiSurveillanceAudit
 } from '../../services/dbrainService';
 import {
+  CBRAIN_VERSION,
   CEREBREAL_LAYERS,
   getCerebrealFrames,
   checkCbrainObservatoryHealth,
   runLifeguardBisectAndRevert
 } from '../../services/cognitiveEcosystemService';
+import {
+  DOLFACTORY_VERSION,
+  DOLFACTORY_CORE_VERSION,
+  DOLFACTORY_RECEPTOR_CATALOG,
+  sniffWithDolfactory,
+  verifySealedVnoFrame,
+  checkDolfactoryHealth
+} from '../../services/dolfactoryService';
+import {
+  DTHALAMUS_VERSION,
+  DTHALAMUS_CORE_VERSION,
+  gradeRing0EpisodeProvenance,
+  verifyMcpSkillResourceRead,
+  checkDthalamusHealth
+} from '../../services/dthalamusService';
 
 const QUARKY_PARAM_FIELDS = [
   { key: 'temperature', label: 'temperature', placeholder: '0.7' },
@@ -350,6 +369,72 @@ export default function AdminDashboard() {
     } finally {
       if (isMountedRef.current) setIsRunningLifeguard(false);
     }
+  };
+
+  // Layer -1 (dolfactory v1.9.0) & Layer 0 (dthalamus v1.17.0) State & Handlers
+  const [olfProbeInput, setOlfProbeInput] = useState(
+    'Verify offer1bech32m maker coin liveness under PoS2 CHIP-0048'
+  );
+  const [olfSniffResult, setOlfSniffResult] = useState(null);
+  const [vnoChaffResult, setVnoChaffResult] = useState(null);
+  const [dolfactoryHealth, setDolfactoryHealth] = useState(null);
+  const [dthalamusHealth, setDthalamusHealth] = useState(null);
+  const [provenanceDemoResult, setProvenanceDemoResult] = useState(null);
+  const [skillFirewallResult, setSkillFirewallResult] = useState(null);
+  const [moxieAuditResult, setMoxieAuditResult] = useState(null);
+  const [epistemicCoverageResult, setEpistemicCoverageResult] = useState(null);
+
+  const handleProbeFiveOrganRelay = async () => {
+    const [olfH, thalH] = await Promise.all([
+      checkDolfactoryHealth({ endpoint: dbrainForm.dolfactoryEndpoint, remoteSync: dbrainForm.remoteSync }),
+      checkDthalamusHealth({ endpoint: dbrainForm.dthalamusEndpoint, remoteSync: dbrainForm.remoteSync })
+    ]);
+    if (isMountedRef.current) {
+      setDolfactoryHealth(olfH);
+      setDthalamusHealth(thalH);
+    }
+  };
+
+  const handleRunDolfactorySniff = () => {
+    setOlfSniffResult(sniffWithDolfactory({ text: olfProbeInput, sessionId: 'admin-workbench' }));
+  };
+
+  const handleRunVnoChaffCheck = () => {
+    setVnoChaffResult(
+      verifySealedVnoFrame({
+        byteLength: 4096,
+        isCoverChaff: true,
+        blindedRoutingTag: `admin-vno-${Date.now()}`
+      })
+    );
+  };
+
+  const handleRunProvenanceGrade = () => {
+    const caps = getLocalDbrainCapsules().slice(0, 3);
+    const grade = gradeRing0EpisodeProvenance({
+      recalledCapsules: caps,
+      responseText: `Grounded in [${caps[0]?.id}] Chia DataLayer CHIP-0035 singleton architecture.`
+    });
+    setProvenanceDemoResult(grade);
+  };
+
+  const handleVerifyBundledSkills = () => {
+    const primarySkill = DBRAIN_BUNDLED_MCP_SKILLS[0];
+    const content = `---\nname: ${primarySkill.name}\ndescription: ${primarySkill.description}\n---\n# ${primarySkill.name}\nVerified stack playbook.`;
+    const check = verifyMcpSkillResourceRead({
+      uri: primarySkill.uri,
+      content,
+      expectedFrontmatterName: primarySkill.name,
+      listedUris: DBRAIN_BUNDLED_MCP_SKILLS.map(s => s.uri)
+    });
+    setSkillFirewallResult(check);
+  };
+
+  const handleRunMoxieAudit = () => {
+    setMoxieAuditResult(runMoxieAntiSurveillanceAudit({ seizureEpoch: 7, targetEpoch: 2 }));
+    setEpistemicCoverageResult(
+      evaluateDbrainEpistemicCoverage({ query: dbrainRecallQueryInput, symbols: ['CHIP-0048'] })
+    );
   };
 
   // Quarky Inference Profile Editor State
@@ -1153,15 +1238,17 @@ export default function AdminDashboard() {
               </div>
             </div>
 
-            {/* Sub-tab switches (WCAG 1.4.1 non-color underline shape + single-row scroll) */}
+            {/* Sub-tab switches (WCAG 1.4.1 non-color underline bar + single-row scroll) */}
             <div className="flex overflow-x-auto items-center gap-2">
               <button
                 id="quarky-subtab-queue"
                 type="button"
                 aria-pressed={quarkySubTab === 'queue'}
                 onClick={() => setQuarkySubTab('queue')}
-                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
-                  quarkySubTab === 'queue' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'queue'
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-cyan-300'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <ListFilter className="w-3.5 h-3.5 text-violet-400" />
@@ -1172,8 +1259,10 @@ export default function AdminDashboard() {
                 type="button"
                 aria-pressed={quarkySubTab === 'config'}
                 onClick={() => setQuarkySubTab('config')}
-                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
-                  quarkySubTab === 'config' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'config'
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-cyan-300'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Cpu className="w-3.5 h-3.5 text-cyan-400" />
@@ -1184,8 +1273,10 @@ export default function AdminDashboard() {
                 type="button"
                 aria-pressed={quarkySubTab === 'profiles'}
                 onClick={() => setQuarkySubTab('profiles')}
-                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
-                  quarkySubTab === 'profiles' ? 'bg-cyan-500/20 text-cyan-200 border-cyan-300' : 'bg-black/40 border-transparent text-slate-400'
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'profiles'
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-cyan-300'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
@@ -1196,24 +1287,42 @@ export default function AdminDashboard() {
                 type="button"
                 aria-pressed={quarkySubTab === 'dbrain'}
                 onClick={() => setQuarkySubTab('dbrain')}
-                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
-                  quarkySubTab === 'dbrain' ? 'bg-pink-500/20 text-pink-200 border-pink-400' : 'bg-black/40 border-transparent text-slate-400'
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'dbrain'
+                    ? 'bg-pink-500/20 text-pink-200 border-pink-400/70 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-pink-300'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Layers className="w-3.5 h-3.5 text-pink-400" />
                 <span>dbrain Cortex v{DBRAIN_VERSION} ({getLocalDbrainCapsules().length})</span>
               </button>
               <button
+                id="quarky-subtab-thalamus"
+                type="button"
+                aria-pressed={quarkySubTab === 'thalamus'}
+                onClick={() => setQuarkySubTab('thalamus')}
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'thalamus'
+                    ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/70 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-cyan-300'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
+                <span>dolfactory &amp; dthalamus</span>
+              </button>
+              <button
                 id="quarky-subtab-cbrain"
                 type="button"
                 aria-pressed={quarkySubTab === 'cbrain'}
                 onClick={() => setQuarkySubTab('cbrain')}
-                className={`flex-none px-3 py-1.5 rounded-t-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border-b-2 ${
-                  quarkySubTab === 'cbrain' ? 'bg-emerald-500/20 text-emerald-200 border-[#00e676]' : 'bg-black/40 border-transparent text-slate-400'
+                className={`relative flex-none px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 border ${
+                  quarkySubTab === 'cbrain'
+                    ? 'bg-emerald-500/20 text-emerald-200 border-[#00e676]/80 after:content-[""] after:absolute after:inset-x-2 after:bottom-0.5 after:h-0.5 after:bg-[#00e676]'
+                    : 'bg-black/40 border-slate-800 text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#00e676]" />
-                <span>cbrain.to Lifeguard</span>
+                <span>cbrain.to v{CBRAIN_VERSION}</span>
               </button>
             </div>
           </div>
@@ -1837,7 +1946,7 @@ export default function AdminDashboard() {
                   </div>
                 </div>
                 <p className="text-xs text-slate-300 font-sans leading-relaxed">
-                  Connect <strong className="text-cyan-300 font-mono">@quarky</strong> and <strong className="text-pink-300 font-mono">Higgs Aegis</strong> to a sovereign <code className="text-pink-300 font-mono">dbrain</code> instance (<code className="text-cyan-300 font-mono">@dbrain/core v{DBRAIN_VERSION}</code> + <code className="text-emerald-300 font-mono">@dbrain/harness</code> Ring-0 MCP Firewall) for <code className="text-cyan-300 font-mono">&lt;0.1ms</code> Neuro-Ontological Recall (<code className="text-emerald-300 font-mono">-62.4%</code> prompt tokens), off-leaf Hebbian synaptic plasticity, 4-coordinate Bi-Temporal SPO time-travel, Sleep-Time Dream Consolidation, <code className="text-pink-300 font-mono">WOTS+-SHA256</code> post-quantum signatures, and recursive Citation-DAG royalties.
+                  Connect <strong className="text-cyan-300 font-mono">@quarky</strong> and <strong className="text-pink-300 font-mono">Higgs Aegis</strong> to the 5-organ stack (<code className="text-cyan-300 font-mono">@dbrain/core v{DBRAIN_VERSION}</code>, <code className="text-emerald-300 font-mono">@dthalamus/core v{DTHALAMUS_CORE_VERSION}</code> Ring-0 Relay, and <code className="text-pink-300 font-mono">@dolfactory/core v{DOLFACTORY_CORE_VERSION}</code> CN-I Sieve) for <code className="text-cyan-300 font-mono">&lt;0.1ms</code> Neuro-Ontological Recall, 6-state Epistemic Bi-Temporal SPO ledgers, <code className="text-emerald-300 font-mono">SEP-2640</code> MCP skills, <code className="text-pink-300 font-mono">DBRAIN-SEALED-RATCHET-v1.0</code> zero-metadata privacy, and provenance-gated Citation-DAG royalties.
                 </p>
               </div>
 
@@ -2198,9 +2307,9 @@ export default function AdminDashboard() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 <div className="p-4 rounded-2xl bg-black/50 border border-emerald-500/30 space-y-3">
                   <div className="flex items-center justify-between">
-                    <h5 className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <h5 className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                       <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>v3.0.2 Neurocall (&lt;0.1ms) &amp; Off-Leaf Hebbian Plasticity</span>
+                      <span>v{DBRAIN_VERSION} Neurocall (&lt;0.1ms) &amp; Off-Leaf Hebbian Plasticity</span>
                     </h5>
                     <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-200">
                       -62.4% Tokens
@@ -2340,17 +2449,167 @@ export default function AdminDashboard() {
                 </div>
               </div>
             </div>
+          ) : quarkySubTab === 'thalamus' ? (
+            <div aria-labelledby="quarky-subtab-thalamus" className="space-y-6">
+              <div className="p-5 rounded-2xl bg-black/60 border border-cyan-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <h4 className="text-sm font-bold text-white font-sans">
+                      dolfactory.to v{DOLFACTORY_VERSION} (CN-I OR-001..013) &amp; dthalamus.to v{DTHALAMUS_VERSION} (Ring-0 Harness)
+                    </h4>
+                    <p className="text-xs text-slate-300 font-sans">
+                      Pre-thalamic <code className="text-cyan-300">@dolfactory/core v{DOLFACTORY_CORE_VERSION}</code> ({DOLFACTORY_RECEPTOR_CATALOG.length} receptors + 4 KiB VNO Poisson chaff) paired with <code className="text-emerald-300">@dthalamus/core v{DTHALAMUS_CORE_VERSION}</code> SEALED_BY_DEFAULT egress, 3-of-N Singleton split-view quorum, 3-stage provenance grading, and SEP-2640 skill firewall.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleProbeFiveOrganRelay}
+                      className="px-3 py-2 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-xs font-bold cursor-pointer"
+                    >
+                      Probe dolfactory &amp; dthalamus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRunMoxieAudit}
+                      className="px-3 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400 text-emerald-200 text-xs font-bold cursor-pointer"
+                    >
+                      Run Anti-Surveillance Audit
+                    </button>
+                  </div>
+                </div>
+
+                {(dolfactoryHealth || dthalamusHealth) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    {dolfactoryHealth && (
+                      <div className="p-2.5 rounded-xl bg-black/60 border border-cyan-500/25 text-cyan-200">
+                        <strong>dolfactory.to</strong>: {dolfactoryHealth.online ? 'LIVE' : dolfactoryHealth.fallbackMode} • v{dolfactoryHealth.version} ({dolfactoryHealth.receptorsCount} ORs, {dolfactoryHealth.latencyMs}ms)
+                      </div>
+                    )}
+                    {dthalamusHealth && (
+                      <div className="p-2.5 rounded-xl bg-black/60 border border-emerald-500/25 text-emerald-200">
+                        <strong>dthalamus.to</strong>: {dthalamusHealth.online ? 'LIVE' : dthalamusHealth.fallbackMode} • v{dthalamusHealth.version} (Tax {dthalamusHealth.thalamicTaxMultiplier}, {dthalamusHealth.latencyMs}ms)
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {moxieAuditResult && (
+                  <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/40 text-xs text-emerald-200 space-y-1">
+                    <div className="font-bold">
+                      {moxieAuditResult.protocol} • Wire Policy: {moxieAuditResult.wirePolicy} • Frame: {moxieAuditResult.paddedFrameBytes}B • {moxieAuditResult.vectorsVerified}/6 Vectors Verified
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      Split-View Quorum: <strong>{moxieAuditResult.gatewayQuorum.code}</strong> ({moxieAuditResult.gatewayQuorum.quorumCount} gateways) • Revoked Sesame Blocked: <strong>{String(moxieAuditResult.revokedSesameBlocked)}</strong>
+                      {epistemicCoverageResult ? ` • Query Coverage: ${epistemicCoverageResult.status}` : ''}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div className="p-4 rounded-2xl bg-black/50 border border-cyan-500/25 space-y-3">
+                  <h5 className="text-xs font-bold text-cyan-300">
+                    dolfactory CN-I Receptor Sieve (OR-001..013) &amp; 4 KiB VNO Chaff
+                  </h5>
+                  <div className="space-y-1.5">
+                    <label htmlFor="dolfactory-probe-input" className="text-[11px] text-slate-300 block">
+                      Ingress payload to screen across 13 receptors &amp; OR-SPEC chemosensors
+                    </label>
+                    <input
+                      id="dolfactory-probe-input"
+                      type="text"
+                      value={olfProbeInput}
+                      onChange={(e) => setOlfProbeInput(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-xl bg-black/70 border border-cyan-500/30 text-xs text-white"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRunDolfactorySniff}
+                      className="px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-xs font-bold cursor-pointer"
+                    >
+                      Run CN-I Receptor Sniff
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRunVnoChaffCheck}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 border border-cyan-500/40 text-cyan-200 text-xs font-bold cursor-pointer"
+                    >
+                      Verify 4 KiB VNO Chaff
+                    </button>
+                  </div>
+
+                  {olfSniffResult && (
+                    <div className="p-2.5 rounded-xl bg-black/70 border border-cyan-500/20 text-[11px] text-slate-200 space-y-1">
+                      <div>
+                        Verdict: <strong className={olfSniffResult.blocked ? 'text-red-300' : 'text-emerald-300'}>{olfSniffResult.blocked ? 'QUARANTINED' : 'CLEAN'}</strong> • Domain: <strong className="text-cyan-300">{olfSniffResult.specialization}</strong> (scale {olfSniffResult.resolvedSpecializationScale}) • {olfSniffResult.latencyMs}ms
+                      </div>
+                      {olfSniffResult.hits.length > 0 && (
+                        <div className="text-amber-300">
+                          Hits: {olfSniffResult.hits.map(h => `${h.receptorId} (${h.score})`).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {vnoChaffResult && (
+                    <div className="p-2.5 rounded-xl bg-black/70 border border-emerald-500/25 text-[11px] text-emerald-200">
+                      {vnoChaffResult.code}: chaffDiscarded={String(vnoChaffResult.chaffDiscarded)}, walWrites={vnoChaffResult.walWrites}
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-2xl bg-black/50 border border-emerald-500/25 space-y-3">
+                  <h5 className="text-xs font-bold text-emerald-300">
+                    dthalamus Ring-0 Provenance Royalty Gate &amp; SEP-2640 Skill Firewall
+                  </h5>
+                  <p className="text-[11px] text-slate-300 font-sans">
+                    Enforces <code className="text-emerald-300">RETRIEVED -&gt; REFERENCED -&gt; APPLIED</code> episode provenance so passive bystanders receive 0 $DIG royalties, and verifies <code className="text-cyan-300">skill://</code> digests before consumption.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRunProvenanceGrade}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400 text-emerald-200 text-xs font-bold cursor-pointer"
+                    >
+                      Grade Episode Provenance
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleVerifyBundledSkills}
+                      className="px-3 py-1.5 rounded-xl bg-slate-900 border border-emerald-500/40 text-emerald-200 text-xs font-bold cursor-pointer"
+                    >
+                      Verify Skill Manifest
+                    </button>
+                  </div>
+
+                  {provenanceDemoResult && (
+                    <div className="p-2.5 rounded-xl bg-black/70 border border-emerald-500/20 text-[11px] text-slate-200">
+                      Royalty Floor: <strong className="text-emerald-300">{provenanceDemoResult.royaltyFloorStage}</strong> • Eligible: <strong>{provenanceDemoResult.royaltyGate.eligibleCapsuleIds.length}</strong> • Withheld Bystanders: <strong>{provenanceDemoResult.royaltyGate.withheldBystanderCapsuleIds.length}</strong>
+                    </div>
+                  )}
+
+                  {skillFirewallResult && (
+                    <div className="p-2.5 rounded-xl bg-black/70 border border-cyan-500/20 text-[11px] text-cyan-200">
+                      {skillFirewallResult.code}: {skillFirewallResult.uri} ({skillFirewallResult.byteSize}B, {DBRAIN_BUNDLED_MCP_SKILLS.length} pinned playbooks)
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           ) : quarkySubTab === 'cbrain' ? (
             <div aria-labelledby="quarky-subtab-cbrain">
               <div className="space-y-6">
-                {/* cbrain.to v3.0.2 Cognitive Lifeguard at the Helm Banner */}
+                {/* cbrain.to Cognitive Lifeguard at the Helm Banner */}
                 <div className="p-5 rounded-2xl bg-black/70 border border-[#00e676]/50 space-y-3 shadow-[0_0_20px_rgba(0,230,118,0.12)]">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-[#00e676] animate-ping" />
                         <h4 className="text-sm font-extrabold text-white font-sans">
-                          cbrain.to v3.0.2 — Cerebreal 5-Layer Cognitive Dissector &amp; Sentinel-Prime Lifeguard
+                          cbrain.to v{CBRAIN_VERSION} — Cerebreal 5-Layer Cognitive Dissector &amp; Sentinel-Prime Lifeguard
                         </h4>
                       </div>
                       <p className="text-xs text-slate-300 font-sans">

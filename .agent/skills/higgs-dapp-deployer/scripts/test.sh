@@ -105,3 +105,29 @@ if [[ "$TEST_EXIT" -ne 0 ]]; then
   echo "Vitest verification failed (exit $TEST_EXIT)." >&2
   exit "$TEST_EXIT"
 fi
+
+echo ""
+echo "========================================================================"
+echo "  HIGGS dApp v${VERSION} — Phase 2: NoMoreSlop Dual-Layer Quality Gate"
+echo "========================================================================"
+test -f "$PROJECT_ROOT/.agent/skills/no-more-slop-gate/SKILL.md"
+TRACKED_ENV="$(git ls-files | grep -E '\.env$|\.env\.' || true)"
+if [[ -n "$TRACKED_ENV" ]]; then
+  echo "✗ Tracked .env file detected: $TRACKED_ENV" >&2
+  exit 1
+fi
+echo "✓ Secret & .env git hygiene verified (0 tracked .env files)"
+
+if command -v impeccable >/dev/null 2>&1; then
+  IMPECCABLE_COUNT="$(impeccable detect --json src/ | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const arr=JSON.parse(d||"[]").filter(x=>!x.advisory);console.log(arr.length);});')"
+  if [[ "$IMPECCABLE_COUNT" != "0" ]]; then
+    echo "✗ impeccable detect found $IMPECCABLE_COUNT primary anti-pattern(s) in src/" >&2
+    exit 1
+  fi
+  echo "✓ impeccable detect src/ verified (0 primary UI anti-patterns)"
+fi
+
+if command -v jscpd >/dev/null 2>&1; then
+  jscpd --min-lines 12 --min-tokens 90 --threshold 0 --exit-code 1 --silent server/server.js src/services/dbrainService.js src/services/dolfactoryService.js src/services/dthalamusService.js src/services/cognitiveEcosystemService.js
+  echo "✓ jscpd structural clone check verified (0 clones across gateway & 5-organ ecosystem services)"
+fi

@@ -110,7 +110,7 @@ export default function NotBotVerifyModal({ isOpen, onClose }) {
 
         {/* Success Banner */}
         {successMessage && (
-          <div className="p-3.5 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-mono flex items-center gap-2 animate-bounce">
+          <div className="p-3.5 rounded-2xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 text-xs font-mono flex items-center gap-2 transition-opacity duration-300">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{successMessage}</span>
           </div>

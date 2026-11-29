@@ -16,6 +16,8 @@ import {
   getBurnedNftIds
 } from '../../services/web2ParityService';
 import {
+  LIQUIDISH_VERSION,
+  LIQUIDISH_ASSET_CLASSES,
   getLiquidishOrderbook,
   getAntibodyUnderwritingStakes,
   stakeAntibodyUnderwritingBond,
@@ -62,7 +64,8 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
   const [parityTick, setParityTick] = useState(0);
   const [pendingBurnNft, setPendingBurnNft] = useState(null);
 
-  // liquidi.sh Antibody Staking Form
+  // liquidi.sh 4-Class Orderbook & Antibody Staking State
+  const [liquidishAssetFilter, setLiquidishAssetFilter] = useState('ALL');
   const [abPatternInput, setAbPatternInput] = useState('');
   const [abStakeDigInput, setAbStakeDigInput] = useState('250');
   const [abStakeMsg, setAbStakeMsg] = useState('');
@@ -1053,16 +1056,50 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                       liquidi.sh — P2P Liquid Intelligence (.dig) Orderbook
                     </h3>
                     <p className="text-xs text-slate-400 font-sans">
-                      4-Tier u128 Royalty Waterfall (60% Creator / 25% Upstream Cited / 10% Root / 5% Canary) • 5-Layer SHI-ANTI-SHILL Verified
+                      4 Asset Classes (Cortical • Thalamic • Antibody • Olfactory) • 60/25/10/5% Waterfall (&gt;= REFERENCED Floor) • OR-001..013 + SHI Verified
                     </p>
                   </div>
                   <span className="px-3 py-1 rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 text-[10px]">
-                    liquidi.sh v3.0.2
+                    liquidi.sh v{LIQUIDISH_VERSION}
                   </span>
                 </div>
 
+                {/* Accessible 4-Class Intelligence Asset Filter (modern-web-guidance forms: 2-5 mutually exclusive radios in fieldset + legend) */}
+                <fieldset className="flex flex-wrap items-center gap-2 pt-1">
+                  <legend className="text-[11px] text-slate-300 font-sans font-bold mr-1">
+                    Filter by Intelligence Asset Class:
+                  </legend>
+                  {LIQUIDISH_ASSET_CLASSES.map((cls) => {
+                    const inputId = `liquidish-class-${cls.id.toLowerCase()}`;
+                    const checked = liquidishAssetFilter === cls.id;
+                    return (
+                      <div key={cls.id} className="inline-flex items-center">
+                        <input
+                          type="radio"
+                          id={inputId}
+                          name="liquidishAssetClass"
+                          value={cls.id}
+                          checked={checked}
+                          onChange={() => setLiquidishAssetFilter(cls.id)}
+                          className="sr-only"
+                        />
+                        <label
+                          htmlFor={inputId}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer border transition-colors ${
+                            checked
+                              ? 'bg-emerald-500 text-black border-emerald-400'
+                              : 'bg-black/60 text-emerald-200 border-emerald-500/30 hover:border-emerald-400'
+                          }`}
+                        >
+                          {cls.label}
+                        </label>
+                      </div>
+                    );
+                  })}
+                </fieldset>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {getLiquidishOrderbook().map((ord) => {
+                  {getLiquidishOrderbook({ assetClass: liquidishAssetFilter }).map((ord) => {
                     const wf = computeLiquidishRoyaltyWaterfall({
                       grossAmountUnits: BigInt(Math.round(ord.priceDig * 1000)),
                       creatorDid: ord.creatorDid,
@@ -1072,14 +1109,31 @@ export default function NFTMarketplace({ initialTab = 'offers', initialSlug = ''
                     });
                     return (
                       <div key={ord.id} className="p-4 rounded-2xl bg-black/60 border border-emerald-500/25 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-emerald-300 font-bold">{ord.capsuleId}</span>
-                          <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/30 text-emerald-200 text-[10px]">
-                            SHI {ord.shiScore}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-slate-900 border border-cyan-500/30 text-cyan-200 text-[10px]">
+                              {(ord.assetClass || 'CORTICAL_ASSET').replace('_ASSET', '')}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-emerald-950/80 border border-emerald-500/30 text-emerald-200 text-[10px]">
+                              SHI {ord.shiScore}
+                            </span>
+                          </div>
                         </div>
                         <div className="font-bold text-white text-sm font-sans">{ord.title}</div>
                         <p className="text-slate-300 font-sans text-xs">{ord.summary}</p>
+                        <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
+                          {ord.specialization && (
+                            <span className="px-2 py-0.5 rounded bg-black/70 border border-white/10 text-cyan-300">
+                              {ord.specialization}
+                            </span>
+                          )}
+                          {ord.mcpSkillUri && (
+                            <span className="px-2 py-0.5 rounded bg-black/70 border border-emerald-500/25 text-emerald-300">
+                              SEP-2640 {ord.mcpSkillUri}
+                            </span>
+                          )}
+                        </div>
                         <div className="text-[11px] text-cyan-300 flex flex-wrap justify-between gap-2 pt-1 border-t border-white/10">
                           <span>Creator: {ord.creatorHandle}</span>
                           <span title={ord.merkleRoot}>Root: {formatMerkleRoot(ord.merkleRoot)}</span>

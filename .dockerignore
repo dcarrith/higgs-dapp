@@ -23,5 +23,7 @@ server/certs
 infrastructure-vault
 .gbrain
 .omp
+.fallow
+.impeccable
 scratch_*.yaml
 *.log

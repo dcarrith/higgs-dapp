@@ -17,8 +17,15 @@
 
 # Environment & Secrets
 .env
+.env.*
+!.env.example
 .env.backup
 .env.production
+
+# Anti-Slop & Static Scanner Caches
+.fallow/
+.impeccable/hook.cache.json
+.impeccable/config.local.json
 
 # Logs & Debug
 *.log

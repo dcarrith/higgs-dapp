@@ -109,7 +109,7 @@ export default function MintQuarkyNftModal({ isOpen, onClose, imageObj }) {
         {mintedNft ? (
           <div className="space-y-4 p-4 rounded-2xl bg-emerald-950/70 border border-emerald-500/50 text-emerald-300 text-xs font-mono animate-fadeIn text-center">
             <div className="flex items-center justify-center gap-2 text-sm font-bold text-emerald-400">
-              <CheckCircle2 className="w-6 h-6 text-emerald-400 animate-bounce" />
+              <CheckCircle2 className="w-6 h-6 text-emerald-400" />
               <span>Local NFT Asset Created</span>
             </div>
 

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import './setup.js';
 import {
@@ -14,6 +16,7 @@ import {
   parseXchToMojosServer,
   verifyCatAssetIdServer,
   COINSET_SAFE_READ_ENDPOINTS,
+  resetServerRateLimits,
   handleRequest
 } from './server.js';
 
@@ -272,6 +275,7 @@ describe('Chia gateway endpoints (MCP-bridged)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    resetServerRateLimits();
   });
 
   afterEach(() => {
@@ -735,6 +739,112 @@ describe('Chia gateway endpoints (MCP-bridged)', () => {
     expect(inspectRes.output.alreadySpentCoins).toContain(spentCoinId);
     expect(inspectRes.output.hasCounterfeitCat).toBe(true);
     expect(inspectRes.output.securityNotes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('enforces 5-organ SSRF proxy routing, SEALED_BY_DEFAULT wire policy, Dual-Mode SEP-2640 /api/mcp & NoMoreSlop default-ON rate limiting', async () => {
+    // 1. 5-organ SSRF allowlists (dthalamus.to, dolfactory.to, liquidi.sh slash-hierarchical routes)
+    expect(validateEcosystemTargetUrl('https://dthalamus.to/api/health', 'dthalamus').ok).toBe(true);
+    expect(validateEcosystemTargetUrl('https://dolfactory.to/api/dolfactory/status', 'dolfactory').ok).toBe(true);
+    expect(validateEcosystemTargetUrl('http://169.254.169.254/latest', 'dthalamus').ok).toBe(false);
+    expect(validateEcosystemTargetUrl('https://evil.example.org/sniff', 'dolfactory').ok).toBe(false);
+
+    let capturedTargetUrl = '';
+    let capturedHeaders = {};
+    vi.stubGlobal('fetch', vi.fn(async (targetUrl, opts = {}) => {
+      capturedTargetUrl = String(targetUrl);
+      capturedHeaders = opts.headers || {};
+      return {
+        status: 200,
+        headers: { get: () => 'application/json' },
+        text: async () => JSON.stringify({ items: [] })
+      };
+    }));
+
+    let liqStatus = 0;
+    const liqResHeaders = {};
+    handleRequest(
+      { method: 'GET', url: '/api/liquidish/orderbook?endpoint=https://liquidi.sh', headers: { host: 'localhost:3001' } },
+      { setHeader: (k, v) => { liqResHeaders[k] = v; }, writeHead: (s) => { liqStatus = s; }, end: () => {} }
+    );
+    await new Promise(r => setTimeout(r, 40));
+    expect(liqStatus).toBe(200);
+    expect(capturedTargetUrl).toBe('https://liquidi.sh/api/liquidish/orderbook');
+    expect(capturedHeaders['X-Dbrain-Sealed-Sender']).toBe('1');
+    expect(liqResHeaders['X-Dbrain-Wire-Policy']).toBe('SEALED_BY_DEFAULT');
+
+    // 2. Dual-Mode SEP-2640 /api/mcp skills discovery + uniform -32602 zero-enumeration-oracle error
+    const mcpInit = await postJson('/api/mcp', {
+      jsonrpc: '2.0',
+      id: 10,
+      method: 'initialize',
+      params: { protocolVersion: '2026-07-28' }
+    });
+    expect(mcpInit.status).toBe(200);
+    expect(mcpInit.output.result.protocolVersion).toBe('2026-07-28');
+    expect(mcpInit.output.result.capabilities.extensions['io.modelcontextprotocol/skills']).toBeDefined();
+
+    const skillsList = await postJson('/api/mcp', { jsonrpc: '2.0', id: 11, method: 'skills/list', params: {} });
+    expect(skillsList.output.result.skills.length).toBe(5);
+
+    const missingSkill = await postJson('/api/mcp', {
+      jsonrpc: '2.0',
+      id: 12,
+      method: 'resources/read',
+      params: { uri: 'skill://capsules/CAP-PRIVATE-999/SKILL.md' }
+    });
+    expect(missingSkill.output.error.code).toBe(-32602);
+
+    const chaffCall = await postJson('/api/mcp', {
+      jsonrpc: '2.0',
+      id: 13,
+      method: 'tools/call',
+      params: { name: 'higgs_verify_vno_chaff', arguments: { byteLength: 4096, isCoverChaff: true } }
+    });
+    expect(chaffCall.output.result.structuredContent.chaffDiscarded).toBe(true);
+
+    // 3. NoMoreSlop Pre-Ship Quality Gate Parity: Default-ON POST /api/* 429 + Retry-After: 60 (XFF-spoof-proof) + repo files
+    resetServerRateLimits();
+    let lastFloodStatus = 0;
+    let lastFloodHeaders = {};
+    for (let i = 0; i <= 300; i++) {
+      const req = {
+        method: 'POST',
+        url: '/api/mcp',
+        socket: { remoteAddress: '198.51.100.88' },
+        // Attempt X-Forwarded-For spoofing on every request — must NOT bypass rate limit when TRUST_PROXY !== 'true'
+        headers: { host: 'localhost:3001', 'x-forwarded-for': `203.0.113.${i % 250}` },
+        on: (ev, cb) => {
+          if (ev === 'data') cb(JSON.stringify({ jsonrpc: '2.0', id: i, method: 'skills/list' }));
+          if (ev === 'end') cb();
+        }
+      };
+      const resHeaders = {};
+      handleRequest(req, {
+        setHeader: (k, v) => { resHeaders[k.toLowerCase()] = v; },
+        writeHead: (s, h = {}) => {
+          lastFloodStatus = s;
+          for (const [hk, hv] of Object.entries(h)) resHeaders[hk.toLowerCase()] = hv;
+          lastFloodHeaders = resHeaders;
+        },
+        end: () => {}
+      });
+    }
+    expect(lastFloodStatus).toBe(429);
+    expect(lastFloodHeaders['retry-after']).toBe('60');
+
+    let metricsBody = '';
+    handleRequest(
+      { method: 'GET', url: '/metrics', headers: { host: 'localhost:3001' } },
+      { setHeader: () => {}, writeHead: () => {}, end: (d) => { metricsBody = d || ''; } }
+    );
+    expect(metricsBody).toContain('higgs_http_rate_limited_total');
+    expect(metricsBody).toContain('dolfactory_vno_chaff_discarded_total');
+
+    const rootDir = process.cwd();
+    expect(fs.existsSync(path.join(rootDir, '.agent', 'skills', 'no-more-slop-gate', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(rootDir, 'AGENTS.md'), 'utf8')).toContain('NoMoreSlop Pre-Ship Quality Gate');
+    expect(fs.readFileSync(path.join(rootDir, '.gitignore'), 'utf8')).toContain('.fallow/');
+    resetServerRateLimits();
   });
 });
 

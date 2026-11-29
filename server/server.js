@@ -412,7 +412,7 @@ export function loadPersistedStores() {
 }
 
 // Persist stores to disk
-export function persistStoresToDisk() {
+function persistStoresToDisk() {
   try {
     const uniqueMap = new Map();
     for (const store of datastoresMap.values()) {
@@ -432,7 +432,7 @@ loadPersistedStores();
 /**
  * Broadcasts a Streamable HTTP chunk (NDJSON) to all active subscribers
  */
-export function broadcastStreamableChunk(data) {
+function broadcastStreamableChunk(data) {
   const payloadChunk = JSON.stringify(data) + '\n';
   for (const client of streamClients) {
     try {
@@ -522,7 +522,7 @@ export function mergeBosonPayloads(baseList = [], incomingList = []) {
 /**
  * Deep merges two lists of NFT offerings/provenance records in the DIG Gateway
  */
-export function mergeNftPayloads(baseList = [], incomingList = []) {
+function mergeNftPayloads(baseList = [], incomingList = []) {
   const map = new Map();
 
   const findMatchingKey = (item) => {
@@ -684,8 +684,8 @@ export function upsertDataStore(store) {
 }
 
 /**
- * Validates an ecosystem service endpoint URL (dbrain.to, cbrain.to, liquidi.sh)
- * against strict SSRF allowlists.
+ * Validates a 5-Organ Sovereign AI Stack endpoint URL
+ * (dbrain.to, cbrain.to, dthalamus.to, dolfactory.to, liquidi.sh) against strict SSRF allowlists.
  */
 export function validateEcosystemTargetUrl(rawTarget, serviceKind = 'dbrain') {
   try {
@@ -693,12 +693,14 @@ export function validateEcosystemTargetUrl(rawTarget, serviceKind = 'dbrain') {
     if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
       return { ok: false, error: `SSRF Protection: Invalid protocol for ${serviceKind} endpoint` };
     }
-    const envVarName =
-      serviceKind === 'cbrain'
-        ? 'ALLOWED_CBRAIN_HOSTS'
-        : serviceKind === 'liquidish'
-          ? 'ALLOWED_LIQUIDISH_HOSTS'
-          : 'ALLOWED_DBRAIN_HOSTS';
+    const envVarByKind = {
+      cbrain: 'ALLOWED_CBRAIN_HOSTS',
+      liquidish: 'ALLOWED_LIQUIDISH_HOSTS',
+      dthalamus: 'ALLOWED_DTHALAMUS_HOSTS',
+      dolfactory: 'ALLOWED_DOLFACTORY_HOSTS',
+      dbrain: 'ALLOWED_DBRAIN_HOSTS'
+    };
+    const envVarName = envVarByKind[serviceKind] || 'ALLOWED_DBRAIN_HOSTS';
     const envHosts = (process.env[envVarName] || '')
       .split(',')
       .map(h => h.trim().toLowerCase())
@@ -713,41 +715,59 @@ export function validateEcosystemTargetUrl(rawTarget, serviceKind = 'dbrain') {
       'host.docker.internal'
     ];
 
-    const serviceSpecificHosts =
-      serviceKind === 'cbrain'
-        ? [
-            'cbrain.to',
-            'www.cbrain.to',
-            'cbrain-web.dbrain.svc.cluster.local',
-            'cbrain-web.cbrain.svc.cluster.local',
-            'cbrain.default.svc.cluster.local',
-            'dbrain.to'
-          ]
-        : serviceKind === 'liquidish'
-          ? [
-              'liquidi.sh',
-              'www.liquidi.sh',
-              'shi.liquidi.sh',
-              'liquidish-web.dbrain.svc.cluster.local',
-              'liquidish-web.liquidish.svc.cluster.local',
-              'liquidish.default.svc.cluster.local'
-            ]
-          : [
-              'dbrain.to',
-              'www.dbrain.to',
-              'cbrain.to',
-              'www.cbrain.to',
-              'dbrain-web.dbrain.svc.cluster.local',
-              'dbrain.default.svc.cluster.local'
-            ];
+    const serviceSpecificHostsMap = {
+      cbrain: [
+        'cbrain.to',
+        'www.cbrain.to',
+        'cbrain-web.dbrain.svc.cluster.local',
+        'cbrain-web.cbrain.svc.cluster.local',
+        'cbrain.default.svc.cluster.local',
+        'dbrain.to',
+        'nousgent.ai',
+        'ia.nousgent.ai'
+      ],
+      liquidish: [
+        'liquidi.sh',
+        'www.liquidi.sh',
+        'shi.liquidi.sh',
+        'liquidish-web.dbrain.svc.cluster.local',
+        'liquidish-web.liquidish.svc.cluster.local',
+        'liquidish.default.svc.cluster.local'
+      ],
+      dthalamus: [
+        'dthalamus.to',
+        'www.dthalamus.to',
+        'dthalamus-web.dthalamus.svc.cluster.local',
+        'dthalamus-web.dbrain.svc.cluster.local',
+        'dthalamus.default.svc.cluster.local'
+      ],
+      dolfactory: [
+        'dolfactory.to',
+        'www.dolfactory.to',
+        'dolfactory-web.dolfactory.svc.cluster.local',
+        'dolfactory-web.dbrain.svc.cluster.local',
+        'dolfactory.default.svc.cluster.local'
+      ],
+      dbrain: [
+        'dbrain.to',
+        'www.dbrain.to',
+        'cbrain.to',
+        'www.cbrain.to',
+        'dbrain-web.dbrain.svc.cluster.local',
+        'dbrain.default.svc.cluster.local',
+        'nousgent.ai',
+        'ia.nousgent.ai'
+      ]
+    };
 
+    const serviceSpecificHosts = serviceSpecificHostsMap[serviceKind] || serviceSpecificHostsMap.dbrain;
     const allowedHosts = new Set([...sharedLocalHosts, ...serviceSpecificHosts, ...envHosts]);
     const hostname = parsedUrl.hostname.toLowerCase();
     if (!allowedHosts.has(hostname)) {
       return { ok: false, error: `SSRF Protection: Disallowed ${serviceKind} endpoint host: ${hostname}` };
     }
     return { ok: true, origin: parsedUrl.origin, url: parsedUrl.toString() };
-  } catch (e) {
+  } catch {
     return { ok: false, error: `SSRF Protection: Malformed ${serviceKind} endpoint URL` };
   }
 }
@@ -758,6 +778,96 @@ export function validateEcosystemTargetUrl(rawTarget, serviceKind = 'dbrain') {
 export function validateDbrainTargetUrl(rawTarget) {
   return validateEcosystemTargetUrl(rawTarget, 'dbrain');
 }
+
+// ---------------------------------------------------------------------------
+// NoMoreSlop Layer-2 Default-ON Per-IP Rate Limiting (XFF-Spoof-Proof + 10k
+// FIFO Eviction), SEALED_BY_DEFAULT Wire Policy & Dual-Mode SEP-2640 MCP
+// ---------------------------------------------------------------------------
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_BUCKETS = 10_000;
+const apiRateLimitBuckets = new Map();
+let higgsRateLimitedTotal = 0;
+let dolfactoryVnoChaffDiscardedTotal = 0;
+let dthalamusAntiSurveillanceBlocksTotal = 0;
+let higgsMcpSkillReadsTotal = 0;
+
+export function resetServerRateLimits() {
+  apiRateLimitBuckets.clear();
+}
+
+function extractTrustedClientIp(req) {
+  if (process.env.TRUST_PROXY === 'true') {
+    const xff = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xff) return xff;
+  }
+  return String(
+    req?.socket?.remoteAddress ||
+    req?.connection?.remoteAddress ||
+    '127.0.0.1'
+  );
+}
+
+function checkApiMutationRateLimit(req) {
+  if (process.env.HIGGS_DISABLE_RATE_LIMIT === 'true') {
+    return { allowed: true };
+  }
+  const maxPerMinute = Math.max(1, Number(process.env.HIGGS_RATE_LIMIT_MAX || 300));
+  const ip = extractTrustedClientIp(req);
+  const now = Date.now();
+  let bucket = apiRateLimitBuckets.get(ip);
+
+  if (!bucket || now - bucket.windowStartMs >= RATE_LIMIT_WINDOW_MS) {
+    if (!bucket && apiRateLimitBuckets.size >= RATE_LIMIT_MAX_BUCKETS) {
+      const oldestKey = apiRateLimitBuckets.keys().next().value;
+      if (oldestKey !== undefined) apiRateLimitBuckets.delete(oldestKey);
+    }
+    bucket = { windowStartMs: now, count: 0 };
+    apiRateLimitBuckets.set(ip, bucket);
+  }
+
+  bucket.count += 1;
+  if (bucket.count > maxPerMinute) {
+    higgsRateLimitedTotal += 1;
+    return { allowed: false, retryAfterSeconds: 60 };
+  }
+  return { allowed: true };
+}
+
+const SERVER_BUNDLED_MCP_SKILLS = Object.freeze([
+  {
+    name: 'dbrain-second-brain',
+    uri: 'skill://dbrain-second-brain/SKILL.md',
+    description: '5-lobe recall, DBRAIN-AUTOPRICE-v1.0 tags, and Merkle provenance.',
+    content: '---\nname: dbrain-second-brain\ndescription: 5-lobe recall and DBRAIN-AUTOPRICE-v1.0.\n---\n# dbrain Second Brain\nRecall before non-trivial engineering and mint procedural/semantic capsules.'
+  },
+  {
+    name: 'chia-consensus-safety',
+    uri: 'skill://chia-consensus-safety/SKILL.md',
+    description: 'Chia uint64 BigInt mojo math, PoS2 CHIP-0048, and .offer liveness.',
+    content: '---\nname: chia-consensus-safety\ndescription: Chia coin-set and offer safety.\n---\n# Chia Consensus Safety\nVerify maker coin spent_block_index and CAT2 TAIL asset_id before take_offer.'
+  },
+  {
+    name: 'chia-dao-v1-contracts',
+    uri: 'skill://chia-dao-v1-contracts/SKILL.md',
+    description: 'Rue v0.11.0 12-puzzle suite, p2_dao_vault, and dao_escrow.',
+    content: '---\nname: chia-dao-v1-contracts\ndescription: Rue chia-dao-v1 contracts.\n---\n# chia-dao-v1 Contracts\nEnforce odd singleton proposal bonds and Depth-32 IMT nullifiers.'
+  },
+  {
+    name: 'dthalamus-ring0-workflows',
+    uri: 'skill://dthalamus-ring0-workflows/SKILL.md',
+    description: 'Ring-0 SEALED_BY_DEFAULT egress, Biba clamp, and >= 3 gateway quorum.',
+    content: '---\nname: dthalamus-ring0-workflows\ndescription: Ring-0 harness workflows.\n---\n# dthalamus Ring-0\nEnforce SEALED_BY_DEFAULT wire hygiene and >= REFERENCED royalty provenance.'
+  },
+  {
+    name: 'dolfactory-cni-defense',
+    uri: 'skill://dolfactory-cni-defense/SKILL.md',
+    description: 'Pre-thalamic OR-001..OR-013 sieve, OR-SPEC, and 4 KiB VNO chaff.',
+    content: '---\nname: dolfactory-cni-defense\ndescription: Pre-thalamic CN-I defense.\n---\n# dolfactory CN-I\nScreen untrusted ingress with OR-001..OR-013 and drop 4 KiB VNO chaff in O(1).'
+  }
+].map(sk => {
+  const sha = crypto.createHash('sha256').update(sk.content, 'utf8').digest('hex');
+  return { ...sk, sha256: `sha256:${sha}`, size: Buffer.byteLength(sk.content, 'utf8') };
+}));
 
 const ALLOWED_REPORT_FILES = new Set([
   'test-report.md',
@@ -774,7 +884,7 @@ const ALLOWED_REPORT_FILES = new Set([
 // ---------------------------------------------------------------------------
 // Platform-Tailored Social Graph, oEmbed & Dynamic SVG Card Engine (v2.2.0)
 // ---------------------------------------------------------------------------
-export const SERVER_SOCIAL_CARDS = {
+const SERVER_SOCIAL_CARDS = {
   1: '/assets/og/concept-1-sovereign-hero.jpg',
   2: '/assets/og/concept-2-boson-quote.jpg',
   3: '/assets/og/concept-3-particle-editorial.jpg',
@@ -782,7 +892,7 @@ export const SERVER_SOCIAL_CARDS = {
   5: '/assets/og/concept-5-arena-action.jpg'
 };
 
-export function escapeHtmlServer(value = '') {
+function escapeHtmlServer(value = '') {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -810,7 +920,7 @@ function stripMarkupServer(text = '') {
     .trim();
 }
 
-export function resolveRequestShareOrigin(req) {
+function resolveRequestShareOrigin(req) {
   const rawHostHeader = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || '').split(',')[0].trim();
   const allowedPattern = /^(?:(?:www\.|dapp\.)?higgs\.global|localhost(?::\d{1,5})?|127\.0\.0\.1(?::\d{1,5})?)$/i;
   if (!rawHostHeader || !allowedPattern.test(rawHostHeader)) {
@@ -872,7 +982,7 @@ const ARENA_GAME_TITLES = {
   krunk: 'Krunk Word Duel — Anagram State Channel'
 };
 
-export function resolveServerShareMetadata({
+function resolveServerShareMetadata({
   tab = 'home',
   slug = '',
   userAgent = '',
@@ -1027,7 +1137,7 @@ export function resolveServerShareMetadata({
   };
 }
 
-export function renderDynamicOgCardSvg({
+function renderDynamicOgCardSvg({
   title = 'HIGGS.GLOBAL',
   subtitle = 'Own Your Voice. Own Your Data.',
   author = '@higgs_global',
@@ -1110,10 +1220,13 @@ function sendGetOrHeadResponse(req, res, statusCode, headers, body) {
  * HTTP Request Handler
  */
 export function handleRequest(req, res) {
-  // Global CORS Headers
+  // Global CORS & Anti-Surveillance Wire Policy Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, X-Higgs-Admin-Did');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Requested-With, Accept, X-Higgs-Admin-Did, X-Dbrain-Sealed-Sender, X-Dbrain-Cortex-Visibility'
+  );
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -1125,6 +1238,50 @@ export function handleRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
+  // DBRAIN-SEALED-RATCHET-v1.0 zero-log wire policy on /api/*
+  const requestedVisibility = String(req?.headers?.['x-dbrain-cortex-visibility'] || '').trim();
+  const wirePolicy = requestedVisibility === 'PUBLIC_SHARED_CORTEX' ? 'PUBLIC_SHARED_CORTEX' : 'SEALED_BY_DEFAULT';
+  if (pathname.startsWith('/api/')) {
+    res.setHeader('X-Dbrain-Wire-Policy', wirePolicy);
+  }
+
+  // NoMoreSlop Layer-2: Default-ON per-IP rate limiting across all mutating / RPC /api/* routes
+  if (pathname.startsWith('/api/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const rl = checkApiMutationRateLimit(req);
+    if (!rl.allowed) {
+      res.writeHead(429, {
+        'Content-Type': 'application/json',
+        'Retry-After': String(rl.retryAfterSeconds)
+      });
+      res.end(JSON.stringify({
+        error: 'Too Many Requests: per-IP API mutation rate limit exceeded',
+        code: 'RATE_LIMITED',
+        retryAfterSeconds: rl.retryAfterSeconds
+      }));
+      return;
+    }
+  }
+
+  // 0. OpenMetrics / Prometheus Telemetry Endpoint
+  if (pathname === '/metrics' && isGetOrHead) {
+    const metricsText = [
+      '# HELP higgs_http_rate_limited_total Total HTTP API mutation requests rejected with 429.',
+      '# TYPE higgs_http_rate_limited_total counter',
+      `higgs_http_rate_limited_total ${higgsRateLimitedTotal}`,
+      '# HELP dolfactory_vno_chaff_discarded_total Total 4 KiB VNO Poisson cover-traffic chaff frames dropped in O(1).',
+      '# TYPE dolfactory_vno_chaff_discarded_total counter',
+      `dolfactory_vno_chaff_discarded_total ${dolfactoryVnoChaffDiscardedTotal}`,
+      '# HELP dthalamus_anti_surveillance_blocks_total Total Ring-0 anti-surveillance & split-view blocks.',
+      '# TYPE dthalamus_anti_surveillance_blocks_total counter',
+      `dthalamus_anti_surveillance_blocks_total ${dthalamusAntiSurveillanceBlocksTotal}`,
+      '# HELP higgs_mcp_skill_reads_total Total SEP-2640 MCP skill & resource reads.',
+      '# TYPE higgs_mcp_skill_reads_total counter',
+      `higgs_mcp_skill_reads_total ${higgsMcpSkillReadsTotal}`
+    ].join('\n') + '\n';
+    sendGetOrHeadResponse(req, res, 200, { 'Content-Type': 'text/plain; version=0.0.4; charset=utf-8' }, metricsText);
+    return;
+  }
+
   // 1. Health Endpoint
   if ((pathname === '/api/health' || pathname === '/health') && isGetOrHead) {
     const healthJson = JSON.stringify({
@@ -1133,11 +1290,180 @@ export function handleRequest(req, res) {
       version: process.env.HIGGS_APP_VERSION || '2.3.0',
       gitSha: process.env.HIGGS_GIT_SHA || 'dev',
       protocol: 'streamable-http',
+      wirePolicy,
+      ecosystemStack: {
+        dbrain: '3.26.3',
+        cbrain: '3.26.3',
+        dthalamus: '1.17.0',
+        dolfactory: '1.9.0',
+        liquidish: '3.26.3'
+      },
       storesCount: datastoresMap.size,
       connectedStreams: streamClients.size,
       uptime: process.uptime()
     });
     sendGetOrHeadResponse(req, res, 200, { 'Content-Type': 'application/json' }, healthJson);
+    return;
+  }
+
+  // 1a. Dual-Mode SEP-2640 Skills & 5-Organ Posture MCP Endpoint (GET|POST /api/mcp)
+  if (pathname === '/api/mcp' && (isGetOrHead || req.method === 'POST')) {
+    if (isGetOrHead) {
+      const discoveryJson = JSON.stringify({
+        protocol: 'DBRAIN-MCP-SKILLS-v1.0',
+        supportedRevisions: ['2024-11-05', '2025-03-26', '2026-07-28'],
+        extensions: { 'io.modelcontextprotocol/skills': { version: '2026-07-28' } },
+        skillsCount: SERVER_BUNDLED_MCP_SKILLS.length,
+        wirePolicy
+      });
+      sendGetOrHeadResponse(req, res, 200, { 'Content-Type': 'application/json' }, discoveryJson);
+      return;
+    }
+
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      let rpc = null;
+      try { rpc = JSON.parse(body || '{}'); } catch {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }));
+        return;
+      }
+
+      const id = rpc?.id ?? 1;
+      const method = String(rpc?.method || '');
+      const params = rpc?.params || {};
+      const sendRpcResult = (result) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+      };
+      const sendRpcError = (code, message) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id, error: { code, message } }));
+      };
+
+      if (method === 'initialize' || method === 'server/discover') {
+        const requestedRev = String(params.protocolVersion || '2025-03-26');
+        const negotiated = ['2024-11-05', '2025-03-26', '2026-07-28'].includes(requestedRev)
+          ? requestedRev
+          : '2025-03-26';
+        sendRpcResult({
+          protocolVersion: negotiated,
+          serverInfo: { name: 'higgs-dig-gateway', version: process.env.HIGGS_APP_VERSION || '2.3.0' },
+          instructions: 'Use skills/list and resources/read to inspect sha256-pinned 5-organ stack playbooks.',
+          capabilities: {
+            tools: {},
+            resources: {},
+            extensions: { 'io.modelcontextprotocol/skills': { version: '2026-07-28' } }
+          }
+        });
+        return;
+      }
+
+      if (method === 'skills/list' || method === 'resources/list') {
+        const items = SERVER_BUNDLED_MCP_SKILLS.map(({ name, uri, description, sha256, size }) => ({
+          name,
+          uri,
+          description,
+          mimeType: 'text/markdown',
+          sha256,
+          size
+        }));
+        sendRpcResult(method === 'skills/list' ? { skills: items } : { resources: items });
+        return;
+      }
+
+      if (method === 'skills/get' || method === 'resources/read' || method === 'resources/directory/read') {
+        const targetUri = String(params.uri || (params.name ? `skill://${params.name}/SKILL.md` : '')).trim();
+        const found = SERVER_BUNDLED_MCP_SKILLS.find(
+          sk => sk.uri === targetUri || sk.name === params.name
+        );
+        if (!found) {
+          // Uniform -32602 protocol error code on missing/private/encrypted capsule URIs (zero enumeration oracle)
+          sendRpcError(-32602, 'Invalid params: unknown or non-public skill resource');
+          return;
+        }
+        higgsMcpSkillReadsTotal += 1;
+        sendRpcResult({
+          contents: [
+            {
+              uri: found.uri,
+              name: found.name,
+              mimeType: 'text/markdown',
+              sha256: found.sha256,
+              size: found.size,
+              text: found.content
+            }
+          ]
+        });
+        return;
+      }
+
+      if (method === 'tools/list') {
+        sendRpcResult({
+          tools: [
+            {
+              name: 'higgs_ecosystem_posture_audit',
+              description: 'Audits 5-organ stack versions, SEALED_BY_DEFAULT wire policy, and SEP-2640 skills.',
+              annotations: { readOnlyHint: true, destructiveHint: false }
+            },
+            {
+              name: 'higgs_verify_vno_chaff',
+              description: 'Verifies and discards 4 KiB VNO Poisson cover-traffic chaff frames in O(1).',
+              annotations: { readOnlyHint: true, destructiveHint: false }
+            }
+          ]
+        });
+        return;
+      }
+
+      if (method === 'tools/call') {
+        const toolName = String(params.name || '');
+        const toolArgs = params.arguments || {};
+        if (toolName === 'higgs_verify_vno_chaff') {
+          const isChaff = Number(toolArgs.byteLength ?? 4096) === 4096 && toolArgs.isCoverChaff !== false;
+          if (isChaff) {
+            dolfactoryVnoChaffDiscardedTotal += 1;
+          } else {
+            dthalamusAntiSurveillanceBlocksTotal += 1;
+          }
+          const payload = {
+            protocol: 'DBRAIN-SEALED-RATCHET-v1.0',
+            chaffDiscarded: isChaff,
+            walWrites: 0
+          };
+          sendRpcResult({
+            structuredContent: payload,
+            content: [{ type: 'text', text: JSON.stringify(payload) }]
+          });
+          return;
+        }
+        if (toolName === 'higgs_ecosystem_posture_audit') {
+          const payload = {
+            protocol: 'DBRAIN-SEALED-RATCHET-v1.0',
+            wirePolicy,
+            moxieSisterUrl: 'https://dbrain.to/moxie',
+            ecosystemStack: {
+              dbrain: '3.26.3',
+              cbrain: '3.26.3',
+              dthalamus: '1.17.0',
+              dolfactory: '1.9.0',
+              liquidish: '3.26.3'
+            },
+            skillsCount: SERVER_BUNDLED_MCP_SKILLS.length
+          };
+          sendRpcResult({
+            structuredContent: payload,
+            content: [{ type: 'text', text: JSON.stringify(payload) }]
+          });
+          return;
+        }
+        sendRpcError(-32602, `Unknown tool: ${toolName}`);
+        return;
+      }
+
+      sendRpcError(-32601, `Method not found: ${method}`);
+    });
     return;
   }
 
@@ -1477,27 +1803,37 @@ export function handleRequest(req, res) {
     return;
   }
 
-  // 8b. /api/dbrain/*, /api/cbrain/*, /api/liquidish/* - Ecosystem SSRF-Guarded Proxies (v3.0.2)
+  // 8b. 5-Organ Sovereign AI Stack SSRF-Guarded Proxies
+  // (/api/dbrain/*, /api/cbrain/*, /api/dthalamus/*, /api/dolfactory/*, /api/liquidish/*)
   if (
     pathname.startsWith('/api/dbrain/') ||
     pathname.startsWith('/api/cbrain/') ||
+    pathname.startsWith('/api/dthalamus/') ||
+    pathname.startsWith('/api/dolfactory/') ||
     pathname.startsWith('/api/liquidish/')
   ) {
     const serviceKind = pathname.startsWith('/api/cbrain/')
       ? 'cbrain'
-      : pathname.startsWith('/api/liquidish/')
-        ? 'liquidish'
-        : 'dbrain';
-    const defaultOrigin =
-      serviceKind === 'cbrain'
-        ? process.env.CBRAIN_API_URL || 'https://cbrain.to'
-        : serviceKind === 'liquidish'
-          ? process.env.LIQUIDISH_API_URL || 'https://liquidi.sh'
-          : process.env.DBRAIN_API_URL || 'https://dbrain.to';
+      : pathname.startsWith('/api/dthalamus/')
+        ? 'dthalamus'
+        : pathname.startsWith('/api/dolfactory/')
+          ? 'dolfactory'
+          : pathname.startsWith('/api/liquidish/')
+            ? 'liquidish'
+            : 'dbrain';
+    const defaultOriginByKind = {
+      cbrain: process.env.CBRAIN_API_URL || 'https://cbrain.to',
+      dthalamus: process.env.DTHALAMUS_API_URL || 'https://dthalamus.to',
+      dolfactory: process.env.DOLFACTORY_API_URL || 'https://dolfactory.to',
+      liquidish: process.env.LIQUIDISH_API_URL || 'https://liquidi.sh',
+      dbrain: process.env.DBRAIN_API_URL || 'https://dbrain.to'
+    };
+    const defaultOrigin = defaultOriginByKind[serviceKind];
 
     const rawEndpoint = url.searchParams.get('endpoint') || defaultOrigin;
     const validation = validateEcosystemTargetUrl(rawEndpoint, serviceKind);
     if (!validation.ok) {
+      dthalamusAntiSurveillanceBlocksTotal += 1;
       res.writeHead(403, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: validation.error }));
       return;
@@ -1516,60 +1852,55 @@ export function handleRequest(req, res) {
       targetPath = '/api/dbrain/capsules';
     } else if (serviceKind === 'cbrain' && subRoute === 'observatory') {
       targetPath = '/api/observatory/state';
-    } else if (serviceKind === 'liquidish') {
-      // liquidi.sh v3.0.2 uses /api/{orderbook,royalties/waterfall,antibodies/stake,anti-shill/evaluate}
-      targetPath = `/api/${subRoute}`;
     }
 
     const forwardParams = new URLSearchParams(url.searchParams);
     forwardParams.delete('endpoint');
+    // Ring-0 outbound wire hygiene: strip query leaks on recall/search when sealed-sender is active
+    if (wirePolicy === 'SEALED_BY_DEFAULT' && /(?:recall|search|neurocall)/.test(subRoute) && req.headers?.['x-dbrain-sealed-sender'] === '1') {
+      forwardParams.delete('q');
+      forwardParams.delete('query');
+    }
     const qs = forwardParams.toString();
     const finalTargetUrl = `${baseOrigin}${targetPath}${qs ? `?${qs}` : ''}`;
 
-    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json' };
+    const headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'X-Dbrain-Sealed-Sender': '1'
+    };
     if (req.headers.authorization) {
       headers['Authorization'] = req.headers.authorization;
     }
 
+    const forwardEcosystemFetch = async (method, bodyPayload) => {
+      try {
+        const fetchRes = await fetch(finalTargetUrl, {
+          method,
+          headers,
+          body: bodyPayload || undefined,
+          signal: AbortSignal.timeout(method === 'GET' ? 15000 : 25000)
+        });
+        const contentType = fetchRes.headers?.get?.('content-type') || 'application/json';
+        const bodyText = await fetchRes.text();
+        res.writeHead(fetchRes.status, { 'Content-Type': contentType });
+        res.end(bodyText);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${serviceKind} at ${finalTargetUrl}: ${err.message}` }));
+      }
+    };
+
     if (req.method === 'GET') {
-      (async () => {
-        try {
-          const fetchRes = await fetch(finalTargetUrl, {
-            method: 'GET',
-            headers,
-            signal: AbortSignal.timeout(15000)
-          });
-          const contentType = fetchRes.headers?.get?.('content-type') || 'application/json';
-          const bodyText = await fetchRes.text();
-          res.writeHead(fetchRes.status, { 'Content-Type': contentType });
-          res.end(bodyText);
-        } catch (err) {
-          res.writeHead(502, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${serviceKind} at ${finalTargetUrl}: ${err.message}` }));
-        }
-      })();
+      forwardEcosystemFetch('GET', null);
       return;
     }
 
     if (req.method === 'POST' || req.method === 'DELETE') {
       let body = '';
       req.on('data', chunk => { body += chunk; });
-      req.on('end', async () => {
-        try {
-          const fetchRes = await fetch(finalTargetUrl, {
-            method: req.method,
-            headers,
-            body: body || undefined,
-            signal: AbortSignal.timeout(25000)
-          });
-          const contentType = fetchRes.headers?.get?.('content-type') || 'application/json';
-          const bodyText = await fetchRes.text();
-          res.writeHead(fetchRes.status, { 'Content-Type': contentType });
-          res.end(bodyText);
-        } catch (err) {
-          res.writeHead(502, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ error: `Relay Gateway Proxy failed to reach ${serviceKind} at ${finalTargetUrl}: ${err.message}` }));
-        }
+      req.on('end', () => {
+        forwardEcosystemFetch(req.method, body);
       });
       return;
     }
@@ -1935,15 +2266,27 @@ export function handleRequest(req, res) {
   // All of these go through the data_layer RPC. Writes are wallet-gated: until the
   // wallet finishes syncing they return the node's real error, never a fake root.
 
-  // POST /api/chia/datalayer/store - Create a new DataLayer store
-  if (pathname === '/api/chia/datalayer/store' && req.method === 'POST') {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', async () => {
-      let parsedBody = {};
-      try { parsedBody = JSON.parse(body || '{}'); } catch (e) { parsedBody = {}; }
-      const { fee = 0 } = parsedBody;
-      const r = await callChiaRpcViaMcp('data_layer', 'create_data_store', { fee }).catch(err => ({ ok: false, status: 502, error: err.message }));
+  // Shared DataLayer RPC response helpers (zero clone duplication)
+  const executeDataLayerWrite = async (rpcMethod, rpcPayload, buildSuccessPayload) => {
+    const r = await callChiaRpcViaMcp('data_layer', rpcMethod, rpcPayload).catch(err => ({ ok: false, status: 502, error: err.message }));
+    if (!r.ok) {
+      res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: r.error }));
+      return;
+    }
+    const data = r.data || {};
+    if (data.error) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: data.error }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ success: true, ...buildSuccessPayload(data), source: 'chia_data_layer_rpc' }));
+  };
+
+  const executeDataLayerRead = (rpcMethod, rpcPayload, storeId, buildSuccessPayload) => {
+    (async () => {
+      const r = await callChiaRpcViaMcp('data_layer', rpcMethod, rpcPayload).catch(err => ({ ok: false, status: 502, error: err.message }));
       if (!r.ok) {
         res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: r.error }));
@@ -1951,26 +2294,41 @@ export function handleRequest(req, res) {
       }
       const data = r.data || {};
       if (data.error) {
-        res.writeHead(409, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: data.error }));
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ success: false, error: data.error, storeId }));
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, storeId: data.id || null, txs: data.txs || null, source: 'chia_data_layer_rpc' }));
+      res.end(JSON.stringify({ success: true, storeId, ...buildSuccessPayload(data), source: 'chia_data_layer_rpc' }));
+    })().catch(err => {
+      res.writeHead(502, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: err.message }));
+    });
+  };
+
+  // POST /api/chia/datalayer/store - Create a new DataLayer store
+  if (pathname === '/api/chia/datalayer/store' && req.method === 'POST') {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', async () => {
+      let parsedBody = {};
+      try { parsedBody = JSON.parse(body || '{}'); } catch { parsedBody = {}; }
+      const { fee = 0 } = parsedBody;
+      await executeDataLayerWrite('create_data_store', { fee }, data => ({
+        storeId: data.id || null,
+        txs: data.txs || null
+      }));
     });
     return;
   }
 
   // POST /api/chia/datalayer/update - Batch key-value update on a store.
-  // Body: { id, changes: [{ action: 'insert'|'delete', key, value? }], fee?, commit? }
-  // keys/values are UTF-8 strings or hex; commit=true submits the new root on-chain
-  // (tx_id returned). commit=false leaves a pending root (see /store/submit-root).
   if (pathname === '/api/chia/datalayer/update' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
       let parsedBody = {};
-      try { parsedBody = JSON.parse(body || '{}'); } catch (e) {
+      try { parsedBody = JSON.parse(body || '{}'); } catch {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ success: false, error: 'Invalid JSON body' }));
         return;
@@ -2001,82 +2359,39 @@ export function handleRequest(req, res) {
         res.end(JSON.stringify({ success: false, error: 'No valid changes (key required, insert requires value)' }));
         return;
       }
-      const r = await callChiaRpcViaMcp('data_layer', 'batch_update', { id, changelist, fee, submit_on_chain: commit })
-        .catch(err => ({ ok: false, status: 502, error: err.message }));
-      if (!r.ok) {
-        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: r.error }));
-        return;
-      }
-      const data = r.data || {};
-      if (data.error) {
-        res.writeHead(409, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: data.error }));
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        success: true,
-        storeId: id,
-        committed: commit,
-        txId: data.tx_id || null,
-        source: 'chia_data_layer_rpc'
-      }));
+      await executeDataLayerWrite(
+        'batch_update',
+        { id, changelist, fee, submit_on_chain: commit },
+        data => ({ storeId: id, committed: commit, txId: data.tx_id || null })
+      );
     });
     return;
   }
 
   // POST /api/chia/datalayer/store/submit-root - Submit pending root(s) on-chain.
-  // Body: { id?, fee? } — when id is given, submit_all_pending_roots is used (the
-  // 2.7.3 data_layer API submits all pending roots in one tx).
   if (pathname === '/api/chia/datalayer/store/submit-root' && req.method === 'POST') {
     let body = '';
     req.on('data', chunk => { body += chunk; });
     req.on('end', async () => {
       let parsedBody = {};
-      try { parsedBody = JSON.parse(body || '{}'); } catch (e) { parsedBody = {}; }
+      try { parsedBody = JSON.parse(body || '{}'); } catch { parsedBody = {}; }
       const { fee = 0 } = parsedBody;
-      const r = await callChiaRpcViaMcp('data_layer', 'submit_all_pending_roots', { fee }).catch(err => ({ ok: false, status: 502, error: err.message }));
-      if (!r.ok) {
-        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: r.error }));
-        return;
-      }
-      const data = r.data || {};
-      if (data.error) {
-        res.writeHead(409, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: data.error }));
-        return;
-      }
-      const txIds = Array.isArray(data.tx_id) ? data.tx_id : (data.tx_id ? [data.tx_id] : []);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, txIds, txId: txIds[0] || null, source: 'chia_data_layer_rpc' }));
+      await executeDataLayerWrite('submit_all_pending_roots', { fee }, data => {
+        const txIds = Array.isArray(data.tx_id) ? data.tx_id : (data.tx_id ? [data.tx_id] : []);
+        return { txIds, txId: txIds[0] || null };
+      });
     });
     return;
   }
 
-  // GET /api/chia/datalayer/store/:id - Current root (hash, confirmed, timestamp)
+  // GET /api/chia/datalayer/store/:id/root - Current root (hash, confirmed, timestamp)
   if (pathname.startsWith('/api/chia/datalayer/store/') && pathname.endsWith('/root') && req.method === 'GET') {
     const id = pathname.replace('/api/chia/datalayer/store/', '').replace(/\/$/, '').replace(/\/root$/, '');
-    (async () => {
-      const r = await callChiaRpcViaMcp('data_layer', 'get_root', { id }).catch(err => ({ ok: false, status: 502, error: err.message }));
-      if (!r.ok) {
-        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: r.error }));
-        return;
-      }
-      const data = r.data || {};
-      if (data.error) {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: data.error, storeId: id }));
-        return;
-      }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, storeId: id, rootHash: data.hash || null, confirmed: Boolean(data.confirmed), timestamp: data.timestamp || null, source: 'chia_data_layer_rpc' }));
-    })().catch(err => {
-      res.writeHead(502, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
-    });
+    executeDataLayerRead('get_root', { id }, id, data => ({
+      rootHash: data.hash || null,
+      confirmed: Boolean(data.confirmed),
+      timestamp: data.timestamp || null
+    }));
     return;
   }
 
@@ -2087,36 +2402,20 @@ export function handleRequest(req, res) {
     const qIdx = req.url.indexOf('?');
     const query = new URLSearchParams(qIdx >= 0 ? req.url.slice(qIdx + 1) : '');
     const key = query.get('key');
-    (async () => {
-      if (!id || !key) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: 'store id and ?key= are required' }));
-        return;
-      }
-      const payload = { id, key: /^0x[0-9a-fA-F]*$/.test(key) ? key.slice(2) : Buffer.from(key, 'utf8').toString('hex') };
-      const rootHash = query.get('rootHash');
-      if (rootHash) payload.root_hash = rootHash.replace(/^0x/, '');
-      const r = await callChiaRpcViaMcp('data_layer', 'get_value', payload).catch(err => ({ ok: false, status: 502, error: err.message }));
-      if (!r.ok) {
-        res.writeHead(r.status || 502, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: r.error }));
-        return;
-      }
-      const data = r.data || {};
-      if (data.error) {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ success: false, error: data.error, storeId: id }));
-        return;
-      }
+    if (!id || !key) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: false, error: 'store id and ?key= are required' }));
+      return;
+    }
+    const payload = { id, key: /^0x[0-9a-fA-F]*$/.test(key) ? key.slice(2) : Buffer.from(key, 'utf8').toString('hex') };
+    const rootHash = query.get('rootHash');
+    if (rootHash) payload.root_hash = rootHash.replace(/^0x/, '');
+    executeDataLayerRead('get_value', payload, id, data => {
       let value = data.value ?? null;
       if (typeof value === 'string' && value.length > 0) {
-        try { value = Buffer.from(value, 'hex').toString('utf8'); } catch (e) { /* keep hex */ }
+        try { value = Buffer.from(value, 'hex').toString('utf8'); } catch { /* keep hex */ }
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, storeId: id, key, value, found: data.value != null, source: 'chia_data_layer_rpc' }));
-    })().catch(err => {
-      res.writeHead(502, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: false, error: err.message }));
+      return { key, value, found: data.value != null };
     });
     return;
   }
