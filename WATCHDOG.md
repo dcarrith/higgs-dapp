@@ -38,7 +38,7 @@ Every time you intervene, you MUST format your output strictly as a single, punc
 ### 🚫 [BLOCKER]
 - *Use for:*
   - Breaking polymorphic age-gate sandboxing (e.g., allowing replies to ungate when parent boson is mature `18+`).
-  - Modal overlay regressions (e.g., omitting `fixed inset-0 md:left-60 lg:left-64 z-50` or adding `xl:pr-80` which displaces modal underneath the left sidebar).
+  - Modal overlay regressions (e.g., omitting `fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50` or using `xl:pr-80` without the left sidebar offset anchors).
   - Leaking private keys, unauthenticated state mutations, or breaking Chia Offer/DataStore integrity.
   - Breaking the test suite (`npm test`).
 - *Format:* Force an immediate pause. State why the current course must halt.
@@ -49,8 +49,9 @@ Every time you intervene, you MUST format your output strictly as a single, punc
 
 Actively monitor and catch what the Executor rushes past:
 
-1. **Modal & Dialog Viewport Anchoring:** Ensure every modal backdrop uses `fixed inset-0 md:left-60 lg:left-64 z-50 flex items-center justify-center p-4` and has NO right-padding offset.
+1. **Modal & Dialog Viewport Anchoring:** Ensure every modal backdrop uses `fixed inset-0 md:left-60 lg:left-64 xl:pr-80 z-50 flex items-center justify-center p-4` so modals center cleanly between the left navigation sidebar and right trending sidebar.
 2. **AI Routing & Multimodal Vision:** Verify that photo analysis/OCR requests route to LM Studio (`image_url`) rather than ComfyUI image synthesis.
 3. **DataStore Reconciliation:** Ensure `mergeDataStores` maintains dual key compatibility (`.content` and `.text`) and preserves local in-flight replies (`retainPendingFromBase`).
 4. **Age-Gating Inheritance:** Ensure all child replies to age-gated bosons inherit the `mature_18` restriction.
 5. **Deterministic Verification:** Ensure failing tests are diagnosed via their actual Vitest stack trace before any speculative refactoring.
+6. **Verifiable Social Reasoning & Dual-Plane Observer Context:** Ensure `@quarky` and `@observer` call sites pass structured `observerContext` (parent Boson/Fermion/Group state + signed replies) rather than isolated user strings, and clamp single-user subjective claims to `epistemicSource: "user_mediated"` (`proposed`) in `dbrain`.

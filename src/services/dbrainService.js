@@ -720,6 +720,7 @@ export async function rememberInDbrain(
     tags = [],
     spoTriples = [],
     taintedByExternalInput = false,
+    epistemicSource = 'corroborated',
     derivationTokens = null,
     turns = null,
     authorDid = 'did:chia:quarky_ai_agent'
@@ -732,6 +733,11 @@ export async function rememberInDbrain(
   const cleanTitle = String(title || 'Quarky AI Synthesized Memory Capsule').trim().slice(0, 160);
   const cleanContent = String(content || '').trim();
   const rawTags = Array.isArray(tags) ? tags.map(t => String(t).trim()).filter(Boolean) : ['quarky', 'higgs'];
+  const isUserMediated = epistemicSource === 'user_mediated';
+
+  if (isUserMediated && !rawTags.includes('epistemic:user-mediated')) {
+    rawTags.push('epistemic:user-mediated');
+  }
 
   const specOdor = sniffSpecializationOdors(`${cleanTitle} ${cleanContent}`);
   if (!rawTags.some(t => t.startsWith('spec:'))) {
@@ -747,7 +753,7 @@ export async function rememberInDbrain(
   const bibaClamp = clampBibaEpistemicModality({
     spoTriples,
     tags: rawTags,
-    isEpisodeTainted: Boolean(taintedByExternalInput)
+    isEpisodeTainted: Boolean(taintedByExternalInput || isUserMediated)
   });
   const cleanTags = bibaClamp.tags;
 
@@ -764,6 +770,8 @@ export async function rememberInDbrain(
     content: cleanContent,
     tags: cleanTags,
     spoTriples: bibaClamp.spoTriples,
+    epistemicSource,
+    corroborationStatus: isUserMediated ? 'USER_MEDIATED_PROPOSED' : 'CORROBORATED_MULTI_DID',
     epistemicModality: bibaClamp.demoted ? 'proposed' : 'asserted',
     trustedHostOracle: bibaClamp.trustedHostOracle,
     authorDid,
@@ -989,7 +997,12 @@ export function formatDbrainContextForPrompt(capsules = [], storeId = DEFAULT_PR
     const capId = c.id || c.capsuleId || `CAP-${idx + 1}`;
     const lobe = (c.lobe || 'semantic').toUpperCase();
     const root = c.merkleRoot ? `${String(c.merkleRoot).slice(0, 10)}...${String(c.merkleRoot).slice(-4)}` : 'verified';
-    return `  [${idx + 1}] [${capId} | Lobe: ${lobe} | Root: ${root}] "${c.title || 'Memory'}": ${c.content || c.summary || ''}`;
+    const isMediated =
+      c.epistemicSource === 'user_mediated' ||
+      c.epistemicModality === 'proposed' ||
+      (Array.isArray(c.tags) && c.tags.includes('epistemic:user-mediated'));
+    const epistemicTag = isMediated ? ' | Epistemic: PROPOSED/USER-MEDIATED (uncorroborated)' : ' | Epistemic: CORROBORATED';
+    return `  [${idx + 1}] [${capId} | Lobe: ${lobe} | Root: ${root}${epistemicTag}] "${c.title || 'Memory'}": ${c.content || c.summary || ''}`;
   });
 
   return (

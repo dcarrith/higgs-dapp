@@ -10,6 +10,7 @@ import { queryQuarkyFactCheck, subscribeQuarkyQueue, clearQuarkyQueue, removeQua
 import { subscribeAegisLogs, clearAegisLogs, overrideContentRating } from '../../services/quarkyAegisModeratorService';
 import { formatDisplayHandle } from '../../services/xcHandleService';
 import { fetchBlockchainState } from '../../services/chiaRpcService';
+import FuseSocialReasoningLab from './FuseSocialReasoningLab';
 import {
   DBRAIN_VERSION,
   DBRAIN_LOBES,
@@ -2721,6 +2722,13 @@ export default function AdminDashboard() {
                     })()}
                   </div>
                 </div>
+
+                <FuseSocialReasoningLab
+                  onFrameRecorded={(frame) => {
+                    setCerebrealFrames(getCerebrealFrames());
+                    if (frame?.id) setSelectedFrameId(frame.id);
+                  }}
+                />
               </div>
             </div>
           ) : (
@@ -2830,6 +2838,12 @@ export default function AdminDashboard() {
                               <span className="text-[10px] px-1.5 py-0.2 rounded bg-pink-950/60 border border-pink-500/40 text-pink-300 font-mono flex items-center gap-1" title={`Recalled from ${item.dbrainRecall.source}`}>
                                 <Layers className="w-3 h-3" />
                                 dbrain ({item.dbrainRecall.count})
+                              </span>
+                            )}
+                            {item.observerMeta?.scopeSummaryPill && (
+                              <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 font-mono flex items-center gap-1">
+                                <Eye className="w-3 h-3" aria-hidden="true" />
+                                {item.observerMeta.scopeSummaryPill}
                               </span>
                             )}
                           </div>

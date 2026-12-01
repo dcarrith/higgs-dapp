@@ -14,6 +14,8 @@ import { formatDisplayHandle, getXcHandleForAddress } from '../../services/xcHan
 import MintQuarkyNftModal from '../NFTs/MintQuarkyNftModal';
 import NotBotVerifyModal from '../Identity/NotBotVerifyModal';
 import ShareLinkButton from '../Common/ShareLinkButton';
+import ObserverReplyInsight, { AegisTrajectoryBanner } from '../Common/ObserverReplyInsight';
+import { OBSERVER_AGENT_DID, OBSERVER_AGENT_HANDLE } from '../../services/verifiableSocialReasoningService';
 import {
   toggleGiveMass,
   getItemMassCount,
@@ -391,17 +393,19 @@ export default function BosonFeed({ initialSlug = '' }) {
     try {
       const sigData = await signMessage(newBosonText);
       const textToSubmit = newBosonText.trim();
-      const hasQuarkyMention = textToSubmit.toLowerCase().includes('@quarky');
+      const hasQuarkyMention = /@(quarky|observer)\b/i.test(textToSubmit);
+      const isObserverDirect = /@observer\b/i.test(textToSubmit) && !/@quarky\b/i.test(textToSubmit);
       const authorXchHandle = formatDisplayHandle(address, profile?.username);
       const authorDisplayName = (profile?.displayName ? profile.displayName.replace(/\s*\([^)]*\)/g, '') : null) || authorXchHandle || 'Node Operator';
 
       const pendingReplyId = `pending_quarky_${Date.now()}`;
       const pendingQuarkyReply = {
         id: pendingReplyId,
-        author: 'did:chia:quarky_ai_halo',
-        authorName: '@quarky',
-        text: '@quarky is thinking...',
+        author: isObserverDirect ? OBSERVER_AGENT_DID : 'did:chia:quarky_ai_halo',
+        authorName: isObserverDirect ? OBSERVER_AGENT_HANDLE : '@quarky',
+        text: isObserverDirect ? `${OBSERVER_AGENT_HANDLE} is auditing DataLayer facts...` : '@quarky is thinking...',
         timestamp: 'Just now',
+        createdAtTimestamp: Date.now(),
         isAi: true,
         isPending: true
       };
@@ -409,7 +413,8 @@ export default function BosonFeed({ initialSlug = '' }) {
       const safetyEval = evaluateContentSafety({
         text: textToSubmit,
         image: attachedImage,
-        author: authorDisplayName
+        author: authorDisplayName,
+        isVerifiedFounderOrAdmin: Boolean(isConnected && (isAdmin || isHiggsDaoFounder))
       });
 
       const nowIso = new Date().toISOString();
@@ -453,6 +458,7 @@ export default function BosonFeed({ initialSlug = '' }) {
         safetyCategory: safetyEval.safetyCategory,
         requiresAgeVerification: safetyEval.requiresAgeVerification,
         supportCard: safetyEval.supportCard,
+        trajectoryAdvisory: safetyEval.trajectoryAdvisory || null,
         onChainThreatFlags: safetyEval.onChainThreatFlags || [],
         autoTaggedBy: safetyEval.autoTaggedBy,
         security_policies: {
@@ -507,8 +513,20 @@ export default function BosonFeed({ initialSlug = '' }) {
           attachedImage: newBoson.image,
           onProgress: handleProgress,
           workflowConfig: { ...quarkyWorkflowConfig, bosonId: newBoson.id, replyId: pendingReplyId },
-          userCredentials: userCredentialsWithFounder
-        }).then(quarkyReplyText => {
+          userCredentials: userCredentialsWithFounder,
+          observerContext: {
+            parentId: newBoson.id,
+            parentAuthor: authorDisplayName,
+            parentDid: address,
+            parentContent: '',
+            parentMerkleRoot: newBoson.merkleRoot,
+            nftOffer: attachedNftPayload,
+            threadReplies: [],
+            enableNeuralObserverPass: true
+          },
+          returnStructured: true
+        }).then(quarkyOut => {
+          const quarkyReplyText = typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText;
           const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
           const generatedImgUrl = imgMatch ? imgMatch[1] : null;
 
@@ -517,9 +535,10 @@ export default function BosonFeed({ initialSlug = '' }) {
 
           const quarkyReply = {
             id: `reply_quarky_${replyNowTs}`,
-            author: 'did:chia:quarky_ai_halo',
-            authorName: '@quarky',
+            author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+            authorName: quarkyOut?.agentHandle || '@quarky',
             text: quarkyReplyText,
+            observerMeta: quarkyOut?.observerMeta || null,
             timestamp: 'Just now',
             createdAt: replyNowIso,
             createdAtTimestamp: replyNowTs,
@@ -635,7 +654,10 @@ export default function BosonFeed({ initialSlug = '' }) {
 
     const safetyEval = evaluateContentSafety(replyText.trim(), {
       author: address,
-      authorName: authorDisplayName
+      authorName: authorDisplayName,
+      parentContent: current.content,
+      threadReplies: current.replies,
+      isVerifiedFounderOrAdmin: Boolean(isConnected && (isAdmin || isHiggsDaoFounder))
     });
 
     const newReply = {
@@ -649,7 +671,8 @@ export default function BosonFeed({ initialSlug = '' }) {
       contentRating: isCurrentMature ? 'mature_18' : safetyEval.contentRating,
       safetyCategory: isCurrentMature ? (current.safetyCategory || 'mature_18') : safetyEval.safetyCategory,
       requiresAgeVerification: Boolean(isCurrentMature || safetyEval.requiresAgeVerification),
-      isMature: Boolean(isCurrentMature || safetyEval.isMature)
+      isMature: Boolean(isCurrentMature || safetyEval.isMature),
+      trajectoryAdvisory: safetyEval.trajectoryAdvisory || null
     };
 
     const updated = {
@@ -662,14 +685,16 @@ export default function BosonFeed({ initialSlug = '' }) {
     if (addBosonToDataStore) addBosonToDataStore(updated);
     setReplyText('');
 
-    if (replyText.toLowerCase().includes('@quarky')) {
+    if (/@(quarky|observer)\b/i.test(replyText)) {
+      const isReplyObserverDirect = /@observer\b/i.test(replyText) && !/@quarky\b/i.test(replyText);
       const pendingReplyId = `pending_quarky_${Date.now()}`;
       const pendingReply = {
         id: pendingReplyId,
-        author: 'did:chia:quarky_ai_halo',
-        authorName: '@quarky',
-        text: '@quarky is thinking...',
+        author: isReplyObserverDirect ? OBSERVER_AGENT_DID : 'did:chia:quarky_ai_halo',
+        authorName: isReplyObserverDirect ? OBSERVER_AGENT_HANDLE : '@quarky',
+        text: isReplyObserverDirect ? `${OBSERVER_AGENT_HANDLE} is auditing thread facts...` : '@quarky is thinking...',
         timestamp: 'Just now',
+        createdAtTimestamp: Date.now(),
         isAi: true,
         isPending: true
       };
@@ -700,8 +725,20 @@ export default function BosonFeed({ initialSlug = '' }) {
         attachedImage: current.image,
         onProgress: handleReplyProgress,
         workflowConfig: { ...quarkyWorkflowConfig, bosonId, replyId: pendingReplyId },
-        userCredentials: userCredentialsWithFounder
-      }).then(quarkyReplyText => {
+        userCredentials: userCredentialsWithFounder,
+        observerContext: {
+          parentId: bosonId,
+          parentAuthor: current.authorName,
+          parentDid: current.author,
+          parentContent: current.content,
+          parentMerkleRoot: current.merkleRoot,
+          nftOffer: current.nft,
+          threadReplies: current.replies,
+          enableNeuralObserverPass: true
+        },
+        returnStructured: true
+      }).then(quarkyOut => {
+        const quarkyReplyText = typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText;
         const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
         const generatedImgUrl = imgMatch ? imgMatch[1] : null;
 
@@ -709,16 +746,17 @@ export default function BosonFeed({ initialSlug = '' }) {
         const replyNowTs = Date.now();
 
         const aiSafetyEval = evaluateContentSafety(quarkyReplyText, {
-          author: 'did:chia:quarky_ai_halo',
-          authorName: '@quarky',
+          author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+          authorName: quarkyOut?.agentHandle || '@quarky',
           image: generatedImgUrl
         });
 
         const quarkyReply = {
           id: `reply_quarky_${replyNowTs}`,
-          author: 'did:chia:quarky_ai_halo',
-          authorName: '@quarky',
+          author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+          authorName: quarkyOut?.agentHandle || '@quarky',
           text: quarkyReplyText,
+          observerMeta: quarkyOut?.observerMeta || null,
           timestamp: 'Just now',
           createdAt: replyNowIso,
           createdAtTimestamp: replyNowTs,
@@ -755,6 +793,67 @@ export default function BosonFeed({ initialSlug = '' }) {
         }
       });
     }
+  };
+
+  const handleBosonClarificationChip = (targetBoson, chip) => {
+    if (!targetBoson || !chip) return;
+    const pendingReplyId = `pending_quarky_${Date.now()}`;
+    const pendingReply = {
+      id: pendingReplyId,
+      author: 'did:chia:quarky_ai_halo',
+      authorName: '@quarky',
+      text: '@quarky is running a stateless Observer re-score...',
+      timestamp: 'Just now',
+      createdAtTimestamp: Date.now(),
+      isAi: true,
+      isPending: true
+    };
+    const nonAiReplies = (targetBoson.replies || []).filter(r => !r.isAi && !r.isPending);
+    setBosons(prev => prev.map(b => b.id === targetBoson.id ? { ...b, replies: [...(b.replies || []), pendingReply] } : b));
+
+    queryQuarkyFactCheck({
+      postContent: `@quarky ${chip.appendContextPrompt}`,
+      postAuthor: profile?.displayName || formatDisplayHandle(address, profile?.username) || '@citizen',
+      endpoint: quarkyEndpoint,
+      token: quarkyToken,
+      model: quarkyModel,
+      comfyUiEndpoint,
+      postType: 'Boson Stateless Re-Score',
+      attachedImage: targetBoson.image,
+      userCredentials: userCredentialsWithFounder,
+      statelessRescore: true,
+      observerContext: {
+        parentId: targetBoson.id,
+        parentAuthor: targetBoson.authorName,
+        parentDid: targetBoson.author,
+        parentContent: targetBoson.content,
+        parentMerkleRoot: targetBoson.merkleRoot,
+        nftOffer: targetBoson.nft,
+        threadReplies: nonAiReplies,
+        enableNeuralObserverPass: true
+      },
+      returnStructured: true
+    }).then(quarkyOut => {
+      const replyNowTs = Date.now();
+      const rescoredReply = {
+        id: `reply_quarky_${replyNowTs}`,
+        author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+        authorName: quarkyOut?.agentHandle || '@quarky',
+        text: typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText,
+        observerMeta: quarkyOut?.observerMeta || null,
+        timestamp: 'Just now',
+        createdAt: new Date().toISOString(),
+        createdAtTimestamp: replyNowTs,
+        isAi: true
+      };
+      setBosons(prev => prev.map(b => {
+        if (b.id !== targetBoson.id) return b;
+        const clean = (b.replies || []).filter(r => r.id !== pendingReplyId && !r.isPending);
+        const persisted = { ...b, updatedAtTimestamp: replyNowTs, replies: [...clean, rescoredReply] };
+        if (typeof addBosonToDataStore === 'function') addBosonToDataStore(persisted);
+        return persisted;
+      }));
+    });
   };
 
   const handleExecuteTip = (e) => {
@@ -1290,6 +1389,10 @@ export default function BosonFeed({ initialSlug = '' }) {
                       </button>
                     </div>
                   )}
+
+                  {boson.trajectoryAdvisory && (
+                    <AegisTrajectoryBanner advisory={boson.trajectoryAdvisory} itemKey={boson.id} />
+                  )}
                   </>
                 )}
                 </div>
@@ -1476,10 +1579,10 @@ export default function BosonFeed({ initialSlug = '' }) {
                                   : 'bg-black/40 border border-cyan-500/10'
                               }`}
                             >
-                              {(reply.isAi || (reply.authorName && reply.authorName.includes('@quarky'))) && (
+                              {(reply.isAi || (reply.authorName && (reply.authorName.includes('@quarky') || reply.authorName.includes('@observer')))) && (
                                 <div className="absolute -top-3 right-3 px-2 py-0.5 rounded-t-lg rounded-b-sm bg-cyan-950 border border-cyan-400 text-cyan-300 text-[9px] font-extrabold uppercase font-mono shadow-[0_-2px_8px_rgba(0,255,255,0.3)] flex items-center gap-1">
-                                  <span className="animate-pulse">⚛️</span>
-                                  <span>STRYX HALO AI</span>
+                                  <span className="animate-pulse" aria-hidden="true">{reply.authorName?.includes('@observer') ? '👁️' : '⚛️'}</span>
+                                  <span>{reply.authorName?.includes('@observer') ? 'AUTO-FACTCHECKER' : 'STRYX HALO AI'}</span>
                                 </div>
                               )}
                               <div className="flex items-center justify-between font-mono">
@@ -1492,7 +1595,19 @@ export default function BosonFeed({ initialSlug = '' }) {
                                   <span>{reply.text}</span>
                                 </div>
                               ) : (
-                                renderMarkdownText(reply.text, setLightboxImageUrl, boson.image)
+                                <>
+                                  {renderMarkdownText(reply.text, setLightboxImageUrl, boson.image)}
+                                  {reply.trajectoryAdvisory && (
+                                    <AegisTrajectoryBanner advisory={reply.trajectoryAdvisory} itemKey={reply.id} />
+                                  )}
+                                  {reply.observerMeta && (
+                                    <ObserverReplyInsight
+                                      observerMeta={reply.observerMeta}
+                                      onSelectClarificationChip={(chip) => handleBosonClarificationChip(boson, chip)}
+                                      contextLabel={boson.authorName || boson.id}
+                                    />
+                                  )}
+                                </>
                               )}
                             </div>
                           );
@@ -1503,7 +1618,7 @@ export default function BosonFeed({ initialSlug = '' }) {
                     <div className="flex gap-2">
                       <input
                         type="text"
-                        placeholder="Write a particle response or ask @quarky..."
+                        placeholder="Write a particle response or ask @quarky / @observer..."
                         value={replyText}
                         onChange={(e) => setReplyText(e.target.value)}
                         onKeyDown={(e) => {

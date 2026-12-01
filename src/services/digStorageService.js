@@ -307,16 +307,15 @@ export function mergeBosonLists(baseList = [], incomingList = [], retainPendingF
           }
         });
 
-        // Retain pending replies only if no completed AI reply exists
+        // Retain any fresh pending AI reply from base that has not yet been replaced by its completed counterpart
         if (retainPendingFromBase) {
-          const hasCompletedAiReply = Array.from(repliesMap.values()).some(r => r.isAi && !r.isPending);
-          if (!hasCompletedAiReply) {
-            (existing.replies || []).filter(r => r.isPending).forEach(p => {
-              if (p.id && !repliesMap.has(p.id)) {
-                repliesMap.set(p.id, p);
-              }
-            });
-          }
+          const nowMs = Date.now();
+          (existing.replies || []).filter(r => r.isPending).forEach(p => {
+            const pAgeMs = p.createdAtTimestamp ? nowMs - p.createdAtTimestamp : 0;
+            if (p.id && !repliesMap.has(p.id) && pAgeMs < 600000) {
+              repliesMap.set(p.id, p);
+            }
+          });
         }
 
         const maxUpdatedAt = Math.max(

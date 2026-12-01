@@ -4,6 +4,14 @@ import { useWallet } from '../../context/WalletContext';
 import { slugify, buildHashRoute } from '../../utils/urlUtils';
 import { updateSocialGraph, buildGroupSocialMetadata } from '../../utils/socialGraph';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
+import {
+  OBSERVER_AGENT_DID,
+  OBSERVER_AGENT_HANDLE,
+  detectSocialOrDisputeQuery,
+  assembleObserverFactSheet
+} from '../../services/verifiableSocialReasoningService';
+import ObserverReplyInsight, { AegisTrajectoryBanner } from '../Common/ObserverReplyInsight';
 import { getXcHandleForAddress } from '../../services/xcHandleService';
 import RueGroupDaoPanel from '../DAO/RueGroupDaoPanel';
 import { getOrCreateGroupRueDao } from '../../services/rueDaoService';
@@ -1029,15 +1037,58 @@ export default function QuantumGroups({ initialSlug = '' }) {
     try {
       const textToSubmit = broadcastText.trim();
       const sigData = typeof signMessage === 'function' ? await signMessage(textToSubmit) : null;
-      const hasQuarkyMention = textToSubmit.toLowerCase().includes('@quarky');
+      const groupMods = Array.isArray(selectedGroup.aiModerators) ? selectedGroup.aiModerators : [];
+      const groupRulesSummary = groupMods.map(m => `${m.name} (${m.autonomyLevel || 'Advisory'}): ${m.rulesEnforced || ''}`).join(' | ');
+      const hasActiveModeration = groupMods.some(m => m.autonomyLevel === 'Active Moderation' || m.autonomyLevel === 'Full Autonomous');
+      const hasFullAutonomousObserver = groupMods.some(
+        m => m.autonomyLevel === 'Full Autonomous' && /FactChecker|Quarky/i.test(m.name || '')
+      );
+
+      const socialDisputeCheck = detectSocialOrDisputeQuery(textToSubmit);
+      const hasExplicitTag = /@(quarky|observer)\b/i.test(textToSubmit);
+      const proactiveAutonomousTrigger = Boolean(!hasExplicitTag && hasFullAutonomousObserver && socialDisputeCheck.requiresObserverPass);
+      const hasQuarkyMention = hasExplicitTag || proactiveAutonomousTrigger;
+      const runAsObserver =
+        proactiveAutonomousTrigger ||
+        (/@observer\b/i.test(textToSubmit) && !/@quarky\b/i.test(textToSubmit));
+
       const authorDisplayName = profile?.displayName || (address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Quantum Researcher');
+
+      const safetyEval = evaluateContentSafety(textToSubmit, {
+        author: address,
+        authorName: authorDisplayName,
+        image: attachedImage,
+        threadReplies: selectedGroup.activity || [],
+        groupRules: groupRulesSummary,
+        isVerifiedFounderOrAdmin: Boolean(isAdmin || isHiggsDaoFounder)
+      });
+
+      const hasVerifiableClaim = /\b(offer1[a-z0-9]{10,}|0x[a-f0-9]{16,}|proposal\s*#?\d+|quorum)\b/i.test(textToSubmit);
+      const activeModFactBadge =
+        hasActiveModeration && (hasVerifiableClaim || Boolean(attachedNft))
+          ? assembleObserverFactSheet({
+              surface: `${selectedGroup.name} Broadcast`,
+              parentId: selectedGroup.id,
+              parentAuthor: authorDisplayName,
+              nftOffer: attachedNft,
+              groupContext: {
+                name: selectedGroup.name,
+                isDao: selectedGroup.isDao,
+                proposals: selectedGroup.proposals,
+                aiModerators: groupMods,
+                rulesSummary: groupRulesSummary
+              },
+              callerAuthor: authorDisplayName,
+              callerPrompt: textToSubmit
+            }).scopeSummaryPill
+          : null;
 
       const pendingReplyId = `pending_quarky_${Date.now()}`;
       const pendingQuarkyReply = {
         id: pendingReplyId,
-        author: 'did:chia:quarky_ai_halo',
-        authorName: '@quarky',
-        text: '@quarky is thinking...',
+        author: runAsObserver ? OBSERVER_AGENT_DID : 'did:chia:quarky_ai_halo',
+        authorName: runAsObserver ? OBSERVER_AGENT_HANDLE : '@quarky',
+        text: runAsObserver ? `${OBSERVER_AGENT_HANDLE} is compiling an autonomous DataLayer Community Note...` : '@quarky is thinking...',
         timestamp: 'Just now',
         isAi: true,
         isPending: true
@@ -1059,11 +1110,28 @@ export default function QuantumGroups({ initialSlug = '' }) {
         merkleRoot: quantumGroupsStore?.rootHash || null,
         likes: 0,
         isUser: true,
+        trajectoryAdvisory: safetyEval.trajectoryAdvisory || null,
+        activeModFactBadge,
         replies: hasQuarkyMention ? [pendingQuarkyReply] : []
       };
 
+      const bumpedModerators = (hasQuarkyMention || activeModFactBadge || safetyEval.trajectoryAdvisory) && groupMods.length > 0
+        ? groupMods.map((mod, idx) =>
+            idx === 0
+              ? {
+                  ...mod,
+                  activityCount: (mod.activityCount || 0) + 1,
+                  lastAction: proactiveAutonomousTrigger
+                    ? `Autonomous Observer Community Note triggered (${new Date().toLocaleTimeString()})`
+                    : `Screened group broadcast at ${mod.autonomyLevel || 'Advisory'} level`
+                }
+              : mod
+          )
+        : groupMods;
+
       const updatedGroup = {
         ...selectedGroup,
+        aiModerators: bumpedModerators,
         activity: [newActivity, ...(selectedGroup.activity || [])]
       };
 
@@ -1107,16 +1175,37 @@ export default function QuantumGroups({ initialSlug = '' }) {
           comfyUiEndpoint,
           postType: `${selectedGroup.name} Broadcast`,
           attachedImage: newActivity.image,
-          onProgress: handleProgress
-        }).then(quarkyReplyText => {
+          onProgress: handleProgress,
+          observerContext: {
+            parentId: newActivity.id,
+            parentAuthor: authorDisplayName,
+            parentDid: address,
+            parentMerkleRoot: newActivity.merkleRoot,
+            nftOffer: attachedNft,
+            threadReplies: (selectedGroup.activity || []).slice(0, 5),
+            groupContext: {
+              name: selectedGroup.name,
+              isDao: selectedGroup.isDao,
+              proposals: selectedGroup.proposals,
+              aiModerators: groupMods,
+              rulesSummary: groupRulesSummary
+            },
+            asObserverAgent: runAsObserver,
+            forceNeuralObserver: proactiveAutonomousTrigger,
+            enableNeuralObserverPass: true
+          },
+          returnStructured: true
+        }).then(quarkyOut => {
+          const quarkyReplyText = typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText;
           const imgMatch = quarkyReplyText ? quarkyReplyText.match(/!\[[^\]]*\]\(([^)]+)\)/) : null;
           const generatedImgUrl = imgMatch ? imgMatch[1] : null;
 
           const quarkyReply = {
             id: `reply_quarky_${Date.now()}`,
-            author: 'did:chia:quarky_ai_halo',
-            authorName: '@quarky',
+            author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+            authorName: quarkyOut?.agentHandle || '@quarky',
             text: quarkyReplyText,
+            observerMeta: quarkyOut?.observerMeta || null,
             timestamp: 'Just now',
             isAi: true,
             image: generatedImgUrl
@@ -1997,6 +2086,17 @@ export default function QuantumGroups({ initialSlug = '' }) {
                               <div className="space-y-3">
                                 <p className="text-sm text-slate-200 leading-relaxed font-sans font-normal">{act.text || act.content}</p>
 
+                                {act.activeModFactBadge && (
+                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-mono text-[10px] font-bold">
+                                    <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                                    <span>Auto-FactChecker Active Moderation · {act.activeModFactBadge}</span>
+                                  </div>
+                                )}
+
+                                {act.trajectoryAdvisory && (
+                                  <AegisTrajectoryBanner advisory={act.trajectoryAdvisory} itemKey={act.id} />
+                                )}
+
                                 {/* Render Attached Image */}
                                 {act.image && (
                                   <div className="relative rounded-2xl overflow-hidden border border-cyan-500/30 bg-black/60 max-h-96 group">
@@ -2037,6 +2137,12 @@ export default function QuantumGroups({ initialSlug = '' }) {
                                           <span className="text-[10px] text-slate-500">{reply.timestamp}</span>
                                         </div>
                                         <p className="text-xs text-slate-300 leading-relaxed font-sans whitespace-pre-line">{reply.text}</p>
+                                        {reply.observerMeta && !reply.isPending && (
+                                          <ObserverReplyInsight
+                                            observerMeta={reply.observerMeta}
+                                            contextLabel={selectedGroup.name || act.id}
+                                          />
+                                        )}
                                         {reply.image && (
                                           <div className="mt-2 rounded-xl overflow-hidden border border-cyan-500/30 max-w-sm">
                                             <img

@@ -10,6 +10,7 @@ import {
   synthesizeDbrainAntibodyFromOverride
 } from './dbrainService';
 import { sniffWithDolfactory } from './dolfactoryService';
+import { evaluateInteractionTrajectory } from './verifiableSocialReasoningService';
 import {
   stripBidiAndControlChars,
   detectHomoglyphTickerOrHandleSpoof,
@@ -130,7 +131,41 @@ const PATTERNS = {
  * @param {string} [params.contentId]
  * @returns {Object} evaluation
  */
-export function evaluateContentSafety({ text = '', image = null, author = 'Anonymous', contentId = null }) {
+export function evaluateContentSafety(inputOrText = {}, legacyOptions = {}) {
+  const normalized =
+    typeof inputOrText === 'string'
+      ? {
+          text: inputOrText,
+          image: legacyOptions?.image || null,
+          author: legacyOptions?.authorName || legacyOptions?.author || 'Anonymous',
+          contentId: legacyOptions?.contentId || null,
+          parentContent: legacyOptions?.parentContent || '',
+          threadReplies: legacyOptions?.threadReplies || [],
+          groupRules: legacyOptions?.groupRules || '',
+          isVerifiedFounderOrAdmin: Boolean(legacyOptions?.isVerifiedFounderOrAdmin)
+        }
+      : {
+          text: inputOrText?.text || '',
+          image: inputOrText?.image || null,
+          author: inputOrText?.authorName || inputOrText?.author || 'Anonymous',
+          contentId: inputOrText?.contentId || null,
+          parentContent: inputOrText?.parentContent || '',
+          threadReplies: inputOrText?.threadReplies || [],
+          groupRules: inputOrText?.groupRules || '',
+          isVerifiedFounderOrAdmin: Boolean(inputOrText?.isVerifiedFounderOrAdmin)
+        };
+
+  const {
+    text,
+    image,
+    author,
+    contentId,
+    parentContent,
+    threadReplies,
+    groupRules,
+    isVerifiedFounderOrAdmin
+  } = normalized;
+
   const rawContentText = String(text || '');
   const rawImageStr = String(image || '');
   const bidiTextCheck = stripBidiAndControlChars(rawContentText);
@@ -146,11 +181,25 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
       ? validateAllowedMetadataUri(imageStr)
       : null;
 
+  const trajectoryEval = evaluateInteractionTrajectory({
+    text: contentText,
+    author,
+    isVerifiedFounderOrAdmin,
+    parentContent,
+    threadReplies,
+    groupRules
+  });
+
   const onChainThreatFlags = [];
   if (bidiTextCheck.hadBidiSpoof) onChainThreatFlags.push('bidi_spoofing');
   if (homoglyphCheck.isSpoofed) onChainThreatFlags.push('homoglyph_spoofing');
   if (promptInjectionCheck.detected) onChainThreatFlags.push('onchain_prompt_injection');
   if (metadataUriCheck && !metadataUriCheck.allowed) onChainThreatFlags.push('ssrf_or_untrusted_uri');
+  if (trajectoryEval.flagged) {
+    trajectoryEval.flags.forEach(flag => {
+      if (!onChainThreatFlags.includes(flag)) onChainThreatFlags.push(flag);
+    });
+  }
 
   // Pre-Thalamic Cranial Nerve I (dolfactory v1.9.0 / OR-001..OR-013) Screening
   const dolfactoryCheck = sniffWithDolfactory({
@@ -228,6 +277,9 @@ export function evaluateContentSafety({ text = '', image = null, author = 'Anony
     supportCard,
     dbrainAntibodyMatched,
     onChainThreatFlags,
+    trajectoryFlags: trajectoryEval.flags,
+    trajectoryAdvisory: trajectoryEval.advisoryBanner,
+    isAcademicOrQuotedContext: trajectoryEval.isAcademicOrQuotedContext,
     dolfactoryBlocked: dolfactoryCheck.blocked,
     dolfactoryReceptorHits: dolfactoryCheck.hits.filter(h => h.triggered).map(h => h.receptorId),
     specialization: dolfactoryCheck.specialization,

@@ -5,6 +5,9 @@ import { slugify, buildHashRoute } from '../../utils/urlUtils';
 import { updateSocialGraph, buildArticleSocialMetadata, extractLocalArticleImage, SOCIAL_CARD_ASSETS } from '../../utils/socialGraph';
 import { estimateReadTime, plainTextFromContent, renderArticleContent } from '../../utils/articleContent';
 import { queryQuarkyFactCheck } from '../../services/quarkyFactCheckService';
+import { evaluateContentSafety } from '../../services/quarkyAegisModeratorService';
+import { OBSERVER_AGENT_DID, OBSERVER_AGENT_HANDLE } from '../../services/verifiableSocialReasoningService';
+import ObserverReplyInsight, { AegisTrajectoryBanner } from '../Common/ObserverReplyInsight';
 import ParticleRichTextEditor from './ParticleRichTextEditor';
 import ParticleCoverPicker from './ParticleCoverPicker';
 import SocialCardPreview from './SocialCardPreview';
@@ -452,23 +455,31 @@ export default function FermionsPublication({ initialSlug = '' }) {
     if (!commentText.trim() || !selectedArticle) return;
 
     const textToSubmit = commentText.trim();
-    const hasQuarkyMention = textToSubmit.toLowerCase().includes('@quarky');
+    const hasQuarkyMention = /@(quarky|observer)\b/i.test(textToSubmit);
+    const isObserverDirect = /@observer\b/i.test(textToSubmit) && !/@quarky\b/i.test(textToSubmit);
     const authorDisplayName = profile?.displayName || (isConnected && address ? `${address.substring(0, 6)}...${address.substring(address.length - 4)}` : 'Guest Reader');
+    const safetyEval = evaluateContentSafety(textToSubmit, {
+      author: address || 'xch1anon...',
+      authorName: authorDisplayName,
+      parentContent: `${selectedArticle.title || ''} ${selectedArticle.abstract || ''}`,
+      threadReplies: selectedArticle.comments || []
+    });
 
     const newComment = {
       id: `m_${Date.now()}`,
       author: address || 'xch1anon...',
       authorName: authorDisplayName,
       text: textToSubmit,
+      trajectoryAdvisory: safetyEval.trajectoryAdvisory || null,
       timestamp: 'Just now'
     };
 
     const pendingCommentId = `m_pending_quarky_${Date.now()}`;
     const pendingComment = {
       id: pendingCommentId,
-      author: 'did:chia:quarky_ai_halo',
-      authorName: '@quarky',
-      text: '@quarky is thinking...',
+      author: isObserverDirect ? OBSERVER_AGENT_DID : 'did:chia:quarky_ai_halo',
+      authorName: isObserverDirect ? OBSERVER_AGENT_HANDLE : '@quarky',
+      text: isObserverDirect ? `${OBSERVER_AGENT_HANDLE} is auditing publication facts...` : '@quarky is thinking...',
       timestamp: 'Just now',
       isAi: true,
       isPending: true
@@ -501,6 +512,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
         }));
       };
 
+      const articlePlainBody = plainTextFromContent(selectedArticle.content || '').slice(0, 500);
       queryQuarkyFactCheck({
         postContent: textToSubmit,
         postAuthor: authorDisplayName,
@@ -509,13 +521,30 @@ export default function FermionsPublication({ initialSlug = '' }) {
         model: quarkyModel,
         comfyUiEndpoint,
         postType: 'Fermion Publication Discussion',
-        onProgress: handleFermionProgress
-      }).then(quarkyReplyText => {
+        onProgress: handleFermionProgress,
+        observerContext: {
+          parentId: selectedArticle.id,
+          parentAuthor: selectedArticle.author,
+          parentContent: articlePlainBody,
+          parentMerkleRoot: selectedArticle.merkleRoot,
+          articleContext: {
+            title: selectedArticle.title,
+            abstract: selectedArticle.abstract || articlePlainBody,
+            authorName: selectedArticle.author,
+            merkleRoot: selectedArticle.merkleRoot
+          },
+          threadReplies: selectedArticle.comments || [],
+          enableNeuralObserverPass: true
+        },
+        returnStructured: true
+      }).then(quarkyOut => {
+        const quarkyReplyText = typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText;
         const quarkyComment = {
           id: `m_quarky_${Date.now()}`,
-          author: 'did:chia:quarky_ai_halo',
-          authorName: '@quarky',
+          author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+          authorName: quarkyOut?.agentHandle || '@quarky',
           text: quarkyReplyText,
+          observerMeta: quarkyOut?.observerMeta || null,
           timestamp: 'Just now',
           isAi: true
         };
@@ -534,6 +563,69 @@ export default function FermionsPublication({ initialSlug = '' }) {
         }));
       });
     }
+  };
+
+  const handleFermionClarificationChip = (chip) => {
+    if (!selectedArticle || !chip) return;
+    const pendingId = `m_pending_quarky_${Date.now()}`;
+    const pendingItem = {
+      id: pendingId,
+      author: 'did:chia:quarky_ai_halo',
+      authorName: '@quarky',
+      text: '@quarky is running a stateless Observer re-score...',
+      timestamp: 'Just now',
+      isAi: true,
+      isPending: true
+    };
+    const nonAiComments = (selectedArticle.comments || []).filter(c => !c.isAi && !c.isPending);
+    const staged = { ...selectedArticle, comments: [...(selectedArticle.comments || []), pendingItem] };
+    setSelectedArticle(staged);
+    setFermions(prev => prev.map(f => f.id === selectedArticle.id ? staged : f));
+
+    const articleBody = plainTextFromContent(selectedArticle.content || '').slice(0, 500);
+    queryQuarkyFactCheck({
+      postContent: `@quarky ${chip.appendContextPrompt}`,
+      postAuthor: profile?.displayName || '@reader',
+      endpoint: quarkyEndpoint,
+      token: quarkyToken,
+      model: quarkyModel,
+      comfyUiEndpoint,
+      postType: 'Fermion Stateless Re-Score',
+      statelessRescore: true,
+      observerContext: {
+        parentId: selectedArticle.id,
+        parentAuthor: selectedArticle.author,
+        parentContent: articleBody,
+        parentMerkleRoot: selectedArticle.merkleRoot,
+        articleContext: {
+          title: selectedArticle.title,
+          abstract: selectedArticle.abstract || articleBody,
+          authorName: selectedArticle.author,
+          merkleRoot: selectedArticle.merkleRoot
+        },
+        threadReplies: nonAiComments,
+        enableNeuralObserverPass: true
+      },
+      returnStructured: true
+    }).then(quarkyOut => {
+      const rescored = {
+        id: `m_quarky_${Date.now()}`,
+        author: quarkyOut?.agentDid || 'did:chia:quarky_ai_halo',
+        authorName: quarkyOut?.agentHandle || '@quarky',
+        text: typeof quarkyOut === 'string' ? quarkyOut : quarkyOut?.replyText,
+        observerMeta: quarkyOut?.observerMeta || null,
+        timestamp: 'Just now',
+        isAi: true
+      };
+      setFermions(prev => prev.map(f => {
+        if (f.id !== selectedArticle.id) return f;
+        const clean = (f.comments || []).filter(c => c.id !== pendingId && !c.isPending);
+        const nextArt = { ...f, comments: [...clean, rescored] };
+        setSelectedArticle(nextArt);
+        if (addFermionToDataStore) addFermionToDataStore(nextArt);
+        return nextArt;
+      }));
+    });
   };
 
   const handleSendTip = () => {
@@ -1129,10 +1221,10 @@ export default function FermionsPublication({ initialSlug = '' }) {
                         : 'bg-black/40 border border-violet-500/20'
                     }`}
                   >
-                    {(c.isAi || (c.authorName && c.authorName.includes('@quarky'))) && (
+                    {(c.isAi || (c.authorName && (c.authorName.includes('@quarky') || c.authorName.includes('@observer')))) && (
                       <div className="absolute -top-3 right-4 px-2.5 py-0.5 rounded-t-lg rounded-b-sm bg-cyan-950 border border-cyan-400 text-cyan-300 text-[9px] font-extrabold uppercase font-mono shadow-[0_-2px_8px_rgba(0,255,255,0.3)] flex items-center gap-1">
-                        <span className="animate-pulse">⚛️</span>
-                        <span>STRYX HALO AI</span>
+                        <span className="animate-pulse" aria-hidden="true">{c.authorName?.includes('@observer') ? '👁️' : '⚛️'}</span>
+                        <span>{c.authorName?.includes('@observer') ? 'AUTO-FACTCHECKER' : 'STRYX HALO AI'}</span>
                       </div>
                     )}
                     <div className="flex items-center justify-between text-[11px]">
@@ -1142,10 +1234,22 @@ export default function FermionsPublication({ initialSlug = '' }) {
                     {c.isPending ? (
                       <div className="flex items-center gap-2 text-cyan-300 font-mono text-xs py-1 animate-pulse">
                         <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />
-                        <span className="font-bold">@quarky is thinking...</span>
+                        <span className="font-bold">{c.text || '@quarky is thinking...'}</span>
                       </div>
                     ) : (
-                      <p className="text-slate-300 text-xs font-sans leading-relaxed">{c.text}</p>
+                      <>
+                        <p className="text-slate-300 text-xs font-sans leading-relaxed">{c.text}</p>
+                        {c.trajectoryAdvisory && (
+                          <AegisTrajectoryBanner advisory={c.trajectoryAdvisory} itemKey={c.id} />
+                        )}
+                        {c.observerMeta && (
+                          <ObserverReplyInsight
+                            observerMeta={c.observerMeta}
+                            onSelectClarificationChip={handleFermionClarificationChip}
+                            contextLabel={selectedArticle.title || 'Fermion'}
+                          />
+                        )}
+                      </>
                     )}
                   </div>
                 ))}
@@ -1156,7 +1260,7 @@ export default function FermionsPublication({ initialSlug = '' }) {
             <form onSubmit={handleAddComment} className="space-y-3 pt-4 border-t border-violet-500/20">
               <textarea
                 rows={3}
-                placeholder="Write a peer review comment... (Mention @quarky to fact check with Stryx HALO AI)"
+                placeholder="Write a peer review comment... (Mention @quarky or @observer to audit claims with Stryx HALO AI)"
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 className="w-full bg-black/60 border border-violet-500/30 rounded-xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 font-sans"

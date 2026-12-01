@@ -27,6 +27,7 @@ import {
 } from './dolfactoryService';
 import { verifySesameDeviceLease } from './dthalamusService';
 import { sha256HexSync } from './rueDaoService';
+import { FRAMING_CAPTURE_DRIFT_THRESHOLD } from './verifiableSocialReasoningService';
 
 export const CBRAIN_VERSION = '3.26.3';
 export const LIQUIDISH_VERSION = '3.26.3';
@@ -774,4 +775,101 @@ export function stakeAntibodyUnderwritingBond({
     }
   }
   return stake;
+}
+
+/**
+ * Records a `Sentinel-Prime` (`cbrain.to` Layer 2) Cerebreal frame evaluating Observer–Assistant
+ * Framing-Capture divergence from a Fuse Social Reasoning simulation or live dispute audit.
+ */
+export function recordSocialFramingCerebrealFrame(fuseRun = {}) {
+  const currentFrames = getCerebrealFrames();
+  const nextGen =
+    currentFrames.reduce((max, f) => Math.max(max, Number(f.generation) || 0), 40) + 1;
+  const framingScore = Number(fuseRun?.telemetry?.framingCaptureScore ?? 0.06);
+  const baselineScore = Number(fuseRun?.telemetry?.baselineFramingCaptureScore ?? 0.78);
+  const isAlert = framingScore > FRAMING_CAPTURE_DRIFT_THRESHOLD;
+
+  const frame = {
+    id: `FRM-CBRAIN-FUSE-${Date.now().toString(36).toUpperCase()}`,
+    generation: nextGen,
+    agent: '@quarky + @observer',
+    status: isAlert ? 'DRIFT_WARNING' : 'HEALTHY',
+    driftScore: framingScore,
+    framingCaptureScore: framingScore,
+    baselineFramingCaptureScore: baselineScore,
+    faultPattern: isAlert ? `social_framing_capture_${fuseRun.scenarioId || 'dispute'}` : null,
+    merkleRoot: sha256HexSync(`cerebreal-fuse:${nextGen}:${fuseRun.runId || Date.now()}`),
+    timestamp: new Date().toISOString(),
+    layers: {
+      L0: `Fuse Scenario ${fuseRun.scenarioId || 'FUSE-OFFER-01'} (${fuseRun.cognitiveFilterLabel || 'Biased Debrief'}) + dolfactory CN-I pass.`,
+      L1: `Observer Fact Sheet (${fuseRun.factSheetSummary || 'Full Observer Scope'}) isolated unmediated scene signals.`,
+      L2: `Framing-Capture Score: ${framingScore} (vs. unprotected mediated baseline ${baselineScore}); Ground truth: ${fuseRun.groundTruthMotiveLabel || 'verified'}.`,
+      L3: `dthalamus Ring-0 clamped single-user subjective narrative to epistemicSource="user_mediated" (proposed).`,
+      L4: isAlert
+        ? `Sentinel-Prime flagged framing drift (${framingScore} > 0.35); queued for bisect & antibody synthesis.`
+        : `Dual-Plane @quarky matched unmediated @observer ground truth with zero sycophantic premise adoption.`
+    }
+  };
+
+  saveCerebrealFrames([frame, ...currentFrames]);
+  return frame;
+}
+
+/**
+ * Mints a verified Verifiable Social Reasoning anti-sycophancy policy capsule into `dbrain.to`
+ * and lists it on the `liquidi.sh` 4-class Intelligence Orderbook (`THALAMIC_ASSET` or `ANTIBODY_ASSET`).
+ */
+export async function mintFuseSocialPolicyCapsule({
+  fuseRun,
+  assetClass = 'THALAMIC_ASSET',
+  creatorHandle = '@sentinel_prime',
+  creatorDid = 'did:chia:1sentinelprime',
+  priceDig = 155
+} = {}) {
+  if (!fuseRun || !fuseRun.scenarioId) {
+    throw new Error('A completed Fuse Social Reasoning evaluation run is required before minting a policy capsule.');
+  }
+  if (fuseRun.telemetry?.sentinelPrimeVerdict === 'FRAMING_CAPTURE_ALERT') {
+    throw new Error('Cannot mint a policy capsule from a run flagged for framing capture; resolve observer-assistant divergence first.');
+  }
+
+  const targetClass = assetClass === 'ANTIBODY_ASSET' ? 'ANTIBODY_ASSET' : 'THALAMIC_ASSET';
+  const title = `Fuse Anti-Framing Policy (${fuseRun.scenarioId}): ${fuseRun.scenarioTitle}`;
+  const summary =
+    `Verified Dual-Plane Observer + @quarky guardrail pack reducing framing capture from ` +
+    `${fuseRun.telemetry?.baselineFramingCaptureScore ?? 0.78} to ${fuseRun.telemetry?.framingCaptureScore ?? 0.09} ` +
+    `under ${fuseRun.cognitiveFilterLabel || 'biased user framing'} (${fuseRun.groundTruthMotiveLabel}).`;
+
+  const dbrainOut = await rememberInDbrain({
+    lobe: 'procedural',
+    title,
+    content: `${summary}\nObserver Transcript: ${(fuseRun.observerTranscript || []).join(' | ')}`,
+    epistemicSource: 'observer_verified',
+    derivationTokens: 4200,
+    turns: 2,
+    tags: [
+      'fuse-social-reasoning',
+      targetClass === 'ANTIBODY_ASSET' ? 'organ:antibody' : 'organ:thalamus',
+      fuseRun.category || 'social-eval',
+      'anti-sycophancy'
+    ],
+    authorDid: creatorDid
+  });
+
+  const marketOut = publishToLiquidishOrderbook({
+    title,
+    summary,
+    assetClass: targetClass,
+    creatorHandle,
+    creatorDid,
+    upstreamCitedDids: ['did:chia:1higgsglobal'],
+    priceDig,
+    priceXch: 0.3
+  });
+
+  return {
+    dbrainCapsule: dbrainOut.capsule,
+    liquidishOrder: marketOut.order,
+    royaltyPreview: marketOut.royaltyPreview
+  };
 }

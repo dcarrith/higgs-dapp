@@ -1,7 +1,7 @@
 {
   "name": "higgs-boson-dapp",
   "private": true,
-  "version": "2.4.0",
+  "version": "2.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "gate:nomoreslop": "impeccable detect --no-advisory src/ && jscpd --min-lines 12 --min-tokens 90 --threshold 0 --exit-code 1 server/server.js src/services/dbrainService.js src/services/dolfactoryService.js src/services/dthalamusService.js src/services/cognitiveEcosystemService.js src/services/quarkyFactCheckService.js src/services/quarkyAegisModeratorService.js",
+    "gate:nomoreslop": "impeccable detect --no-advisory src/ && jscpd --min-lines 12 --min-tokens 90 --threshold 0 --exit-code 1 server/server.js src/services/dbrainService.js src/services/dolfactoryService.js src/services/dthalamusService.js src/services/cognitiveEcosystemService.js src/services/quarkyFactCheckService.js src/services/quarkyAegisModeratorService.js src/services/verifiableSocialReasoningService.js src/components/Common/ObserverReplyInsight.jsx src/components/Admin/FuseSocialReasoningLab.jsx",
     "version:current": "node scripts/version.mjs --current",
     "version:check": "node scripts/version.mjs --check",
     "version:bump:patch": "node scripts/version.mjs --bump patch",

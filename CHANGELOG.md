@@ -5,6 +5,16 @@ All notable changes to the **HIGGS Sovereign Web3 Social Network dApp** (`higgs-
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres strictly to [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-01
+
+### Added
+- **Verifiable Social Reasoning & Dual-Plane Observer Stack (`@quarky`, `@observer`, `Higgs Aegis`, `dbrain.to`, `cbrain.to` & `liquidi.sh`):**
+  - Added `src/services/verifiableSocialReasoningService.js` implementing Google Research's **Fuse** verifiable social reasoning architecture across HIGGS DataLayer surfaces: sub-10ms Fly-on-the-Wall Observer Fact Sheet (`Auto-FactChecker`, `did:chia:higgs_observer` / `@observer`), Dual-Plane prompt separation (`[PLANE 1 — UNMEDIATED OBSERVER EVIDENCE]` vs. `[PLANE 2 — INVOKING CITIZEN'S MEDIATED INQUIRY]`), anti-sycophancy competing-motive breakdowns, and stateless clarification re-scoring.
+  - Upgraded `src/services/quarkyFactCheckService.js`, `src/services/quarkyAegisModeratorService.js`, `src/services/dbrainService.js`, and `src/services/digStorageService.js`: wired Hybrid Observer neural briefs, parent/thread Chia RPC `.offer`/coin inspection, non-censoring multi-turn trajectory lure detection (`off_protocol_escrow_lure`, authority spoofing, coercive urgency), `epistemicSource: "user_mediated"` (`proposed`-only) memory quarantine in `dbrain`, and multi-turn pending reply retention across P2P DataStore merges.
+  - Added `src/components/Common/ObserverReplyInsight.jsx` and integrated across `BosonFeed.jsx`, `FermionsPublication.jsx`, and `QuantumGroups.jsx`: compact Observer Scope provenance pills, 3-part Perspective & Ground-Truth views, native `<details>` Fact Sheet disclosures, clickable stateless clarification chips, inline `Higgs Aegis` trajectory advisories, and live execution of all three `QuantumGroups` `aiModerators` autonomy levels (`Advisory`, `Active Moderation`, `Full Autonomous`).
+  - Added `src/components/Admin/FuseSocialReasoningLab.jsx` in `AdminDashboard.jsx` (`cbrain.to & liquidi.sh` subtab) and `recordSocialFramingCerebrealFrame` / `mintFuseSocialPolicyCapsule` in `src/services/cognitiveEcosystemService.js`: interactive 5-step Fuse hidden-motive benchmark across controllable user framing filters (`suspicious_paranoid`, `overly_trusting`, `neutral`), `Sentinel-Prime` `L2_REASONING` framing-capture telemetry, and one-click `THALAMIC_ASSET` / `ANTIBODY_ASSET` policy capsule minting to `dbrain.to` & `liquidi.sh`.
+  - Synchronized `WATCHDOG.md` viewport modal anchoring (`xl:pr-80`) and added Anti-Tunnel-Vision Directive #6 enforcing Dual-Plane `observerContext` and `user_mediated` epistemic clamping.
+
 ## [2.4.0] - 2026-11-29
 
 ### Added
